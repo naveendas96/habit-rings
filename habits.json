@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "categories": [
+    { "id": "health",      "name": "Health & Fitness",  "icon": "💪", "color": "#ff375f" },
+    { "id": "supplements", "name": "Supplements",       "icon": "💊", "color": "#30d158" },
+    { "id": "mind",        "name": "Mind & Spirit",     "icon": "🧘", "color": "#bf5af2" },
+    { "id": "learning",    "name": "Learning & Career", "icon": "📚", "color": "#0a84ff" },
+    { "id": "home",        "name": "Home & Family",     "icon": "🏡", "color": "#ff9f0a" }
+  ],
+  "habits": [
+    { "id": "water-3l",     "name": "Drink 3L water",      "icon": "💧", "category": "health",      "days": "daily",                 "start": "2026-12-01" },
+    { "id": "workout",      "name": "Workout 30 min",      "icon": "🏋️", "category": "health",      "days": ["mon", "wed", "fri"],   "start": "2026-12-01" },
+    { "id": "steps-10k",    "name": "10k steps",           "icon": "🚶", "category": "health",      "days": "daily",                 "start": "2026-12-01" },
+    { "id": "vitamin-d",    "name": "Vitamin D",           "icon": "☀️", "category": "supplements", "days": "daily",                 "start": "2026-12-01" },
+    { "id": "omega-3",      "name": "Omega-3",             "icon": "🐟", "category": "supplements", "days": "daily",                 "start": "2026-12-01" },
+    { "id": "magnesium",    "name": "Magnesium (night)",   "icon": "🌙", "category": "supplements", "days": "daily",                 "start": "2026-12-01" },
+    { "id": "meditate",     "name": "Meditate 10 min",     "icon": "🧘", "category": "mind",        "days": "daily",                 "start": "2026-12-01" },
+    { "id": "journal",      "name": "Journal",             "icon": "📓", "category": "mind",        "days": "daily",                 "start": "2026-12-01" },
+    { "id": "read-20",      "name": "Read 20 pages",       "icon": "📖", "category": "learning",    "days": "daily",                 "start": "2026-12-01" },
+    { "id": "study-1h",     "name": "Study 1 hour",        "icon": "🎯", "category": "learning",    "days": ["mon", "tue", "wed", "thu", "fri"], "start": "2026-12-01" },
+    { "id": "family-time",  "name": "Family time",         "icon": "❤️", "category": "home",        "days": "daily",                 "start": "2026-12-01" },
+    { "id": "tidy-15",      "name": "Tidy up 15 min",      "icon": "🧹", "category": "home",        "days": ["sat", "sun"],          "start": "2026-12-01" }
+  ]
+}
