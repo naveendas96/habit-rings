@@ -16,6 +16,11 @@ python3 -m http.server 8765
 ```
 Then open http://localhost:8765
 
+## Calendar
+Every push runs `.github/workflows/deploy.yml`, which builds `calendar.ics` from `habits.json`
+(`scripts/build-ics.mjs`) and deploys the site. Subscribe from the app's Settings → Calendar
+(Apple / Google / Outlook). The calendar is one-way: you tick habits in the app, not in the calendar.
+
 ## Where data lives
 - **Habits** come from `habits.json` (plus any you add in the app).
 - **Ticks** are saved on the device. Use Manage → Export backup.
