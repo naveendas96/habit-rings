@@ -401,10 +401,11 @@ const GH = {
     const p = location.pathname.split('/').filter(Boolean)[0];
     return m && p ? `${m[1]}/${p}` : '';
   },
+  dataRepo(){ return this.cfg.repo + '-data'; },          // private repo for ticks
   headers(){ return {Authorization: `Bearer ${this.cfg.token}`, Accept: 'application/vnd.github+json'}; },
-  url(path){ return `https://api.github.com/repos/${this.cfg.repo}/contents/${path}`; },
-  async get(path = 'habits.json'){
-    const r = await fetch(this.url(path) + '?t=' + Date.now(), {headers: this.headers(), cache: 'no-store'});
+  url(path, repo){ return `https://api.github.com/repos/${repo || this.cfg.repo}/contents/${path}`; },
+  async get(path = 'habits.json', repo){
+    const r = await fetch(this.url(path, repo) + '?t=' + Date.now(), {headers: this.headers(), cache: 'no-store'});
     if (r.status === 404 && path !== 'habits.json') return {sha: null, data: null};
     if (!r.ok) throw new Error(r.status === 401 ? 'token rejected' : r.status === 404 ? 'repo or file not found' : 'GitHub error ' + r.status);
     const j = await r.json();
@@ -412,15 +413,15 @@ const GH = {
   },
   // read latest → change → commit; retries if someone else pushed first.
   // fn(data) mutates in place or returns new data; return false to skip the commit.
-  async apply(path, fn, message){
+  async apply(path, fn, message, repo){
     for (let attempt = 0; attempt < 3; attempt++){
-      const {sha, data} = await this.get(path);
+      const {sha, data} = await this.get(path, repo);
       const res = fn(data);
       if (res === false) return data;
       const next = res === undefined ? data : res;
       const body = {message, content: b64encode(JSON.stringify(next, null, 2) + '\n')};
       if (sha) body.sha = sha;
-      const r = await fetch(this.url(path), {method: 'PUT', headers: {...this.headers(), 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      const r = await fetch(this.url(path, repo), {method: 'PUT', headers: {...this.headers(), 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
       if (r.ok) return next;
       if (r.status !== 409 && r.status !== 422) throw new Error(r.status === 403 || r.status === 404 ? 'token can’t write (needs Contents: read & write)' : 'GitHub error ' + r.status);
     }
@@ -447,8 +448,50 @@ const Store = {
     } catch {
       this.file = LS.get('ht.fileCache', {categories:[], habits:[], settings:{}});
     }
+    await this.pullChecks();
   },
   saveLocalState(){ LS.set('ht.local', this.local); },
+
+  /* ---- tick sync: checks.json in the private <repo>-data repo (widgets read it too) ---- */
+  ops: LS.get('ht.ops', []),            // tick changes not yet uploaded: [{k, id, on}]
+  syncErr: null,
+  _applyOps(c, ops){
+    for (const o of ops){
+      const s = new Set(c[o.k] || []); o.on ? s.add(o.id) : s.delete(o.id);
+      if (s.size) c[o.k] = [...s]; else delete c[o.k];
+    }
+    return c;
+  },
+  _adoptRemote(remote){                 // remote is the truth; changes still waiting to upload stay on top
+    this.checks = this._applyOps({...(remote || {})}, this.ops);
+    LS.set('ht.checks', this.checks);
+  },
+  async pullChecks(){
+    if (!GH.on()) return;
+    if (!LS.get('ht.checksSynced', false)){              // first time: upload ticks made before sync
+      for (const [k, ids] of Object.entries(this.checks)) for (const id of ids) this.ops.push({k, id, on: true});
+      LS.set('ht.ops', this.ops); LS.set('ht.checksSynced', true);
+    }
+    try { const {data} = await GH.get('checks.json', GH.dataRepo()); this._adoptRemote(data); this.syncErr = null; }
+    catch (e) { this.syncErr = e.message; }
+    if (this.ops.length) this.flush();
+  },
+  queueFlush(){ clearTimeout(this._ft); this._ft = setTimeout(() => this.flush(), 1500); },
+  async flush(){
+    if (!GH.on() || !this.ops.length || this._flushing) return;
+    this._flushing = true;
+    const ops = this.ops.slice();
+    try {
+      const remote = await GH.apply('checks.json', d => this._applyOps(d || {}, ops), `Ticks: ${ops.length} change(s)`, GH.dataRepo());
+      this.ops = this.ops.slice(ops.length); LS.set('ht.ops', this.ops);
+      this._adoptRemote(remote); this.syncErr = null;
+    } catch (e) {
+      this.syncErr = /can’t write|not found/.test(e.message) ? `token needs access to ${GH.dataRepo().split('/')[1]}` : e.message;
+    } finally {
+      this._flushing = false;
+      if (this.ops.length && !this.syncErr) this.queueFlush();
+    }
+  },
   merge(a, b){ const m = new Map(); a.forEach(x => m.set(x.id, x)); b.forEach(x => m.set(x.id, {...m.get(x.id), ...x})); return [...m.values()]; },
   settings(){
     const f = this.file.settings || {}, l = this.local.settings || {};
@@ -463,6 +506,7 @@ const Store = {
     s.has(id) ? s.delete(id) : s.add(id);
     if (s.size) this.checks[k] = [...s]; else delete this.checks[k];
     LS.set('ht.checks', this.checks);
+    if (GH.on()){ this.ops.push({k, id, on: s.has(id)}); LS.set('ht.ops', this.ops); this.queueFlush(); }
     return s.has(id);
   },
   /* recurring-task completion is stored in habits.json (done: [due dates]) so reminders know to stop */
@@ -944,6 +988,18 @@ async function renderSettings(){
       <p class="note">${!pushSupported() && /iPhone|iPad/.test(navigator.userAgent) ? '<b>On iPhone:</b> tap Share → <b>Add to Home Screen</b>, open Habit Rings from the Home Screen, then turn reminders on. ' : ''}
         Needs Sync (below). Reminders are sent by a GitHub job every 15 minutes, so they can arrive a few minutes late.</p></div>
 
+    <div class="section"><h3>Home Screen & Lock Screen widget</h3>
+      <div class="card">
+        <a class="row blue" href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">1. Get Scriptable (free) from the App Store</a>
+        <button class="row blue" id="copyWidget">2. Copy widget code</button>
+        <a class="row blue" href="scriptable:///add">3. Open Scriptable → new script</a></div>
+      <div class="note"><ol>
+        <li>In Scriptable, tap <b>＋</b>, paste the code, name it <b>Habit Rings</b>, tap ▶︎ once and paste your GitHub token when asked.</li>
+        <li>Long-press your Home Screen → <b>Edit</b> → <b>Add Widget</b> → <b>Scriptable</b> → pick Small, Medium or Large.</li>
+        <li>Long-press the new widget → <b>Edit Widget</b> → Script: <b>Habit Rings</b>.</li>
+        <li>Lock Screen: long-press it → <b>Customize</b> → Lock Screen → add Scriptable, choose <b>Habit Rings</b>.</li></ol>
+        Widgets refresh about every 15 minutes (iOS decides exactly when). Tap a widget to open the app.</div></div>
+
     <div class="section"><h3>Calendar</h3>
       <div class="card">
         <a class="row blue" href="${esc(webcal)}">Apple Calendar (iPhone / Mac)</a>
@@ -961,6 +1017,7 @@ async function renderSettings(){
     <div class="section"><h3>Sync</h3>
       ${GH.on() ? `<div class="card">
           <div class="row"><span class="grow"><b>✅ Syncing with GitHub</b><small>${esc(GH.cfg.repo)}</small></span></div>
+          <div class="row"><span class="grow"><b>${Store.syncErr ? '⚠️ Ticks not syncing' : '✅ Ticks syncing'}</b><small>${Store.syncErr ? esc(Store.syncErr) + ' — edit your token on GitHub and add that repo' : esc(GH.dataRepo()) + ' (private)' + (Store.ops.length ? ` · ${Store.ops.length} waiting` : '')}</small></span></div>
           ${pending ? `<button class="row blue" id="pushPending">Upload ${pending} change(s) made on this device</button>` : ''}
           <button class="row" id="disconnect" style="color:var(--danger)">Turn off sync on this device</button></div>
         <p class="note">Habits you add here are saved to <code>habits.json</code>, the same file your AI agents edit.</p>`
@@ -970,7 +1027,7 @@ async function renderSettings(){
           <button class="row blue" id="connect" style="justify-content:center;font-weight:700">Turn on sync</button></div>
         <div class="note">Without sync, habits you add here stay on this phone and won't reach your calendar or reminders. To turn it on:
           <ol><li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → new fine-grained token</a></li>
-          <li>Repository access: <b>Only select repositories</b> → your habit-rings repo</li>
+          <li>Repository access: <b>Only select repositories</b> → <b>habit-rings</b> and <b>habit-rings-data</b></li>
           <li>Permissions: <b>Contents → Read and write</b></li>
           <li>Generate, copy and paste it above. It stays on this device only.</li></ol></div>`}
     </div>
@@ -980,8 +1037,10 @@ async function renderSettings(){
         <button class="row blue" id="exportBtn">Export backup (.json)</button>
         <button class="row blue" id="importBtn">Import backup…</button>
         <button class="row blue" id="reload">↻ Reload habits</button></div>
-      <p class="note">Your daily ticks are saved on this device. Export a backup now and then.</p></div>`;
+      <p class="note">${GH.on() ? 'Your ticks are backed up to your private repo.' : 'Your daily ticks are saved on this device. Export a backup now and then.'}</p></div>`;
+  if (!widgetCode) fetch('widget-loader.js', {cache: 'no-store'}).then(r => r.ok ? r.text() : null).then(t => { widgetCode = t; }).catch(() => {});
 }
+let widgetCode = null;     // fetched ahead so “Copy” runs inside the tap (iOS requires that)
 
 function render(center){
   ({today: renderToday, habits: renderHabits, stats: renderStats, settings: renderSettings})[view](center);
@@ -1211,6 +1270,12 @@ $('#view-settings').addEventListener('click', async e => {
   if (e.target.closest('#pushOn')){ try { await enablePush(); } catch (err) { toast('Could not turn on reminders: ' + err.message); } return render(); }
   if (e.target.closest('#pushOff')){ await disablePush(); return render(); }
   if (e.target.closest('#testPush')){ const r = swReg || await navigator.serviceWorker.ready; r.showNotification('🔔 Habit Rings', {body: 'This is how reminders will look.', icon: 'icon.svg'}); return; }
+  if (e.target.closest('#copyWidget')){
+    if (!widgetCode){ toast('Still loading, try again in a second'); return; }
+    try { await navigator.clipboard.writeText(widgetCode); toast('Widget code copied ✓ Now open Scriptable'); }
+    catch { prompt('Copy this code:', widgetCode); }
+    return;
+  }
   if (e.target.closest('#copyIcs')){
     const link = siteBase() + 'calendar.ics';
     try { await navigator.clipboard.writeText(link); toast('Calendar link copied'); } catch { prompt('Copy this link:', link); }

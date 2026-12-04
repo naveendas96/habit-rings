@@ -5,7 +5,7 @@
   "scripts": {
     "ics": "node scripts/build-ics.mjs habits.json calendar.ics",
     "reminders": "node scripts/send-reminders.mjs",
-    "test": "node scripts/test-core.mjs"
+    "test": "node scripts/test-core.mjs && node scripts/test-widget.mjs"
   },
   "dependencies": {
     "web-push": "^3.6.7"

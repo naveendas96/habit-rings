@@ -137,6 +137,40 @@ export function repeatLabel(h){
   return s;
 }
 
+/* ---------- one-day summary (widgets, native app) ---------- */
+// checks: { "YYYY-MM-DD": [habit ids] }   nowHHMM: "07:45" (to pick the next routine)
+export function daySummary(data, checks, k, nowHHMM = '00:00'){
+  const habits = (data.habits || []).filter(h => h.name);
+  const cats = data.categories || [];
+  const catOf = id => cats.find(c => c.id === id) || {id:'other', name:'Other', icon:'•', color:'#8e8e93'};
+  const ticked = new Set((checks || {})[k] || []);
+  const daily = habits.filter(h => scheduled(h, k));
+  const item = h => ({id: h.id, name: h.name, icon: h.icon || '', color: catOf(h.category).color, done: ticked.has(h.id)});
+
+  const byCat = [];
+  for (const c of [...cats, catOf('other')]){
+    const hs = daily.filter(h => catOf(h.category).id === c.id);
+    if (hs.length) byCat.push({id: c.id, name: c.name, icon: c.icon, color: c.color, total: hs.length, done: hs.filter(h => ticked.has(h.id)).length});
+  }
+  const total = daily.length, done = daily.filter(h => ticked.has(h.id)).length;
+
+  const parts = [...routines(data.settings || {}), ANYTIME].map(r => {
+    const items = daily.filter(h => partOf(h) === r.id).map(item);
+    return {id: r.id, name: r.name, icon: r.icon, time: r.time, items, left: items.filter(i => !i.done).length};
+  }).filter(r => r.items.length);
+  const pending = parts.filter(r => r.left);
+  // the routine you're in now (latest one already started) if it still has habits left, else the next one
+  const next = [...pending].reverse().find(r => r.time && r.time <= nowHHMM)
+    || pending.find(r => r.time && r.time > nowHHMM) || pending[0] || null;
+
+  const due = habits.filter(isCycle).map(h => ({h, c: cycleAt(h, k)})).filter(x => x.c).map(({h, c}) => ({
+    id: h.id, name: h.name, icon: h.icon || '', color: catOf(h.category).color, every: CYCLES[h.every].short,
+    due: c.due, close: c.close, inDays: daysBetween(k, c.due), done: (h.done || []).includes(c.due)
+  })).sort((a, b) => a.due.localeCompare(b.due));
+
+  return {date: k, total, done, pct: total ? done / total : 0, byCat, parts, next, due};
+}
+
 /* ---------- reminders for one local day ---------- */
 // done(h, due) → true if that cycle is already completed (so we don't nag)
 export function remindersFor(data, k, done = (h, due) => (h.done || []).includes(due)){

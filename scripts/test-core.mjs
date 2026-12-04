@@ -38,6 +38,21 @@ assert.deepEqual(r4.map(r => r.time + ' ' + r.title), ['06:30 ☀️ Morning rou
 assert.ok(!C.remindersFor(data, '2026-12-10').some(r => r.title.includes('Groceries')));   // already done → no nag
 assert.ok(C.remindersFor(data, '2026-12-06').some(r => r.title.startsWith('⏳ Last day: Laundry')));
 
+// widget summary
+const sdata = {categories:[{id:'s', name:'Supps', icon:'💊', color:'#30d158'}], settings:{}, habits:[
+  {id:'v', name:'Vitamin D', category:'s', days:'daily', part:'morning'},
+  {id:'mg', name:'Magnesium', category:'s', days:'daily', part:'night'},
+  {id:'x', name:'Stretch', days:'daily'}, wk
+]};
+const sum = C.daySummary(sdata, {'2026-12-04': ['v']}, '2026-12-04', '10:00');
+assert.equal(sum.total, 3); assert.equal(sum.done, 1);
+assert.deepEqual(sum.byCat.map(c => `${c.id}:${c.done}/${c.total}`), ['s:1/2', 'other:0/1']);
+assert.deepEqual(sum.parts.map(p => `${p.id}:${p.left}`), ['morning:0', 'night:1', 'anytime:1']);   // finished routines stay listed
+assert.equal(sum.next.id, 'night');                                   // morning done → next is night
+assert.equal(C.daySummary(sdata, {}, '2026-12-04', '10:00').next.id, 'morning');    // morning unfinished → stay on it
+assert.equal(C.daySummary(sdata, {}, '2026-12-04', '05:00').next.id, 'morning');    // before any routine → first one
+assert.equal(sum.due[0].id, 'w'); assert.equal(sum.due[0].inDays, 1);
+
 // real file parses and every habit has a valid kind
 const real = JSON.parse(fs.readFileSync(new URL('../habits.json', import.meta.url)));
 for (const h of real.habits) assert.ok(C.kind(h), h.id);
