@@ -21,6 +21,15 @@ Every push runs `.github/workflows/deploy.yml`, which builds `calendar.ics` from
 (`scripts/build-ics.mjs`) and deploys the site. Subscribe from the app's Settings → Calendar
 (Apple / Google / Outlook). The calendar is one-way: you tick habits in the app, not in the calendar.
 
+## Reminders (push notifications)
+`.github/workflows/reminders.yml` runs every 15 minutes and sends notifications that fell due
+(`scripts/send-reminders.mjs`). Devices register from Settings → Notifications and are stored in `push/subscriptions.json`.
+The private key is the repo secret `VAPID_PRIVATE_KEY`; the public key is in `core.js`.
+Send a test: `gh workflow run reminders.yml -f test=true`.
+
+## Code layout
+- `core.js`: scheduling logic (cycles, routines, reminders), shared by the app and the scripts. Tests: `npm test`.
+
 ## Where data lives
 - **Habits** come from `habits.json` (plus any you add in the app).
 - **Ticks** are saved on the device. Use Manage → Export backup.

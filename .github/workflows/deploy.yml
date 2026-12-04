@@ -30,7 +30,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir _site
-          cp index.html habits.json calendar.ics manifest.json icon.svg _site/
+          cp index.html core.js sw.js habits.json calendar.ics manifest.json icon.svg _site/
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

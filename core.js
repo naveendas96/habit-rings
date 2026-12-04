@@ -1,0 +1,168 @@
+// Habit Rings core: pure scheduling logic shared by the app (browser),
+// the calendar feed builder and the reminder sender (Node). No DOM, no storage.
+
+export const VAPID_PUBLIC_KEY = 'BOLxgAQOpNdViIZg8sCDNjfeErrNPRGoGeaeJnP0cN9UKAuUS73eK722gRtLyKDr1H67wN5mSm3gL_hLkDdspBI';
+
+export const DAYS = ['sun','mon','tue','wed','thu','fri','sat'];
+export const WEEK = ['mon','tue','wed','thu','fri','sat','sun'];
+
+/* ---------- dates (all as local "YYYY-MM-DD" keys) ---------- */
+export const pad = n => String(n).padStart(2, '0');
+export const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+export const parseKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m-1, d, 12); };
+export const addDays = (k, n) => { const d = parseKey(k); d.setDate(d.getDate() + n); return keyOf(d); };
+export const addMonths = (k, n) => {            // clamps: Jan 31 + 1 month = Feb 28
+  const [y, m, d] = k.split('-').map(Number);
+  const t = new Date(y, m-1 + n, 1, 12);
+  const last = new Date(t.getFullYear(), t.getMonth()+1, 0).getDate();
+  t.setDate(Math.min(d, last));
+  return keyOf(t);
+};
+export const daysBetween = (a, b) => Math.round((parseKey(b) - parseKey(a)) / 864e5);
+export const weekStart = k => addDays(k, -((parseKey(k).getDay() + 6) % 7));
+export const monthStart = k => k.slice(0, 8) + '01';
+export const monthEnd = k => { const d = parseKey(k); return keyOf(new Date(d.getFullYear(), d.getMonth()+1, 0, 12)); };
+export const ordinal = n => n === -1 ? 'last day' : n + (['th','st','nd','rd'][(n % 100 - 20) % 10] || ['th','st','nd','rd'][n % 100] || 'th');
+export const shortDate = k => parseKey(k).toLocaleDateString('en-GB', {weekday:'short', day:'numeric', month:'short'});
+
+/* ---------- routines (time of day) ---------- */
+export const PARTS = [
+  {id:'morning',   name:'Morning',   icon:'☀️', time:'06:30'},
+  {id:'afternoon', name:'Afternoon', icon:'🌤️', time:'13:00'},
+  {id:'evening',   name:'Evening',   icon:'🌆', time:'18:30'},
+  {id:'night',     name:'Night',     icon:'🌙', time:'21:30'}
+];
+export const ANYTIME = {id:'anytime', name:'Anytime', icon:'✨', time:null};
+export function routines(settings = {}){
+  const o = settings.routines || {};
+  return PARTS.map(p => ({...p, ...(o[p.id] || {})}));
+}
+export const partOf = h => PARTS.some(p => p.id === h.part) ? h.part : 'anytime';
+
+/* ---------- recurring tasks with a reminder window ---------- */
+// lead = days before the due date it appears (and reminds); grace = days after it stays open, then auto-closes
+export const CYCLES = {
+  week:   {name:'Weekly',         short:'weekly',      days:7,    lead:1,  grace:1},
+  '2weeks':{name:'Every 2 weeks', short:'biweekly',    days:14,   lead:2,  grace:2},
+  month:  {name:'Monthly',        short:'monthly',     months:1,  lead:3,  grace:3},
+  quarter:{name:'Quarterly',      short:'quarterly',   months:3,  lead:7,  grace:7},
+  half:   {name:'Every 6 months', short:'half-yearly', months:6,  lead:10, grace:10},
+  year:   {name:'Yearly',         short:'yearly',      months:12, lead:14, grace:14}
+};
+export const leadOf  = h => h.lead  ?? CYCLES[h.every]?.lead  ?? 0;
+export const graceOf = h => h.grace ?? CYCLES[h.every]?.grace ?? 0;
+export function nthDue(h, n){
+  const c = CYCLES[h.every];
+  return c.days ? addDays(h.due, n * c.days) : addMonths(h.due, n * c.months);
+}
+function cycleObj(h, n){
+  const due = nthDue(h, n);
+  return {n, due, open: addDays(due, -leadOf(h)), close: addDays(due, graceOf(h))};
+}
+function approxN(h, k){
+  const c = CYCLES[h.every], per = c.days || c.months * 30.44;
+  return Math.max(0, Math.floor(daysBetween(h.due, k) / per) - 2);
+}
+// the cycle whose window [open, close] contains k, or null
+export function cycleAt(h, k){
+  if (kind(h) !== 'cycle' || !h.due) return null;
+  for (let n = approxN(h, k), i = 0; i < 400; n++, i++){
+    const c = cycleObj(h, n);
+    if (h.end && c.due > h.end) return null;
+    if (k < c.open) return null;
+    if (k <= c.close) return c;
+  }
+  return null;
+}
+// the first cycle whose window has not closed by k
+export function nextCycle(h, k){
+  if (kind(h) !== 'cycle' || !h.due) return null;
+  for (let n = approxN(h, k), i = 0; i < 400; n++, i++){
+    const c = cycleObj(h, n);
+    if (h.end && c.due > h.end) return null;
+    if (c.close >= k) return c;
+  }
+  return null;
+}
+// cycles whose due date is in [from, to]
+export function cyclesBetween(h, from, to){
+  const out = [];
+  if (kind(h) !== 'cycle' || !h.due) return out;
+  for (let n = approxN(h, from), i = 0; i < 2000; n++, i++){
+    const c = cycleObj(h, n);
+    if (c.due > to || (h.end && c.due > h.end)) break;
+    if (c.due >= from) out.push(c);
+  }
+  return out;
+}
+
+/* ---------- habit kinds ---------- */
+// daily | days | monthDates | weekly (perWeek goal) | monthlyGoal (perMonth goal) | cycle (every: week…year)
+export function kind(h){
+  if (h.every && CYCLES[h.every]) return 'cycle';
+  if (h.perWeek) return 'weekly';
+  if (h.perMonth) return 'monthlyGoal';
+  if (Array.isArray(h.monthDays) && h.monthDays.length) return 'monthDates';
+  if (Array.isArray(h.days)) return 'days';
+  return 'daily';
+}
+export const isGoal = h => { const t = kind(h); return t === 'weekly' || t === 'monthlyGoal'; };
+export const isCycle = h => kind(h) === 'cycle';
+export const active = (h, k) => !(h.start && k < h.start) && !(h.end && k > h.end);
+// does it count toward the daily rings on day k?
+export function scheduled(h, k){
+  if (!active(h, k) || isGoal(h) || isCycle(h)) return false;
+  const t = kind(h), d = parseKey(k);
+  if (t === 'days') return h.days.includes(DAYS[d.getDay()]);
+  if (t === 'monthDates'){
+    const last = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
+    return h.monthDays.some(x => x === d.getDate() || (x === -1 && d.getDate() === last));
+  }
+  return true;
+}
+
+export function repeatLabel(h){
+  const t = kind(h); let s;
+  if (t === 'cycle') s = `${CYCLES[h.every].name} · ${leadOf(h)}d early, ${graceOf(h)}d late`;
+  else if (t === 'weekly') s = `${h.perWeek}× a week`;
+  else if (t === 'monthlyGoal') s = `${h.perMonth}× a month`;
+  else if (t === 'monthDates') s = 'Monthly · ' + h.monthDays.slice().sort((a,b) => (a === -1 ? 99 : a) - (b === -1 ? 99 : b)).map(ordinal).join(', ');
+  else if (t === 'days'){
+    const d = h.days;
+    s = d.length === 5 && !d.includes('sat') && !d.includes('sun') ? 'Weekdays'
+      : d.length === 2 && d.includes('sat') && d.includes('sun') ? 'Weekends'
+      : WEEK.filter(x => d.includes(x)).map(x => x[0].toUpperCase() + x.slice(1)).join(' · ');
+  } else s = 'Every day';
+  if (h.time && !isGoal(h)) s += ' · ' + h.time;
+  return s;
+}
+
+/* ---------- reminders for one local day ---------- */
+// done(h, due) → true if that cycle is already completed (so we don't nag)
+export function remindersFor(data, k, done = (h, due) => (h.done || []).includes(due)){
+  const s = data.settings || {}, out = [];
+  const habits = (data.habits || []).filter(h => h.name);
+  const taskTime = s.taskTime || '09:00';
+  for (const r of routines(s)){
+    if (!r.time || r.remind === false) continue;
+    const hs = habits.filter(h => scheduled(h, k) && partOf(h) === r.id);
+    if (!hs.length) continue;
+    out.push({time: r.time, tag: `routine-${r.id}-${k}`, title: `${r.icon} ${r.name} routine · ${hs.length}`,
+      body: hs.map(h => `${h.icon ? h.icon + ' ' : ''}${h.name}`).join(' · ')});
+  }
+  for (const h of habits){
+    const label = `${h.icon ? h.icon + ' ' : ''}${h.name}`;
+    if (h.time && h.remind !== false && scheduled(h, k))
+      out.push({time: h.time, tag: `habit-${h.id}-${k}`, title: label, body: 'Time for this habit'});
+    const c = isCycle(h) && h.remind !== false ? cycleAt(h, k) : null;
+    if (!c || done(h, c.due)) continue;
+    const t = h.time || taskTime, kindName = CYCLES[h.every].short;
+    if (k === c.open && c.open !== c.due)
+      out.push({time: t, tag: `task-${h.id}-${c.due}-open`, title: `📌 Coming up: ${label}`, body: `${kindName} task due ${shortDate(c.due)}`});
+    if (k === c.due)
+      out.push({time: t, tag: `task-${h.id}-${c.due}-due`, title: `📌 Due today: ${label}`, body: `${kindName} task${graceOf(h) ? ` · stays open until ${shortDate(c.close)}` : ''}`});
+    if (k === c.close && c.close !== c.due)
+      out.push({time: t, tag: `task-${h.id}-${c.due}-last`, title: `⏳ Last day: ${label}`, body: `${kindName} task closes tonight`});
+  }
+  return out.sort((a, b) => a.time.localeCompare(b.time));
+}

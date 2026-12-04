@@ -1,5 +1,15 @@
 {
-  "version": 2,
+  "version": 3,
+  "settings": {
+    "timezone": "Asia/Kolkata",
+    "taskTime": "09:00",
+    "routines": {
+      "morning":   { "time": "06:30" },
+      "afternoon": { "time": "13:00" },
+      "evening":   { "time": "18:30" },
+      "night":     { "time": "21:30" }
+    }
+  },
   "categories": [
     { "id": "health",      "name": "Health & Fitness",  "icon": "💪", "color": "#ff375f" },
     { "id": "supplements", "name": "Supplements",       "icon": "💊", "color": "#30d158" },
@@ -9,19 +19,24 @@
   ],
   "habits": [
     { "id": "water-3l",    "name": "Drink 3L water",    "icon": "💧", "category": "health",      "days": "daily", "start": "2026-12-01", "calendar": false },
-    { "id": "workout",     "name": "Workout",           "icon": "🏋️", "category": "health",      "days": ["mon", "wed", "fri"], "time": "07:00", "duration": 45, "start": "2026-12-01" },
+    { "id": "workout",     "name": "Workout",           "icon": "🏋️", "category": "health",      "days": ["mon", "wed", "fri"], "part": "morning", "time": "07:00", "duration": 45, "start": "2026-12-01" },
     { "id": "steps-10k",   "name": "10k steps",         "icon": "🚶", "category": "health",      "days": "daily", "start": "2026-12-01", "calendar": false },
     { "id": "long-run",    "name": "Long run",          "icon": "🏃", "category": "health",      "perWeek": 2, "start": "2026-12-01" },
-    { "id": "vitamin-d",   "name": "Vitamin D",         "icon": "☀️", "category": "supplements", "days": "daily", "start": "2026-12-01", "calendar": false },
-    { "id": "omega-3",     "name": "Omega-3",           "icon": "🐟", "category": "supplements", "days": "daily", "start": "2026-12-01", "calendar": false },
-    { "id": "magnesium",   "name": "Magnesium (night)", "icon": "🌙", "category": "supplements", "days": "daily", "start": "2026-12-01", "calendar": false },
-    { "id": "meditate",    "name": "Meditate 10 min",   "icon": "🧘", "category": "mind",        "days": "daily", "time": "06:30", "duration": 10, "start": "2026-12-01" },
-    { "id": "journal",     "name": "Journal",           "icon": "📓", "category": "mind",        "days": "daily", "start": "2026-12-01", "calendar": false },
-    { "id": "read-20",     "name": "Read 20 pages",     "icon": "📖", "category": "learning",    "days": "daily", "start": "2026-12-01", "calendar": false },
-    { "id": "study-1h",    "name": "Study 1 hour",      "icon": "🎯", "category": "learning",    "days": ["mon", "tue", "wed", "thu", "fri"], "time": "20:00", "duration": 60, "start": "2026-12-01" },
-    { "id": "family-time", "name": "Family time",       "icon": "❤️", "category": "home",        "days": "daily", "start": "2026-12-01", "calendar": false },
-    { "id": "tidy-15",     "name": "Tidy up 15 min",    "icon": "🧹", "category": "home",        "days": ["sat", "sun"], "start": "2026-12-01" },
-    { "id": "pay-bills",   "name": "Pay bills",         "icon": "🧾", "category": "home",        "monthDays": [1], "time": "10:00", "duration": 15, "start": "2026-12-01" },
-    { "id": "deep-clean",  "name": "Deep clean house",  "icon": "🧽", "category": "home",        "perMonth": 2, "start": "2026-12-01" }
+    { "id": "vitamin-d",   "name": "Vitamin D",         "icon": "☀️", "category": "supplements", "days": "daily", "part": "morning", "start": "2026-12-01" },
+    { "id": "omega-3",     "name": "Omega-3",           "icon": "🐟", "category": "supplements", "days": "daily", "part": "morning", "start": "2026-12-01" },
+    { "id": "magnesium",   "name": "Magnesium",         "icon": "🌙", "category": "supplements", "days": "daily", "part": "night", "start": "2026-12-01" },
+    { "id": "meditate",    "name": "Meditate 10 min",   "icon": "🧘", "category": "mind",        "days": "daily", "part": "morning", "start": "2026-12-01" },
+    { "id": "journal",     "name": "Journal",           "icon": "📓", "category": "mind",        "days": "daily", "part": "night", "start": "2026-12-01" },
+    { "id": "read-20",     "name": "Read 20 pages",     "icon": "📖", "category": "learning",    "days": "daily", "part": "night", "start": "2026-12-01" },
+    { "id": "study-1h",    "name": "Study 1 hour",      "icon": "🎯", "category": "learning",    "days": ["mon", "tue", "wed", "thu", "fri"], "part": "evening", "time": "20:00", "duration": 60, "start": "2026-12-01" },
+    { "id": "family-time", "name": "Family time",       "icon": "❤️", "category": "home",        "days": "daily", "part": "evening", "start": "2026-12-01" },
+    { "id": "tidy-15",     "name": "Tidy up 15 min",    "icon": "🧹", "category": "home",        "days": ["sat", "sun"], "part": "afternoon", "start": "2026-12-01" },
+    { "id": "deep-clean",  "name": "Deep clean house",  "icon": "🧽", "category": "home",        "perMonth": 2, "start": "2026-12-01" },
+    { "id": "laundry",     "name": "Laundry & bedsheets", "icon": "🧺", "category": "home",      "every": "week",    "due": "2026-12-05", "start": "2026-12-01" },
+    { "id": "big-grocery", "name": "Big grocery run",   "icon": "🛒", "category": "home",        "every": "2weeks",  "due": "2026-12-12", "start": "2026-12-01" },
+    { "id": "pay-card",    "name": "Pay credit card",   "icon": "💳", "category": "home",        "every": "month",   "due": "2026-12-15", "start": "2026-12-01" },
+    { "id": "car-service", "name": "Car service check", "icon": "🚗", "category": "home",        "every": "quarter", "due": "2027-01-15", "start": "2026-12-01" },
+    { "id": "dentist",     "name": "Dentist checkup",   "icon": "🦷", "category": "health",      "every": "half",    "due": "2027-03-01", "start": "2026-12-01" },
+    { "id": "full-checkup","name": "Full health checkup","icon": "🩺", "category": "health",     "every": "year",    "due": "2027-06-01", "start": "2026-12-01" }
   ]
 }

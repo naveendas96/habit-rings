@@ -1,0 +1,55 @@
+// Sends push reminders that fell due since the last run. Runs every 15 min in GitHub Actions.
+// Env: VAPID_PRIVATE_KEY (secret). Optional: TEST=true sends one test notification. DRY_RUN=true prints only.
+import fs from 'node:fs';
+import webpush from 'web-push';
+import { VAPID_PUBLIC_KEY, remindersFor, addDays } from '../core.js';
+
+const STATE = '.reminder-state/last-run.json';
+const data = JSON.parse(fs.readFileSync('habits.json', 'utf8'));
+const subs = fs.existsSync('push/subscriptions.json') ? JSON.parse(fs.readFileSync('push/subscriptions.json', 'utf8')) : [];
+const tz = data.settings?.timezone || 'UTC';
+const dry = process.env.DRY_RUN === 'true';
+
+// "YYYY-MM-DDTHH:MM" in the user's timezone
+function localStamp(ms){
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {timeZone: tz, year:'numeric', month:'2-digit', day:'2-digit',
+    hour:'2-digit', minute:'2-digit', hourCycle:'h23'}).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+const now = Date.now();
+let last = now - 15 * 60e3;
+try { last = JSON.parse(fs.readFileSync(STATE, 'utf8')).last; } catch {}
+last = Math.max(last, now - 3 * 3600e3);               // after a long gap, don't flood old reminders
+const from = localStamp(last), to = localStamp(now);
+
+let due = [];
+if (process.env.TEST === 'true') {
+  due.push({title: '✅ Habit Rings', body: 'Test notification: reminders are working.', tag: 'test-' + now});
+} else {
+  for (let k = from.slice(0, 10); k <= to.slice(0, 10); k = addDays(k, 1))
+    for (const r of remindersFor(data, k)) {
+      const at = `${k}T${r.time}`;
+      if (at > from && at <= to) due.push(r);
+    }
+}
+console.log(`window ${from} → ${to} (${tz}): ${due.length} reminder(s), ${subs.length} device(s)`);
+due.forEach(r => console.log(' •', r.title, '—', r.body));
+
+if (!dry && due.length && subs.length) {
+  if (!process.env.VAPID_PRIVATE_KEY) { console.error('VAPID_PRIVATE_KEY secret is missing'); process.exit(1); }
+  webpush.setVapidDetails('https://naveendas96.github.io/habit-rings/', VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+  for (const s of subs) for (const r of due) {
+    try {
+      await webpush.sendNotification({endpoint: s.endpoint, keys: s.keys},
+        JSON.stringify({title: r.title, body: r.body, tag: r.tag}), {TTL: 6 * 3600, urgency: 'high'});
+    } catch (e) {
+      console.error(`  ✗ ${s.device || 'device'}: ${e.statusCode || ''} ${e.body || e.message}`);
+      if (e.statusCode === 404 || e.statusCode === 410) console.error('    (subscription expired: re-enable notifications in the app)');
+    }
+  }
+}
+if (!dry && process.env.TEST !== 'true') {
+  fs.mkdirSync('.reminder-state', {recursive: true});
+  fs.writeFileSync(STATE, JSON.stringify({last: now}));
+}

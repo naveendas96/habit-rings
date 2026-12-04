@@ -1,0 +1,13 @@
+{
+  "name": "habit-rings",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "ics": "node scripts/build-ics.mjs habits.json calendar.ics",
+    "reminders": "node scripts/send-reminders.mjs",
+    "test": "node scripts/test-core.mjs"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}

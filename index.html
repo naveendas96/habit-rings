@@ -207,6 +207,28 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
   transition:all .25s;z-index:50;pointer-events:none;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 [hidden]{display:none !important}
+/* v3 additions */
+.chiphead{font-size:12px;font-weight:600;color:var(--muted);padding:12px 14px 6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 4px}
+.chips button{border:0;background:var(--chip);border-radius:999px;padding:8px 12px;font-size:14px;font-weight:600}
+.chips button.on{background:var(--accent);color:#fff}
+.panel{padding-top:8px}
+.seg.parts button{font-size:12px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:1px}
+.seg.parts button span{font-size:16px}
+.field input[type=date]{text-align:right;color:var(--muted);flex:0 1 auto}
+.due-soon{color:var(--accent);font-weight:600}
+.due-today{color:#ff9f0a;font-weight:700}
+.due-over{color:var(--danger);font-weight:700}
+.dots{display:flex;gap:4px;align-items:center}
+.dots i{width:10px;height:10px;border-radius:50%;background:var(--chip);display:inline-block}
+.dots i.ok{background:var(--ok)}
+.dots i.miss{background:var(--danger)}
+.dots i.open{background:none;border:2px solid #ff9f0a;width:10px;height:10px}
+.inline{display:flex;align-items:center;gap:10px;padding:10px 14px;min-height:50px}
+.inline + .inline{border-top:.5px solid var(--line)}
+.inline .grow{flex:1}
+.inline input[type=time]{border:0;background:var(--chip);color:var(--text);font:inherit;font-size:15px;padding:6px 8px;border-radius:8px}
+.ghead small.t{margin-left:6px;font-weight:500}
 </style>
 </head>
 <body>
@@ -266,37 +288,56 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
     </div>
     <div class="field">
       <label><input class="emoji-in" name="icon" maxlength="4" placeholder="✨" aria-label="Emoji">
-        <input name="name" placeholder="Habit or routine name" required autocomplete="off"></label>
+        <input name="name" placeholder="Habit, routine or task" required autocomplete="off"></label>
       <label><span class="k">Category</span><select name="category" id="catSelect"></select></label>
     </div>
 
     <div class="flabel">Repeat</div>
     <div class="field">
-      <div class="seg" id="freqSeg">
-        <button type="button" data-f="daily">Daily</button>
-        <button type="button" data-f="days">Days</button>
-        <button type="button" data-f="weekly">Weekly</button>
-        <button type="button" data-f="monthly">Monthly</button>
+      <div class="chiphead">Habits</div>
+      <div class="chips" id="repHabits">
+        <button type="button" data-r="daily">Every day</button>
+        <button type="button" data-r="days">Some weekdays</button>
+        <button type="button" data-r="monthDates">Dates each month</button>
+        <button type="button" data-r="weekly">× a week</button>
+        <button type="button" data-r="monthlyGoal">× a month</button>
       </div>
-      <div id="fDays" class="wdays"></div>
-      <div id="fWeekly" class="stepper-row"><span>Times per week</span>
-        <div class="stepper"><button type="button" data-step="wk" data-d="-1" aria-label="Fewer">−</button><b id="wkN">3</b><button type="button" data-step="wk" data-d="1" aria-label="More">+</button></div></div>
-      <div id="fMonthly">
-        <div class="seg small" id="mSeg">
-          <button type="button" data-m="dates">On dates</button>
-          <button type="button" data-m="times">Times a month</button>
-        </div>
-        <div id="mDates" class="dgrid"></div>
-        <div id="mTimes" class="stepper-row"><span>Times per month</span>
+      <div class="chiphead">Recurring tasks · remind early, close late</div>
+      <div class="chips" id="repTasks">
+        <button type="button" data-r="week">Weekly</button>
+        <button type="button" data-r="2weeks">Every 2 weeks</button>
+        <button type="button" data-r="month">Monthly</button>
+        <button type="button" data-r="quarter">Quarterly</button>
+        <button type="button" data-r="half">Every 6 months</button>
+        <button type="button" data-r="year">Yearly</button>
+      </div>
+      <div class="panel">
+        <div id="pDays" class="wdays"></div>
+        <div id="pDates" class="dgrid"></div>
+        <div id="pWeekly" class="stepper-row"><span>Times per week</span>
+          <div class="stepper"><button type="button" data-step="wk" data-d="-1" aria-label="Fewer">−</button><b id="wkN">3</b><button type="button" data-step="wk" data-d="1" aria-label="More">+</button></div></div>
+        <div id="pMonthly" class="stepper-row"><span>Times per month</span>
           <div class="stepper"><button type="button" data-step="mo" data-d="-1" aria-label="Fewer">−</button><b id="moN">2</b><button type="button" data-step="mo" data-d="1" aria-label="More">+</button></div></div>
+        <div id="pCycle">
+          <label class="inline"><span class="grow">Next due date</span><input type="date" name="due" style="border:0;background:var(--chip);color:var(--text);font:inherit;padding:6px 8px;border-radius:8px"></label>
+          <div class="stepper-row"><span>Remind days before</span>
+            <div class="stepper"><button type="button" data-step="lead" data-d="-1" aria-label="Fewer">−</button><b id="leadN">1</b><button type="button" data-step="lead" data-d="1" aria-label="More">+</button></div></div>
+          <div class="stepper-row"><span>Stays open days after</span>
+            <div class="stepper"><button type="button" data-step="grace" data-d="-1" aria-label="Fewer">−</button><b id="graceN">1</b><button type="button" data-step="grace" data-d="1" aria-label="More">+</button></div></div>
+        </div>
       </div>
       <p class="fhint" id="freqHint"></p>
     </div>
 
-    <div class="flabel">Calendar</div>
+    <div id="partBox">
+      <div class="flabel">Routine</div>
+      <div class="field"><div class="seg parts" id="partSeg"></div></div>
+    </div>
+
+    <div class="flabel">Calendar & reminders</div>
     <div class="field">
       <label><span class="k">Show in calendar</span><input type="checkbox" name="calendar" class="switch"></label>
-      <label id="timeRow"><span class="k">Time <small style="color:var(--muted)">(optional)</small></span><input type="time" name="time"></label>
+      <label id="timeRow"><span class="k" id="timeLabel">Own time <small style="color:var(--muted)">(optional)</small></span><input type="time" name="time"></label>
       <label id="durRow"><span class="k">Duration</span><select name="duration">
         <option value="5">5 min</option><option value="10">10 min</option><option value="15" selected>15 min</option>
         <option value="20">20 min</option><option value="30">30 min</option><option value="45">45 min</option>
@@ -326,33 +367,30 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <div class="toast" id="toast"></div>
 
-<script>
+<script type="module">
+import {
+  VAPID_PUBLIC_KEY, WEEK, PARTS, ANYTIME, CYCLES, keyOf, parseKey, addDays, weekStart, monthStart, monthEnd,
+  daysBetween, shortDate, routines, partOf, leadOf, graceOf, cycleAt, nextCycle, cyclesBetween,
+  kind, isGoal, isCycle, active, scheduled, repeatLabel
+} from './core.js';
+
 /* ---------- utils ---------- */
 const $ = s => document.querySelector(s);
-const DAYS = ['sun','mon','tue','wed','thu','fri','sat'];
-const WEEK = ['mon','tue','wed','thu','fri','sat','sun'];
 const PALETTE = ['#ff375f','#ff9f0a','#ffd60a','#30d158','#64d2ff','#0a84ff','#5e5ce6','#bf5af2','#ff6482','#ac8e68'];
 const OTHER = {id:'other', name:'Other', icon:'•', color:'#8e8e93'};
-const pad = n => String(n).padStart(2,'0');
-const keyOf = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
-const parseKey = k => { const [y,m,d] = k.split('-').map(Number); return new Date(y, m-1, d); };
-const addDays = (k, n) => { const d = parseKey(k); d.setDate(d.getDate()+n); return keyOf(d); };
-const weekStart = k => addDays(k, -((parseKey(k).getDay() + 6) % 7));
-const monthStart = k => k.slice(0, 8) + '01';
-const monthEnd = k => { const d = parseKey(k); return keyOf(new Date(d.getFullYear(), d.getMonth()+1, 0)); };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slug = s => (s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'item') + '-' + Math.random().toString(36).slice(2,6);
-const ordinal = n => n === -1 ? 'last day' : n + (['th','st','nd','rd'][(n % 100 - 20) % 10] || ['th','st','nd','rd'][n % 100] || 'th');
 const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== ''));
 const LS = {
   get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
   set(k, v){ try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 let TODAY = keyOf(new Date());
 let sel = TODAY;
 let view = 'today';
 
-/* ---------- GitHub sync: in-app edits are committed to habits.json ---------- */
+/* ---------- GitHub sync: in-app edits are committed to the repo ---------- */
 const b64encode = str => { const bytes = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
 const b64decode = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
 const GH = {
@@ -364,20 +402,26 @@ const GH = {
     return m && p ? `${m[1]}/${p}` : '';
   },
   headers(){ return {Authorization: `Bearer ${this.cfg.token}`, Accept: 'application/vnd.github+json'}; },
-  url(){ return `https://api.github.com/repos/${this.cfg.repo}/contents/habits.json`; },
-  async get(){
-    const r = await fetch(this.url() + '?t=' + Date.now(), {headers: this.headers(), cache: 'no-store'});
+  url(path){ return `https://api.github.com/repos/${this.cfg.repo}/contents/${path}`; },
+  async get(path = 'habits.json'){
+    const r = await fetch(this.url(path) + '?t=' + Date.now(), {headers: this.headers(), cache: 'no-store'});
+    if (r.status === 404 && path !== 'habits.json') return {sha: null, data: null};
     if (!r.ok) throw new Error(r.status === 401 ? 'token rejected' : r.status === 404 ? 'repo or file not found' : 'GitHub error ' + r.status);
     const j = await r.json();
     return {sha: j.sha, data: JSON.parse(b64decode(j.content))};
   },
-  async apply(mutate, message){             // read latest → change → commit; retries if someone else pushed first
+  // read latest → change → commit; retries if someone else pushed first.
+  // fn(data) mutates in place or returns new data; return false to skip the commit.
+  async apply(path, fn, message){
     for (let attempt = 0; attempt < 3; attempt++){
-      const {sha, data} = await this.get();
-      mutate(data);
-      const r = await fetch(this.url(), {method: 'PUT', headers: {...this.headers(), 'Content-Type': 'application/json'},
-        body: JSON.stringify({message, sha, content: b64encode(JSON.stringify(data, null, 2) + '\n')})});
-      if (r.ok) return data;
+      const {sha, data} = await this.get(path);
+      const res = fn(data);
+      if (res === false) return data;
+      const next = res === undefined ? data : res;
+      const body = {message, content: b64encode(JSON.stringify(next, null, 2) + '\n')};
+      if (sha) body.sha = sha;
+      const r = await fetch(this.url(path), {method: 'PUT', headers: {...this.headers(), 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      if (r.ok) return next;
       if (r.status !== 409 && r.status !== 422) throw new Error(r.status === 403 || r.status === 404 ? 'token can’t write (needs Contents: read & write)' : 'GitHub error ' + r.status);
     }
     throw new Error('file kept changing, try again');
@@ -387,25 +431,29 @@ const upsert = (arr, obj) => { const i = arr.findIndex(x => x.id === obj.id); i 
 
 /* ---------- data store ---------- */
 const Store = {
-  file: {categories:[], habits:[]},                    // habits.json (shared: agents, app, calendar)
-  local: LS.get('ht.local', {categories:[], habits:[], hidden:[]}),  // edits not yet synced
+  file: {categories:[], habits:[], settings:{}},
+  local: {categories:[], habits:[], hidden:[], settings:{}, cdone:{}, ...LS.get('ht.local', {})},
   checks: LS.get('ht.checks', {}),                     // { "2026-12-03": ["water-3l", ...] } on this device
 
   setFile(f){ this.file = f; LS.set('ht.fileCache', f); },
   async load(){
     try {
-      if (GH.on()) { this.setFile((await GH.get()).data); }
+      if (GH.on()) this.setFile((await GH.get()).data);
       else {
         const r = await fetch('habits.json?t=' + Date.now(), {cache:'no-store'});
         if (!r.ok) throw new Error(r.status);
         this.setFile(await r.json());
       }
     } catch {
-      this.file = LS.get('ht.fileCache', {categories:[], habits:[]});
+      this.file = LS.get('ht.fileCache', {categories:[], habits:[], settings:{}});
     }
-    this.local.hidden ??= [];
   },
+  saveLocalState(){ LS.set('ht.local', this.local); },
   merge(a, b){ const m = new Map(); a.forEach(x => m.set(x.id, x)); b.forEach(x => m.set(x.id, {...m.get(x.id), ...x})); return [...m.values()]; },
+  settings(){
+    const f = this.file.settings || {}, l = this.local.settings || {};
+    return {...f, ...l, routines: {...(f.routines || {}), ...(l.routines || {})}};
+  },
   categories(){ return this.merge(this.file.categories || [], this.local.categories).filter(c => !this.local.hidden.includes('cat:' + c.id)); },
   cat(id){ return this.categories().find(c => c.id === id) || OTHER; },
   habits(){ return this.merge(this.file.habits || [], this.local.habits); },
@@ -417,7 +465,30 @@ const Store = {
     LS.set('ht.checks', this.checks);
     return s.has(id);
   },
-  saveLocalState(){ LS.set('ht.local', this.local); },
+  /* recurring-task completion is stored in habits.json (done: [due dates]) so reminders know to stop */
+  isCycleDone(h, due){
+    const o = this.local.cdone[h.id];
+    if (o && due in o) return o[due];
+    return (h.done || []).includes(due);
+  },
+  toggleCycle(h, due){
+    const now = !this.isCycleDone(h, due);
+    (this.local.cdone[h.id] ??= {})[due] = now; this.saveLocalState();
+    if (GH.on()) this._pushCycle(h, due, now);
+    return now;
+  },
+  async _pushCycle(h, due, now){
+    try {
+      this.setFile(await GH.apply('habits.json', d => {
+        const x = (d.habits || []).find(y => y.id === h.id);
+        if (!x) return false;
+        const s = new Set(x.done || []); now ? s.add(due) : s.delete(due);
+        x.done = [...s].sort().slice(-24);
+      }, `${now ? 'Done' : 'Undo'}: ${h.name} (due ${due})`));
+      if (this.local.cdone[h.id]){ delete this.local.cdone[h.id][due]; if (!Object.keys(this.local.cdone[h.id]).length) delete this.local.cdone[h.id]; }
+      this.saveLocalState();
+    } catch (e) { toast('Saved here; sync failed: ' + e.message); }
+  },
   _diff(list, obj){            // local override keeps only changed fields, so agent edits to other fields still flow through
     const base = list.find(x => x.id === obj.id);
     if (!base) return obj;
@@ -425,11 +496,10 @@ const Store = {
     for (const k in obj) if (JSON.stringify(obj[k] ?? null) !== JSON.stringify(base[k] ?? null)) o[k] = obj[k] ?? null;
     return o;
   },
-  // returns 'synced' or 'local'
   async saveHabit(h, msg){
     if (GH.on()){
       try {
-        this.setFile(await GH.apply(d => { (d.habits ??= []); upsert(d.habits, clean(h)); }, msg));
+        this.setFile(await GH.apply('habits.json', d => { (d.habits ??= []); upsert(d.habits, clean(h)); }, msg));
         this.local.habits = this.local.habits.filter(x => x.id !== h.id); this.saveLocalState();
         return 'synced';
       } catch (e) { toast('Sync failed: ' + e.message + ' — saved on this device'); }
@@ -440,7 +510,7 @@ const Store = {
   async saveCat(c, msg){
     if (GH.on()){
       try {
-        this.setFile(await GH.apply(d => { (d.categories ??= []); upsert(d.categories, clean(c)); }, msg));
+        this.setFile(await GH.apply('habits.json', d => { (d.categories ??= []); upsert(d.categories, clean(c)); }, msg));
         this.local.categories = this.local.categories.filter(x => x.id !== c.id); this.saveLocalState();
         return 'synced';
       } catch (e) { toast('Sync failed: ' + e.message + ' — saved on this device'); }
@@ -451,7 +521,7 @@ const Store = {
   async removeCat(id){
     if (GH.on()){
       try {
-        this.setFile(await GH.apply(d => { d.categories = (d.categories || []).filter(c => c.id !== id); }, 'Remove category: ' + id));
+        this.setFile(await GH.apply('habits.json', d => { d.categories = (d.categories || []).filter(c => c.id !== id); }, 'Remove category: ' + id));
         this.local.categories = this.local.categories.filter(c => c.id !== id); this.saveLocalState();
         return;
       } catch (e) { toast('Sync failed: ' + e.message); }
@@ -460,59 +530,61 @@ const Store = {
     if ((this.file.categories || []).some(c => c.id === id)) this.local.hidden.push('cat:' + id);
     this.saveLocalState();
   },
-  pendingCount(){ return this.local.habits.length + this.local.categories.length + this.local.hidden.length; },
+  async saveSettings(patch, msg = 'Update settings'){
+    const merge = (base = {}) => ({...base, ...patch, routines: {...(base.routines || {}), ...(patch.routines || {})}});
+    if (GH.on()){
+      try {
+        this.setFile(await GH.apply('habits.json', d => { d.settings = merge(d.settings); }, msg));
+        return 'synced';
+      } catch (e) { toast('Sync failed: ' + e.message + ' — saved on this device'); }
+    }
+    this.local.settings = merge(this.local.settings); this.saveLocalState();
+    return 'local';
+  },
+  pendingCount(){
+    return this.local.habits.length + this.local.categories.length + this.local.hidden.length
+      + (Object.keys(this.local.settings || {}).length ? 1 : 0) + Object.keys(this.local.cdone || {}).length;
+  },
   async pushPending(){        // after connecting: send edits made before sync was on
     if (!GH.on() || !this.pendingCount()) return 0;
     const n = this.pendingCount();
     const habits = this.habits().filter(h => this.local.habits.some(x => x.id === h.id));
     const cats = this.merge(this.file.categories || [], this.local.categories).filter(c => this.local.categories.some(x => x.id === c.id));
     const hidden = this.local.hidden.filter(x => x.startsWith('cat:')).map(x => x.slice(4));
-    this.setFile(await GH.apply(d => {
+    const settings = this.local.settings, cdone = this.local.cdone;
+    this.setFile(await GH.apply('habits.json', d => {
       d.habits ??= []; d.categories ??= [];
       habits.forEach(h => upsert(d.habits, clean(h)));
       cats.forEach(c => upsert(d.categories, clean(c)));
       d.categories = d.categories.filter(c => !hidden.includes(c.id));
+      if (Object.keys(settings).length) d.settings = {...(d.settings || {}), ...settings, routines: {...(d.settings?.routines || {}), ...(settings.routines || {})}};
+      for (const [id, map] of Object.entries(cdone)){
+        const x = d.habits.find(y => y.id === id); if (!x) continue;
+        const s = new Set(x.done || []);
+        for (const [due, on] of Object.entries(map)) on ? s.add(due) : s.delete(due);
+        x.done = [...s].sort().slice(-24);
+      }
     }, `Sync ${n} change(s) from the app`));
-    this.local = {categories:[], habits:[], hidden:[]}; this.saveLocalState();
+    this.local = {categories:[], habits:[], hidden:[], settings:{}, cdone:{}}; this.saveLocalState();
     return n;
   },
   backup(){ return {app:'habit-rings', exported:new Date().toISOString(), file:this.file, local:this.local, checks:this.checks}; },
   restore(b){
-    if (b.local) this.local = {categories:[], habits:[], hidden:[], ...b.local};
+    if (b.local) this.local = {categories:[], habits:[], hidden:[], settings:{}, cdone:{}, ...b.local};
     if (b.checks) this.checks = {...this.checks, ...b.checks};
     this.saveLocalState(); LS.set('ht.checks', this.checks);
   }
 };
 
-/* ---------- repeat logic ---------- */
-// kinds: daily | days (weekdays) | monthDates | weekly (perWeek goal) | monthlyGoal (perMonth goal)
-function kind(h){
-  if (h.perWeek) return 'weekly';
-  if (h.perMonth) return 'monthlyGoal';
-  if (Array.isArray(h.monthDays) && h.monthDays.length) return 'monthDates';
-  if (Array.isArray(h.days)) return 'days';
-  return 'daily';
-}
-const isGoal = h => { const t = kind(h); return t === 'weekly' || t === 'monthlyGoal'; };
-const active = (h, k) => !(h.start && k < h.start) && !(h.end && k > h.end);
-function scheduled(h, k){                // counts toward the day's rings
-  if (!active(h, k) || isGoal(h)) return false;
-  const t = kind(h), d = parseKey(k);
-  if (t === 'days') return h.days.includes(DAYS[d.getDay()]);
-  if (t === 'monthDates'){
-    const last = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
-    return h.monthDays.some(x => x === d.getDate() || (x === -1 && d.getDate() === last));
-  }
-  return true;
-}
-function goalProgress(h, k){             // done count in the week/month containing k
+/* ---------- app-side stats (need ticks) ---------- */
+function goalProgress(h, k){
   const weekly = kind(h) === 'weekly';
   const s = weekly ? weekStart(k) : monthStart(k), e = weekly ? addDays(s, 6) : monthEnd(s);
   let done = 0;
   for (let d = s; d <= e; d = addDays(d, 1)) if (active(h, d) && Store.isDone(d, h.id)) done++;
   return {done, target: weekly ? h.perWeek : h.perMonth, weekly};
 }
-function goalHistory(h, periods = 8){    // how many recent weeks/months the goal was met
+function goalHistory(h, periods = 8){
   let met = 0, tot = 0, k = TODAY;
   const weekly = kind(h) === 'weekly';
   for (let i = 0; i < periods; i++){
@@ -523,7 +595,7 @@ function goalHistory(h, periods = 8){    // how many recent weeks/months the goa
     if (!current || ok){ tot++; if (ok) met++; }
     k = addDays(s, -1);
   }
-  return {met, tot, pct: tot ? met/tot : null, unit: weekly ? 'wks' : 'mos'};
+  return {met, tot, unit: weekly ? 'wks' : 'mos'};
 }
 function dayStats(k){
   const by = {}; let done = 0, total = 0;
@@ -573,21 +645,15 @@ function firstDay(){
   const twoWeeks = addDays(TODAY, -14);
   return f < twoWeeks ? f : twoWeeks;
 }
-function repeatLabel(h){
-  const t = kind(h); let s;
-  if (t === 'weekly') s = `${h.perWeek}× a week`;
-  else if (t === 'monthlyGoal') s = `${h.perMonth}× a month`;
-  else if (t === 'monthDates') s = 'Monthly · ' + h.monthDays.slice().sort((a,b) => (a === -1 ? 99 : a) - (b === -1 ? 99 : b)).map(ordinal).join(', ');
-  else if (t === 'days'){
-    const d = h.days;
-    s = d.length === 5 && !d.includes('sat') && !d.includes('sun') ? 'Weekdays'
-      : d.length === 2 && d.includes('sat') && d.includes('sun') ? 'Weekends'
-      : WEEK.filter(x => d.includes(x)).map(x => x[0].toUpperCase() + x.slice(1)).join(' · ');
-  } else s = 'Every day';
-  if (h.time && !isGoal(h)) s += ' · ' + h.time;
-  return s;
-}
 const pctText = p => p == null ? '–' : Math.round(p * 100) + '%';
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function dueText(c, k, done){
+  if (done) return '<span class="met">Done ✓</span>';
+  const d = daysBetween(k, c.due);
+  if (d > 0) return `<span class="due-soon">Due ${d === 1 ? 'tomorrow' : shortDate(c.due)}${d > 1 ? ` · in ${d} days` : ''}</span>`;
+  if (d === 0) return `<span class="due-today">Due today</span>`;
+  return `<span class="due-over">${plural(-d, 'day')} late · closes ${c.close === k ? 'tonight' : shortDate(c.close)}</span>`;
+}
 
 /* ---------- header + strip ---------- */
 function renderHeader(){
@@ -661,13 +727,14 @@ function renderRings(st){
 
 /* ---------- today ---------- */
 const CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
-function habitRow(h, sub, future){
-  const c = Store.cat(h.category), done = Store.isDone(sel, h.id);
-  return `<div class="habit${done?' done':''}${future?' locked':''}" data-id="${esc(h.id)}" role="checkbox" aria-checked="${done}" tabindex="0" style="--c:${c.color}">
+function habitRow(h, sub, future, done, due){
+  const c = Store.cat(h.category);
+  return `<div class="habit${done?' done':''}${future?' locked':''}" data-id="${esc(h.id)}"${due ? ` data-due="${due}"` : ''} role="checkbox" aria-checked="${done}" tabindex="0" style="--c:${c.color}">
     <span class="check">${CHECK}</span>
     <span class="hname"><b>${h.icon ? esc(h.icon) + ' ' : ''}${esc(h.name)}</b><small>${sub}</small></span>
     <button class="more" data-edit="${esc(h.id)}" aria-label="Edit ${esc(h.name)}">⋯</button></div>`;
 }
+const group = (title, right, rows) => `<section class="group"><div class="ghead"><h2>${title}</h2><small>${right}</small></div><div class="card list">${rows}</div></section>`;
 function renderToday(center){
   renderHeader();
   renderStrip(center);
@@ -675,53 +742,81 @@ function renderToday(center){
   renderRings(st);
   const future = sel > TODAY;
   const all = Store.habits();
-  const daily = all.filter(h => scheduled(h, sel));
-  const goals = all.filter(h => isGoal(h) && active(h, sel));
   let html = '';
-  for (const c of [...Store.categories(), OTHER]){
-    const hs = daily.filter(h => Store.cat(h.category).id === c.id);
-    if (!hs.length) continue;
-    const s = st.by[c.id] || {done:0, total:hs.length};
-    html += `<section class="group"><div class="ghead"><h2>${esc(c.icon)} ${esc(c.name)}</h2><small>${s.done}/${s.total}</small></div>
-      <div class="card list">${hs.map(h => {
-        const sk = future ? 0 : streak(h, sel);
-        return habitRow(h, repeatLabel(h) + (sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''), future);
-      }).join('')}</div></section>`;
+
+  // 1. recurring tasks whose window is open on this day
+  const tasks = all.filter(isCycle).map(h => ({h, c: cycleAt(h, sel)})).filter(x => x.c)
+    .sort((a, b) => a.c.due.localeCompare(b.c.due));
+  if (tasks.length){
+    const doneN = tasks.filter(({h, c}) => Store.isCycleDone(h, c.due)).length;
+    html += group('📌 Due', `${doneN}/${tasks.length} done`, tasks.map(({h, c}) => {
+      const done = Store.isCycleDone(h, c.due);
+      return habitRow(h, `${dueText(c, sel, done)} · ${CYCLES[h.every].short}`, future, done, c.due);
+    }).join(''));
   }
+
+  // 2. daily habits by routine
+  const daily = all.filter(h => scheduled(h, sel));
+  for (const r of [...routines(Store.settings()), ANYTIME]){
+    const hs = daily.filter(h => partOf(h) === r.id);
+    if (!hs.length) continue;
+    const d = hs.filter(h => Store.isDone(sel, h.id)).length;
+    html += group(`${r.icon} ${esc(r.name)}${r.time ? `<small class="t">${r.time}</small>` : ''}`, `${d}/${hs.length}`, hs.map(h => {
+      const sk = future ? 0 : streak(h, sel);
+      const cat = Store.cat(h.category);
+      return habitRow(h, `${esc(cat.name)}${kind(h) !== 'daily' ? ' · ' + esc(repeatLabel(h)) : h.time ? ' · ' + h.time : ''}${sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''}`, future, Store.isDone(sel, h.id));
+    }).join(''));
+  }
+
+  // 3. flexible weekly / monthly goals
+  const goals = all.filter(h => isGoal(h) && active(h, sel));
   for (const [label, k] of [['🗓️ This week', 'weekly'], ['📅 This month', 'monthlyGoal']]){
     const hs = goals.filter(h => kind(h) === k);
     if (!hs.length) continue;
     const met = hs.filter(h => { const p = goalProgress(h, sel); return p.done >= p.target; }).length;
-    html += `<section class="group"><div class="ghead"><h2>${label}</h2><small>${met}/${hs.length} goals met</small></div>
-      <div class="card list">${hs.map(h => {
-        const p = goalProgress(h, sel), ok = p.done >= p.target;
-        return habitRow(h, `<span class="${ok ? 'met' : ''}">${p.done}/${p.target} ${p.weekly ? 'this week' : 'this month'}${ok ? ' ✓' : ''}</span> · ${esc(Store.cat(h.category).name)}`, future);
-      }).join('')}</div></section>`;
+    html += group(label, `${met}/${hs.length} goals met`, hs.map(h => {
+      const p = goalProgress(h, sel), ok = p.done >= p.target;
+      return habitRow(h, `<span class="${ok ? 'met' : ''}">${p.done}/${p.target} ${p.weekly ? 'this week' : 'this month'}${ok ? ' ✓' : ''}</span> · ${esc(Store.cat(h.category).name)}`, future, Store.isDone(sel, h.id));
+    }).join(''));
   }
   $('#groups').innerHTML = html ||
     `<div class="card empty" style="margin-top:22px">Nothing scheduled for this day.<br>Tap <b>+</b> or ask your AI to add habits.</div>`;
 }
 
 /* ---------- habits page ---------- */
+function partLabel(h){
+  if (isGoal(h) || isCycle(h)) return '';
+  const p = partOf(h);
+  if (p === 'anytime') return '';
+  const r = routines(Store.settings()).find(x => x.id === p);
+  return ` · ${r.icon} ${r.name}`;
+}
 function renderHabits(){
   renderHeader();
   const all = Store.habits();
   const live = all.filter(h => !h.end || h.end >= TODAY);
   const ended = all.filter(h => h.end && h.end < TODAY);
-  const row = h => `<button class="row" data-edit="${esc(h.id)}"><span class="dot" style="background:${Store.cat(h.category).color};width:10px;height:10px;flex-basis:10px"></span>
-    <span class="grow"><b>${h.icon ? esc(h.icon) + ' ' : ''}${esc(h.name)}</b><small>${esc(repeatLabel(h))}${h.end && h.end >= TODAY ? ' · until ' + h.end : ''}${h.start > TODAY ? ' · starts ' + h.start : ''}</small></span>
-    ${h.calendar !== false ? '<span class="badge" title="In calendar">📅</span>' : ''}<span class="chev">›</span></button>`;
-  let html = `<button class="bigadd" id="newHabitBig">＋ New habit or routine</button>
-    <div class="syncline ${GH.on() ? 'on' : ''}"><i></i><span>${GH.on() ? 'Changes save to GitHub, so your calendar and other devices update too'
+  const row = h => {
+    const nc = isCycle(h) ? nextCycle(h, TODAY) : null;
+    const extra = nc ? ` · next ${shortDate(nc.due)}` : partLabel(h);
+    return `<button class="row" data-edit="${esc(h.id)}"><span class="dot" style="background:${Store.cat(h.category).color};width:10px;height:10px;flex-basis:10px"></span>
+      <span class="grow"><b>${h.icon ? esc(h.icon) + ' ' : ''}${esc(h.name)}</b><small>${esc(repeatLabel(h) + extra)}${h.end && h.end >= TODAY ? ' · until ' + h.end : ''}${h.start > TODAY ? ' · starts ' + h.start : ''}</small></span>
+      ${h.calendar !== false ? '<span class="badge" title="In calendar">📅</span>' : ''}<span class="chev">›</span></button>`;
+  };
+  let html = `<button class="bigadd" id="newHabitBig">＋ New habit, routine or task</button>
+    <div class="syncline ${GH.on() ? 'on' : ''}"><i></i><span>${GH.on() ? 'Changes save to GitHub, so your calendar, reminders and other devices update too'
       : 'Changes are saved on this device only. <a href="#" data-goto="settings">Turn on sync</a>'}</span></div>`;
+  const tasks = live.filter(isCycle).sort((a, b) => (nextCycle(a, TODAY)?.due || '9').localeCompare(nextCycle(b, TODAY)?.due || '9'));
+  if (tasks.length) html += `<section class="group"><div class="ghead"><h2>📌 Recurring tasks</h2><small>${tasks.length}</small></div>
+    <div class="card">${tasks.map(row).join('')}</div></section>`;
   for (const c of [...Store.categories(), OTHER]){
-    const hs = live.filter(h => Store.cat(h.category).id === c.id);
+    const hs = live.filter(h => !isCycle(h) && Store.cat(h.category).id === c.id);
     if (!hs.length) continue;
     html += `<section class="group"><div class="ghead"><h2>${esc(c.icon)} ${esc(c.name)}</h2><small>${hs.length}</small></div>
       <div class="card">${hs.map(row).join('')}</div></section>`;
   }
   if (!live.length) html += `<div class="card empty" style="margin-top:22px">No habits yet. Tap “New habit” to add one.</div>`;
-  if (ended.length) html += `<section class="group"><details class="ended"><summary>Stopped habits (${ended.length}) ›</summary>
+  if (ended.length) html += `<section class="group"><details class="ended"><summary>Stopped (${ended.length}) ›</summary>
       <div class="card" style="margin-top:8px">${ended.map(row).join('')}</div></details></section>`;
   $('#view-habits').innerHTML = html;
 }
@@ -731,9 +826,7 @@ function renderStats(){
   renderHeader();
   const r7 = rangeStats(TODAY, 7), r30 = rangeStats(TODAY, 30), r90 = rangeStats(TODAY, 90);
   const weeks = 16;
-  let start = addDays(TODAY, -(weeks-1)*7);
-  start = weekStart(start);
-  let cells = '', k = start;
+  let k = weekStart(addDays(TODAY, -(weeks-1)*7)), cells = '';
   for (let i = 0; i < weeks*7; i++){
     const future = k > TODAY, st = future ? null : dayStats(k);
     const bg = !st || !st.total || st.pct === 0 ? 'var(--chip)' : `color-mix(in srgb, #30d158 ${Math.round(25 + st.pct*75)}%, var(--chip))`;
@@ -741,10 +834,16 @@ function renderStats(){
     k = addDays(k, 1);
   }
   const cats = Store.categories().map(c => ({c, s: rangeStats(TODAY, 30, h => h.category === c.id)})).filter(x => x.s.total);
-  const habits = Store.habits().filter(h => !isGoal(h)).map(h => ({h, s: rangeStats(TODAY, 30, x => x.id === h.id), cur: streak(h, TODAY), best: bestStreak(h)}))
+  const habits = Store.habits().filter(h => !isGoal(h) && !isCycle(h)).map(h => ({h, s: rangeStats(TODAY, 30, x => x.id === h.id), cur: streak(h, TODAY), best: bestStreak(h)}))
     .filter(x => x.s.total).sort((a,b) => b.s.pct - a.s.pct);
   const goals = Store.habits().filter(h => isGoal(h) && (!h.end || h.end >= addDays(TODAY, -60)) && (!h.start || h.start <= TODAY))
     .map(h => ({h, g: goalHistory(h), p: goalProgress(h, TODAY)}));
+  const tasks = Store.habits().filter(h => isCycle(h) && (!h.end || h.end >= addDays(TODAY, -365))).map(h => {
+    const cs = cyclesBetween(h, addDays(TODAY, -800), TODAY).concat(cycleAt(h, TODAY) && cycleAt(h, TODAY).due > TODAY ? [cycleAt(h, TODAY)] : []);
+    const st = cs.map(c => ({c, s: Store.isCycleDone(h, c.due) ? 'ok' : c.close < TODAY ? 'miss' : 'open'}));
+    const closed = st.filter(x => x.s !== 'open');
+    return {h, last: st.slice(-6), ok: closed.filter(x => x.s === 'ok').length, tot: closed.length};
+  });
   $('#view-stats').innerHTML = `
     <div class="stats-row">
       <div class="card stat"><span>7 days</span><b>${pctText(r7.pct)}</b></div>
@@ -761,25 +860,89 @@ function renderStats(){
       <div class="card">${habits.map(({h,s,cur,best}) => `<div class="hrow"><span class="dot" style="background:${Store.cat(h.category).color}"></span>
         <span class="n">${h.icon ? esc(h.icon)+' ' : ''}${esc(h.name)}</span>
         <span class="v">🔥${cur} · best ${best}</span><span class="v"><b style="color:var(--text)">${pctText(s.pct)}</b></span></div>`).join('') || '<div class="empty">No data yet</div>'}</div></div>
+    ${tasks.length ? `<div class="section"><h3>Recurring tasks</h3>
+      <div class="card">${tasks.map(({h,last,ok,tot}) => `<div class="hrow"><span class="dot" style="background:${Store.cat(h.category).color}"></span>
+        <span class="n">${h.icon ? esc(h.icon)+' ' : ''}${esc(h.name)}<br><small style="color:var(--muted)">${CYCLES[h.every].name}</small></span>
+        <span class="dots">${last.map(x => `<i class="${x.s}" title="${x.c.due}"></i>`).join('') || '<small style="color:var(--muted)">not due yet</small>'}</span>
+        <span class="v"><b style="color:var(--text)">${tot ? `${ok}/${tot}` : '–'}</b></span></div>`).join('')}</div>
+      <p class="note">Last 6 cycles: <span style="color:var(--ok)">●</span> done in its window, <span style="color:var(--danger)">●</span> missed (closed without a tick), ○ open now.</p></div>` : ''}
     ${goals.length ? `<div class="section"><h3>Weekly & monthly goals</h3>
       <div class="card">${goals.map(({h,g,p}) => `<div class="hrow"><span class="dot" style="background:${Store.cat(h.category).color}"></span>
         <span class="n">${h.icon ? esc(h.icon)+' ' : ''}${esc(h.name)}</span>
-        <span class="v">now ${p.done}/${p.target}</span><span class="v" title="periods met"><b style="color:var(--text)">${g.tot ? `${g.met}/${g.tot}` : '–'}</b> ${g.unit}</span></div>`).join('')}</div>
+        <span class="v">now ${p.done}/${p.target}</span><span class="v"><b style="color:var(--text)">${g.tot ? `${g.met}/${g.tot}` : '–'}</b> ${g.unit}</span></div>`).join('')}</div>
       <p class="note">Goals met in the last 8 weeks (or months). The current period counts once it's met.</p></div>` : ''}`;
+}
+
+/* ---------- notifications ---------- */
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const b64url = s => { const p = '='.repeat((4 - s.length % 4) % 4); const b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+const deviceName = () => /iPhone/.test(navigator.userAgent) ? 'iPhone' : /iPad/.test(navigator.userAgent) ? 'iPad' : /Android/.test(navigator.userAgent) ? 'Android' : /Mac/.test(navigator.userAgent) ? 'Mac' : /Windows/.test(navigator.userAgent) ? 'Windows' : 'Device';
+let swReg = null;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').then(r => swReg = r).catch(() => {});
+async function currentSub(){ try { const r = swReg || await navigator.serviceWorker.ready; return await r.pushManager.getSubscription(); } catch { return null; } }
+async function enablePush(){
+  if (!pushSupported()){
+    toast(/iPhone|iPad/.test(navigator.userAgent) && !isStandalone() ? 'First add Habit Rings to your Home Screen, then open it from there' : 'This browser can’t do notifications');
+    return;
+  }
+  if (!GH.on()){ toast('Turn on Sync first, so the reminder service knows this device'); return; }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted'){ toast('Notifications are blocked. Allow them in your phone’s Settings.'); return; }
+  const reg = swReg || await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64url(VAPID_PUBLIC_KEY)});
+  const j = sub.toJSON();
+  await GH.apply('push/subscriptions.json', list => {
+    list = Array.isArray(list) ? list : [];
+    if (list.some(s => s.endpoint === j.endpoint)) return false;
+    list.push({device: deviceName(), added: TODAY, endpoint: j.endpoint, keys: j.keys});
+    return list;
+  }, `Enable reminders on ${deviceName()}`);
+  if (Store.settings().timezone !== TZ) await Store.saveSettings({timezone: TZ}, `Set timezone: ${TZ}`);
+  LS.set('ht.push', true);
+  reg.showNotification('✅ Reminders are on', {body: 'You’ll get routine and task reminders on this device.', icon: 'icon.svg'});
+  toast('Reminders are on for this device ✓');
+}
+async function disablePush(){
+  const sub = await currentSub();
+  if (sub){
+    const ep = sub.endpoint;
+    try { await GH.apply('push/subscriptions.json', list => {
+      if (!Array.isArray(list) || !list.some(s => s.endpoint === ep)) return false;
+      return list.filter(s => s.endpoint !== ep);
+    }, `Disable reminders on ${deviceName()}`); } catch (e) { toast('Could not update GitHub: ' + e.message); }
+    await sub.unsubscribe();
+  }
+  LS.set('ht.push', null); toast('Reminders are off on this device');
 }
 
 /* ---------- settings ---------- */
 function siteBase(){ return location.origin + location.pathname.replace(/[^/]*$/, ''); }
-function renderSettings(){
+async function renderSettings(){
   renderHeader();
+  const s = Store.settings();
   const cats = Store.categories();
   const ics = siteBase() + 'calendar.ics', webcal = ics.replace(/^https?:/, 'webcal:');
   const pending = Store.pendingCount();
+  const pushOn = !!(LS.get('ht.push', null) && await currentSub());
   $('#view-settings').innerHTML = `
-    <div class="section" style="margin-top:6px"><h3>Categories</h3>
-      <div class="card">${cats.map(c => `<button class="row" data-cat="${esc(c.id)}"><span class="dot" style="background:${c.color};width:12px;height:12px;flex-basis:12px"></span>
-        <span class="grow"><b>${esc(c.icon)} ${esc(c.name)}</b></span><span class="chev">›</span></button>`).join('')}
-        <button class="row blue" id="newCat">＋ Add category</button></div></div>
+    <div class="section" style="margin-top:6px"><h3>Routines & reminders</h3>
+      <div class="card">${routines(s).map(r => `<div class="inline"><span class="grow">${r.icon} ${esc(r.name)}</span>
+          <input type="time" value="${r.time || ''}" data-rtime="${r.id}" aria-label="${esc(r.name)} time">
+          <input type="checkbox" class="switch" data-rremind="${r.id}" ${r.remind === false ? '' : 'checked'} aria-label="Remind for ${esc(r.name)}"></div>`).join('')}
+        <div class="inline"><span class="grow">📌 Task reminders at</span><input type="time" value="${s.taskTime || '09:00'}" id="taskTime" aria-label="Task reminder time"></div>
+      </div>
+      <p class="note">Each routine sends one reminder listing its habits. Recurring tasks remind when their window opens, on the due day, and on the last day.</p></div>
+
+    <div class="section"><h3>Notifications on this device</h3>
+      <div class="card">
+        ${pushOn ? `<div class="row"><span class="grow"><b>🔔 Reminders are on</b><small>${deviceName()} · ${esc(s.timezone || TZ)}</small></span></div>
+          <button class="row blue" id="testPush">Show a test notification</button>
+          <button class="row" id="pushOff" style="color:var(--danger)">Turn off reminders here</button>`
+        : `<button class="row blue" id="pushOn" style="justify-content:center;font-weight:700">🔔 Turn on reminders</button>`}
+      </div>
+      <p class="note">${!pushSupported() && /iPhone|iPad/.test(navigator.userAgent) ? '<b>On iPhone:</b> tap Share → <b>Add to Home Screen</b>, open Habit Rings from the Home Screen, then turn reminders on. ' : ''}
+        Needs Sync (below). Reminders are sent by a GitHub job every 15 minutes, so they can arrive a few minutes late.</p></div>
 
     <div class="section"><h3>Calendar</h3>
       <div class="card">
@@ -787,8 +950,13 @@ function renderSettings(){
         <a class="row blue" href="https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}" target="_blank" rel="noopener">Google Calendar</a>
         <a class="row blue" href="https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(ics)}&name=Habit%20Rings" target="_blank" rel="noopener">Outlook</a>
         <button class="row blue" id="copyIcs">Copy calendar link</button></div>
-      <p class="note">Subscribe once and your habits show up as repeating events. Habits with a time get a reminder.
-        The calendar updates about a minute after a change is saved to GitHub. Google can take up to a day to refresh.</p></div>
+      <p class="note">Shows your routines, timed habits and recurring task due dates as repeating events. Apple Calendar can alert you too
+        (keep “Remove alerts” off when subscribing). Google refreshes subscribed calendars slowly, up to a day.</p></div>
+
+    <div class="section"><h3>Categories</h3>
+      <div class="card">${cats.map(c => `<button class="row" data-cat="${esc(c.id)}"><span class="dot" style="background:${c.color};width:12px;height:12px;flex-basis:12px"></span>
+        <span class="grow"><b>${esc(c.icon)} ${esc(c.name)}</b></span><span class="chev">›</span></button>`).join('')}
+        <button class="row blue" id="newCat">＋ Add category</button></div></div>
 
     <div class="section"><h3>Sync</h3>
       ${GH.on() ? `<div class="card">
@@ -800,7 +968,7 @@ function renderSettings(){
           <label class="inrow"><span>Repository</span><input id="ghRepo" value="${esc(GH.guessRepo())}" placeholder="owner/habit-rings" autocapitalize="off" autocorrect="off"></label>
           <label class="inrow"><span>Access token</span><input id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off"></label>
           <button class="row blue" id="connect" style="justify-content:center;font-weight:700">Turn on sync</button></div>
-        <div class="note">Without sync, habits you add here stay on this phone and won't reach your calendar. To turn it on:
+        <div class="note">Without sync, habits you add here stay on this phone and won't reach your calendar or reminders. To turn it on:
           <ol><li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → new fine-grained token</a></li>
           <li>Repository access: <b>Only select repositories</b> → your habit-rings repo</li>
           <li>Permissions: <b>Contents → Read and write</b></li>
@@ -812,7 +980,7 @@ function renderSettings(){
         <button class="row blue" id="exportBtn">Export backup (.json)</button>
         <button class="row blue" id="importBtn">Import backup…</button>
         <button class="row blue" id="reload">↻ Reload habits</button></div>
-      <p class="note">Your ticks are saved on this device. Export a backup now and then.</p></div>`;
+      <p class="note">Your daily ticks are saved on this device. Export a backup now and then.</p></div>`;
 }
 
 function render(center){
@@ -828,110 +996,131 @@ function go(v){
 
 /* ---------- toast ---------- */
 let toastT;
-function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2400); }
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
 /* ---------- habit sheet ---------- */
-const H = {editing:null, freq:'daily', mMode:'dates', days:new Set(), dates:new Set(), wk:3, mo:2};
+const H = {editing:null, rep:'daily', part:'anytime', days:new Set(), dates:new Set(), wk:3, mo:2, lead:1, grace:1};
+const isTaskRep = r => r in CYCLES;
 function fillCatSelect(selected){
   $('#catSelect').innerHTML = Store.categories().map(c => `<option value="${esc(c.id)}"${c.id===selected?' selected':''}>${esc(c.icon)} ${esc(c.name)}</option>`).join('')
     + `<option value="__new">＋ New category…</option>`;
 }
-function paintFreq(){
-  document.querySelectorAll('#freqSeg button').forEach(b => b.classList.toggle('on', b.dataset.f === H.freq));
-  document.querySelectorAll('#mSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === H.mMode));
-  $('#fDays').hidden = H.freq !== 'days';
-  $('#fWeekly').hidden = H.freq !== 'weekly';
-  $('#fMonthly').hidden = H.freq !== 'monthly';
-  $('#mDates').hidden = H.mMode !== 'dates';
-  $('#mTimes').hidden = H.mMode !== 'times';
-  $('#fDays').innerHTML = WEEK.map(d => `<button type="button" data-d="${d}" class="${H.days.has(d)?'on':''}" aria-label="${d}">${d[0].toUpperCase()}</button>`).join('');
-  $('#mDates').innerHTML = Array.from({length:31}, (_, i) => i+1).map(n => `<button type="button" data-n="${n}" class="${H.dates.has(n)?'on':''}">${n}</button>`).join('')
+function paintSheet(){
+  const f = $('#habitForm'), r = H.rep, task = isTaskRep(r), goal = r === 'weekly' || r === 'monthlyGoal';
+  document.querySelectorAll('#repHabits button, #repTasks button').forEach(b => b.classList.toggle('on', b.dataset.r === r));
+  $('#pDays').hidden = r !== 'days';
+  $('#pDates').hidden = r !== 'monthDates';
+  $('#pWeekly').hidden = r !== 'weekly';
+  $('#pMonthly').hidden = r !== 'monthlyGoal';
+  $('#pCycle').hidden = !task;
+  $('#pDays').innerHTML = WEEK.map(d => `<button type="button" data-d="${d}" class="${H.days.has(d)?'on':''}" aria-label="${d}">${d[0].toUpperCase()}</button>`).join('');
+  $('#pDates').innerHTML = Array.from({length:31}, (_, i) => i+1).map(n => `<button type="button" data-n="${n}" class="${H.dates.has(n)?'on':''}">${n}</button>`).join('')
     + `<button type="button" data-n="-1" class="last ${H.dates.has(-1)?'on':''}">Last day</button>`;
-  $('#wkN').textContent = H.wk; $('#moN').textContent = H.mo;
-  const goal = H.freq === 'weekly' || (H.freq === 'monthly' && H.mMode === 'times');
+  $('#wkN').textContent = H.wk; $('#moN').textContent = H.mo; $('#leadN').textContent = H.lead; $('#graceN').textContent = H.grace;
   $('#freqHint').textContent =
-    H.freq === 'daily' ? 'Shows every day and counts toward the daily rings.' :
-    H.freq === 'days' ? 'Shows only on the days you pick.' :
-    H.freq === 'weekly' ? `Do it any ${H.wk} day${H.wk>1?'s':''} a week. Shows under “This week” every day until the week ends.` :
-    H.mMode === 'dates' ? 'Shows on these dates each month. Use “Last day” for the end of the month.' :
-    `Do it any ${H.mo} day${H.mo>1?'s':''} a month. Shows under “This month”.`;
-  $('#timeRow').hidden = goal || !$('#habitForm').calendar.checked;
-  $('#durRow').hidden = goal || !$('#habitForm').calendar.checked || !$('#habitForm').time.value;
+    r === 'daily' ? 'Shows every day and counts toward the daily rings.' :
+    r === 'days' ? 'Shows only on the days you pick.' :
+    r === 'monthDates' ? 'Shows on these dates each month. Use “Last day” for the end of the month.' :
+    r === 'weekly' ? `Do it any ${H.wk} day${H.wk>1?'s':''} a week. Shows under “This week”.` :
+    r === 'monthlyGoal' ? `Do it any ${H.mo} day${H.mo>1?'s':''} a month. Shows under “This month”.` :
+    `Shows under “Due” ${plural(H.lead, 'day')} before the due date with a reminder, stays open ${plural(H.grace, 'day')} after, then closes (missed if not ticked).`;
+  $('#partBox').hidden = task || goal;
+  $('#partSeg').innerHTML = [ANYTIME, ...routines(Store.settings())].map(p =>
+    `<button type="button" data-p="${p.id}" class="${H.part === p.id ? 'on' : ''}"><span>${p.icon}</span>${p.name}</button>`).join('');
+  $('#timeLabel').innerHTML = task ? 'Reminder time <small style="color:var(--muted)">(optional)</small>' : 'Own time <small style="color:var(--muted)">(optional)</small>';
+  $('#timeRow').hidden = goal;
+  $('#durRow').hidden = goal || task || !f.time.value;
+}
+function setRep(r){
+  const wasTask = isTaskRep(H.rep);
+  H.rep = r;
+  if (isTaskRep(r) && (!wasTask || !H.editing)){ H.lead = CYCLES[r].lead; H.grace = CYCLES[r].grace; }
+  else if (isTaskRep(r) && H.editing && H.editing.every !== r){ H.lead = CYCLES[r].lead; H.grace = CYCLES[r].grace; }
+  paintSheet();
 }
 function openHabit(id){
   const f = $('#habitForm');
   const h = H.editing = id ? Store.habits().find(x => x.id === id) : null;
-  $('#habitSheetTitle').textContent = h ? 'Edit habit' : 'New habit';
+  $('#habitSheetTitle').textContent = h ? (isCycle(h) ? 'Edit task' : 'Edit habit') : 'New habit or task';
   f.name.value = h?.name || ''; f.icon.value = h?.icon || '';
   fillCatSelect(h?.category || Store.categories()[0]?.id);
   const t = h ? kind(h) : 'daily';
-  H.freq = t === 'weekly' ? 'weekly' : t === 'monthDates' || t === 'monthlyGoal' ? 'monthly' : t;
-  H.mMode = t === 'monthlyGoal' ? 'times' : 'dates';
+  H.rep = t === 'cycle' ? h.every : t;
+  H.part = h ? partOf(h) : (new Date().getHours() < 12 ? 'morning' : 'anytime');
   H.days = new Set(t === 'days' ? h.days : ['mon','tue','wed','thu','fri']);
   H.dates = new Set(t === 'monthDates' ? h.monthDays : []);
   H.wk = h?.perWeek || 3; H.mo = h?.perMonth || 2;
+  H.lead = h && t === 'cycle' ? leadOf(h) : 1; H.grace = h && t === 'cycle' ? graceOf(h) : 1;
+  f.due.value = h?.due ? (nextCycle(h, TODAY)?.due || h.due) : TODAY;
   f.calendar.checked = h ? h.calendar !== false : true;
   f.time.value = h?.time || '';
   f.duration.value = String(h?.duration || 15);
-  if (!f.duration.value) f.duration.value = '15';
   const ended = h?.end && h.end < TODAY;
   const del = $('#deleteHabit');
   del.hidden = !h;
-  del.textContent = ended ? 'Resume tracking from today' : 'Stop tracking this habit';
+  del.textContent = ended ? 'Resume tracking from today' : isCycle(h || {}) ? 'Stop this task' : 'Stop tracking this habit';
   del.classList.toggle('resume', !!ended);
   $('#habitSave').disabled = false;
-  paintFreq();
+  paintSheet();
   $('#habitSheet').showModal();
   if (!h) setTimeout(() => f.name.focus(), 50);
 }
-$('#freqSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b){ H.freq = b.dataset.f; paintFreq(); } });
-$('#mSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b){ H.mMode = b.dataset.m; paintFreq(); } });
-$('#fDays').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset.d; H.days.has(d) ? H.days.delete(d) : H.days.add(d); paintFreq(); });
-$('#mDates').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const n = +b.dataset.n; H.dates.has(n) ? H.dates.delete(n) : H.dates.add(n); paintFreq(); });
+document.querySelectorAll('#repHabits, #repTasks').forEach(el => el.addEventListener('click', e => { const b = e.target.closest('button'); if (b) setRep(b.dataset.r); }));
+$('#partSeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b){ H.part = b.dataset.p; paintSheet(); } });
+$('#pDays').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset.d; H.days.has(d) ? H.days.delete(d) : H.days.add(d); paintSheet(); });
+$('#pDates').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const n = +b.dataset.n; H.dates.has(n) ? H.dates.delete(n) : H.dates.add(n); paintSheet(); });
 document.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => {
-  const k = b.dataset.step, max = k === 'wk' ? 7 : 28;
-  H[k] = Math.min(max, Math.max(1, H[k] + Number(b.dataset.d))); paintFreq();
+  const k = b.dataset.step, [min, max] = {wk:[1,7], mo:[1,28], lead:[0,30], grace:[0,30]}[k];
+  H[k] = Math.min(max, Math.max(min, H[k] + Number(b.dataset.d))); paintSheet();
 }));
-$('#habitForm').calendar.addEventListener('change', paintFreq);
-$('#habitForm').time.addEventListener('input', paintFreq);
+$('#habitForm').calendar.addEventListener('change', paintSheet);
+$('#habitForm').time.addEventListener('input', paintSheet);
 $('#catSelect').addEventListener('change', e => { if (e.target.value === '__new') openCat(null, true); });
 $('#habitForm').addEventListener('submit', async e => {
   e.preventDefault();
   const f = e.target, name = f.name.value.trim();
   if (!name) return;
-  if (H.freq === 'days' && !H.days.size){ toast('Pick at least one day'); return; }
-  if (H.freq === 'monthly' && H.mMode === 'dates' && !H.dates.size){ toast('Pick at least one date'); return; }
+  const r = H.rep, task = isTaskRep(r), goal = r === 'weekly' || r === 'monthlyGoal';
+  if (r === 'days' && !H.days.size){ toast('Pick at least one day'); return; }
+  if (r === 'monthDates' && !H.dates.size){ toast('Pick at least one date'); return; }
+  if (task && !f.due.value){ toast('Pick the next due date'); return; }
   let category = f.category.value;
   if (category === '__new') category = Store.categories()[0]?.id || 'other';
   const prev = H.editing;
-  const goal = H.freq === 'weekly' || (H.freq === 'monthly' && H.mMode === 'times');
-  const time = !goal && f.calendar.checked ? f.time.value : '';
+  const time = goal ? '' : f.time.value;
   const h = {
     ...(prev || {}),
     id: prev?.id || slug(name), name, icon: f.icon.value.trim() || null, category,
-    days: null, monthDays: null, perWeek: null, perMonth: null,
-    time: time || null, duration: time ? Number(f.duration.value) : null,
+    days: null, monthDays: null, perWeek: null, perMonth: null, every: null, due: null, lead: null, grace: null,
+    part: !task && !goal && H.part !== 'anytime' ? H.part : null,
+    time: time || null, duration: time && !task ? Number(f.duration.value) : null,
     calendar: f.calendar.checked ? null : false,
     start: prev?.start || TODAY
   };
-  if (H.freq === 'daily') h.days = 'daily';
-  else if (H.freq === 'days') h.days = WEEK.filter(d => H.days.has(d));
-  else if (H.freq === 'weekly') h.perWeek = H.wk;
-  else if (H.mMode === 'dates') h.monthDays = [...H.dates].sort((a, b) => (a === -1 ? 99 : a) - (b === -1 ? 99 : b));
-  else h.perMonth = H.mo;
+  if (r === 'daily') h.days = 'daily';
+  else if (r === 'days') h.days = WEEK.filter(d => H.days.has(d));
+  else if (r === 'monthDates') h.monthDays = [...H.dates].sort((a, b) => (a === -1 ? 99 : a) - (b === -1 ? 99 : b));
+  else if (r === 'weekly') h.perWeek = H.wk;
+  else if (r === 'monthlyGoal') h.perMonth = H.mo;
+  else {
+    h.every = r; h.due = f.due.value;
+    if (H.lead !== CYCLES[r].lead) h.lead = H.lead;
+    if (H.grace !== CYCLES[r].grace) h.grace = H.grace;
+    if (h.start > h.due) h.start = addDays(h.due, -H.lead);
+  }
   $('#habitSave').disabled = true;
-  const where = await Store.saveHabit(h, `${prev ? 'Update' : 'Add'} habit: ${name}`);
+  const where = await Store.saveHabit(h, `${prev ? 'Update' : 'Add'} ${task ? 'task' : 'habit'}: ${name}`);
   $('#habitSheet').close();
-  toast((prev ? 'Habit updated' : 'Habit added') + (where === 'synced' ? ' · synced ✓' : ''));
+  toast((prev ? 'Saved' : task ? 'Task added' : 'Habit added') + (where === 'synced' ? ' · synced ✓' : ''));
   render();
 });
 $('#deleteHabit').addEventListener('click', async () => {
   const h = H.editing; if (!h) return;
   const ended = h.end && h.end < TODAY;
-  if (!ended && !confirm(`Stop tracking “${h.name}”? Past days keep their history.`)) return;
+  if (!ended && !confirm(`Stop “${h.name}”? Its history is kept.`)) return;
   const upd = ended ? {...h, end: null, start: h.start && h.start <= TODAY ? h.start : TODAY} : {...h, end: addDays(TODAY, -1)};
-  const where = await Store.saveHabit(upd, `${ended ? 'Resume' : 'Stop'} habit: ${h.name}`);
-  $('#habitSheet').close(); toast((ended ? 'Habit resumed' : 'Habit stopped') + (where === 'synced' ? ' · synced ✓' : '')); render();
+  const where = await Store.saveHabit(upd, `${ended ? 'Resume' : 'Stop'}: ${h.name}`);
+  $('#habitSheet').close(); toast((ended ? 'Resumed' : 'Stopped') + (where === 'synced' ? ' · synced ✓' : '')); render();
 });
 
 /* ---------- category sheet ---------- */
@@ -987,14 +1176,19 @@ $('#groups').addEventListener('click', e => {
   if (ed){ e.stopPropagation(); openHabit(ed.dataset.edit); return; }
   const row = e.target.closest('.habit'); if (!row) return;
   if (sel > TODAY){ toast("You can't tick a future day"); return; }
-  const on = Store.toggle(sel, row.dataset.id);
-  navigator.vibrate?.(8);
+  let on;
+  if (row.dataset.due){
+    const h = Store.habits().find(x => x.id === row.dataset.id);
+    on = Store.toggleCycle(h, row.dataset.due);
+    if (on) toast('Task done ✓ · next one is scheduled');
+  } else on = Store.toggle(sel, row.dataset.id);
+  try { navigator.vibrate?.(8); } catch {}
   row.classList.toggle('done', on);
   row.setAttribute('aria-checked', on);
   const st = dayStats(sel);
   renderRings(st);
   renderStrip(false);
-  if (st.total && st.done === st.total && on) toast('🎉 All rings closed!');
+  if (!row.dataset.due && st.total && st.done === st.total && on) toast('🎉 All rings closed!');
   clearTimeout(window._rt); window._rt = setTimeout(() => renderToday(false), 450);
 });
 $('#groups').addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && e.target.classList.contains('habit')){ e.preventDefault(); e.target.click(); } });
@@ -1004,10 +1198,19 @@ $('#view-habits').addEventListener('click', e => {
   const ed = e.target.closest('[data-edit]'); if (ed) openHabit(ed.dataset.edit);
 });
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => go(t.dataset.view)));
+$('#view-settings').addEventListener('change', async e => {
+  const t = e.target;
+  if (t.dataset.rtime){ await Store.saveSettings({routines: {[t.dataset.rtime]: {...(Store.settings().routines?.[t.dataset.rtime] || {}), time: t.value || null}}}, `Set ${t.dataset.rtime} routine time: ${t.value}`); toast('Routine time saved'); }
+  else if (t.dataset.rremind){ await Store.saveSettings({routines: {[t.dataset.rremind]: {...(Store.settings().routines?.[t.dataset.rremind] || {}), remind: t.checked ? null : false}}}, `${t.checked ? 'Enable' : 'Disable'} ${t.dataset.rremind} reminder`); toast(t.checked ? 'Reminder on' : 'Reminder off'); }
+  else if (t.id === 'taskTime'){ await Store.saveSettings({taskTime: t.value || '09:00'}, `Set task reminder time: ${t.value}`); toast('Task reminder time saved'); }
+});
 $('#view-settings').addEventListener('click', async e => {
   const c = e.target.closest('[data-cat]'); if (c) return openCat(c.dataset.cat);
   if (e.target.closest('#newCat')) return openCat(null);
   if (e.target.closest('#reload')){ await Store.load(); toast('Habits reloaded'); return render(); }
+  if (e.target.closest('#pushOn')){ try { await enablePush(); } catch (err) { toast('Could not turn on reminders: ' + err.message); } return render(); }
+  if (e.target.closest('#pushOff')){ await disablePush(); return render(); }
+  if (e.target.closest('#testPush')){ const r = swReg || await navigator.serviceWorker.ready; r.showNotification('🔔 Habit Rings', {body: 'This is how reminders will look.', icon: 'icon.svg'}); return; }
   if (e.target.closest('#copyIcs')){
     const link = siteBase() + 'calendar.ics';
     try { await navigator.clipboard.writeText(link); toast('Calendar link copied'); } catch { prompt('Copy this link:', link); }

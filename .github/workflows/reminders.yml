@@ -1,0 +1,44 @@
+name: Reminders
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'      # GitHub may run this a few minutes late
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Send a test notification to every device
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reminders
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev
+      - uses: actions/cache/restore@v4
+        with:
+          path: .reminder-state
+          key: reminder-state-${{ github.run_id }}
+          restore-keys: reminder-state-
+      - name: Send due reminders
+        run: node scripts/send-reminders.mjs
+        env:
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          TEST: ${{ inputs.test == true }}
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .reminder-state
+          key: reminder-state-${{ github.run_id }}
