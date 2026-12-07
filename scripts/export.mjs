@@ -30,7 +30,8 @@ const pct = (d, t) => t ? Math.round(d / t * 1000) / 1000 : null;
 const log = [];
 for (const k of days) for (const h of habits) if (scheduled(h, k))
   log.push({date: k, weekday: DAYS[parseKey(k).getDay()], habit_id: h.id, habit: h.name, category: catName(h.category),
-    routine: partOf(h), done: ticked(k, h.id) ? 1 : 0});
+    routine: partOf(h), done: ticked(k, h.id) ? 1 : 0,
+    status: ticked(k, h.id) ? 'done' : k === TODAY ? 'pending' : 'missed'});     // today isn't over until midnight
 
 const daily = days.map(k => {
   const r = log.filter(x => x.date === k), done = r.filter(x => x.done).length;
@@ -55,9 +56,10 @@ function streaks(rows){                 // rows of one habit, by date ascending
   return {cur, best};
 }
 const since = n => addDays(TODAY, -(n - 1));
+const settled = rows => rows.filter(x => x.status !== 'pending');
 const habitStats = habits.map(h => {
   const r = log.filter(x => x.habit_id === h.id);
-  const rate = rr => pct(rr.filter(x => x.done).length, rr.length);
+  const rate = rr => { rr = settled(rr); return pct(rr.filter(x => x.done).length, rr.length); };
   const {cur, best} = streaks(r);
   const lastDone = Object.keys(checks).filter(k => ticked(k, h.id)).sort().pop() || null;
   return {habit_id: h.id, habit: h.name, category: catName(h.category), kind: kind(h), repeat: repeatLabel(h),
@@ -109,7 +111,7 @@ function table(name, rows, cols){
 table('categories', cats, [['id', 'TEXT PRIMARY KEY'], ['name', 'TEXT'], ['icon', 'TEXT'], ['color', 'TEXT']]);
 table('habits', habitRows, [['id', 'TEXT PRIMARY KEY'], ['name', 'TEXT'], ['icon', 'TEXT'], ['category', 'TEXT'], ['kind', 'TEXT'],
   ['repeat', 'TEXT'], ['routine', 'TEXT'], ['time', 'TEXT'], ['start', 'TEXT'], ['end', 'TEXT']]);
-table('daily_log', log, [['date', 'TEXT'], ['weekday', 'TEXT'], ['habit_id', 'TEXT'], ['habit', 'TEXT'], ['category', 'TEXT'], ['routine', 'TEXT'], ['done', 'INTEGER']]);
+table('daily_log', log, [['date', 'TEXT'], ['weekday', 'TEXT'], ['habit_id', 'TEXT'], ['habit', 'TEXT'], ['category', 'TEXT'], ['routine', 'TEXT'], ['done', 'INTEGER'], ['status', 'TEXT']]);
 table('daily_summary', daily, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['done', 'INTEGER'], ['total', 'INTEGER'], ['pct', 'REAL']]);
 table('category_daily', catDaily, [['date', 'TEXT'], ['category', 'TEXT'], ['done', 'INTEGER'], ['total', 'INTEGER'], ['pct', 'REAL']]);
 table('habit_stats', habitStats, [['habit_id', 'TEXT PRIMARY KEY'], ['habit', 'TEXT'], ['category', 'TEXT'], ['kind', 'TEXT'], ['repeat', 'TEXT'],
@@ -120,13 +122,15 @@ table('tasks', tasks, [['habit_id', 'TEXT'], ['task', 'TEXT'], ['category', 'TEX
   ['window_opens', 'TEXT'], ['window_closes', 'TEXT'], ['status', 'TEXT']]);
 db.exec(`
   CREATE INDEX log_date ON daily_log(date); CREATE INDEX log_habit ON daily_log(habit_id);
-  CREATE VIEW weekly AS SELECT date(date, 'weekday 1', '-7 days') AS week_start, SUM(done) AS done, SUM(total) AS total,
-    ROUND(1.0 * SUM(done) / NULLIF(SUM(total), 0), 3) AS pct FROM daily_summary GROUP BY week_start;
-  CREATE VIEW monthly AS SELECT substr(date, 1, 7) AS month, SUM(done) AS done, SUM(total) AS total,
-    ROUND(1.0 * SUM(done) / NULLIF(SUM(total), 0), 3) AS pct FROM daily_summary GROUP BY month;
-  CREATE VIEW category_monthly AS SELECT substr(date, 1, 7) AS month, category, SUM(done) AS done, SUM(total) AS total,
-    ROUND(1.0 * SUM(done) / NULLIF(SUM(total), 0), 3) AS pct FROM category_daily GROUP BY month, category;
-  CREATE VIEW weekday_rates AS SELECT weekday, ROUND(AVG(done), 3) AS rate, COUNT(*) AS habits_scheduled FROM daily_log GROUP BY weekday;
+  -- rates ignore today's unticked items (status 'pending'): the day isn't over yet
+  CREATE VIEW settled_log AS SELECT * FROM daily_log WHERE status != 'pending';
+  CREATE VIEW weekly AS SELECT date(date, 'weekday 0', '-6 days') AS week_start, SUM(done) AS done, COUNT(*) AS total,
+    ROUND(AVG(done), 3) AS pct FROM settled_log GROUP BY week_start;
+  CREATE VIEW monthly AS SELECT substr(date, 1, 7) AS month, SUM(done) AS done, COUNT(*) AS total,
+    ROUND(AVG(done), 3) AS pct FROM settled_log GROUP BY month;
+  CREATE VIEW category_monthly AS SELECT substr(date, 1, 7) AS month, category, SUM(done) AS done, COUNT(*) AS total,
+    ROUND(AVG(done), 3) AS pct FROM settled_log GROUP BY month, category;
+  CREATE VIEW weekday_rates AS SELECT weekday, ROUND(AVG(done), 3) AS rate, COUNT(*) AS habits_scheduled FROM settled_log GROUP BY weekday;
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
 `);
 db.prepare('INSERT INTO meta VALUES (?, ?), (?, ?), (?, ?)').run('generated_for', TODAY, 'timezone', tz, 'first_day', first);
@@ -155,11 +159,11 @@ function sheet(name, rows, cols, {pctCols = [], widths = {}, note} = {}){
   return ws;
 }
 const recent = daily.slice(-30).reverse();
-const avg = rows => { const t = rows.reduce((a, r) => a + r.total, 0); return pct(rows.reduce((a, r) => a + r.done, 0), t); };
+const avg = rows => { rows = settled(rows); return pct(rows.filter(x => x.done).length, rows.length); };   // log rows
 const overview = [
-  {k: 'Today', v: daily.at(-1)?.pct ?? null}, {k: 'Last 7 days', v: avg(daily.slice(-7))},
-  {k: 'Last 30 days', v: avg(daily.slice(-30))}, {k: 'All time', v: avg(daily)},
-  ...[...new Set(catDaily.map(c => c.category))].map(c => ({k: `${c} (30 days)`, v: avg(catDaily.filter(x => x.category === c && x.date >= since(30)))}))
+  {k: 'Today so far', v: daily.at(-1)?.pct ?? null}, {k: 'Last 7 days', v: avg(log.filter(x => x.date >= since(7)))},
+  {k: 'Last 30 days', v: avg(log.filter(x => x.date >= since(30)))}, {k: 'All time', v: avg(log)},
+  ...[...new Set(log.map(x => x.category))].map(c => ({k: `${c} (30 days)`, v: avg(log.filter(x => x.category === c && x.date >= since(30)))}))
 ];
 sheet('Overview', overview, [['k', 'Consistency'], ['v', '%']], {pctCols: ['v'], widths: {k: 30, v: 14}, note: `Habit Rings · updated for ${TODAY} (${tz})`});
 sheet('Daily', recent.concat(daily.slice(0, -30).reverse()), [['date', 'Date'], ['weekday', 'Day'], ['done', 'Done'], ['total', 'Total'], ['pct', '%']], {pctCols: ['pct'], widths: {date: 12}});
@@ -172,7 +176,7 @@ sheet('Categories', wide, [['date', 'Date'], ...catList.map(c => [c, c])], {pctC
 sheet('Tasks', tasks.slice().sort((a, b) => b.due.localeCompare(a.due)), [['task', 'Task'], ['every', 'Every'], ['due', 'Due'], ['window_opens', 'Opens'],
   ['window_closes', 'Closes'], ['status', 'Status'], ['category', 'Category']], {widths: {task: 24}});
 sheet('Goals', goals.slice().reverse(), [['period', 'Period'], ['habit', 'Habit'], ['target', 'Target'], ['done', 'Done'], ['met', 'Met (1/0)']], {widths: {period: 18, habit: 22}});
-sheet('Log', log.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['habit', 'Habit'], ['category', 'Category'], ['routine', 'Routine'], ['done', 'Done (1/0)']], {widths: {date: 12, habit: 24, category: 18}});
+sheet('Log', log.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['habit', 'Habit'], ['category', 'Category'], ['routine', 'Routine'], ['status', 'Status'], ['done', 'Done (1/0)']], {widths: {date: 12, habit: 24, category: 18}});
 await wb.xlsx.writeFile(path.join(outDir, 'habit-rings.xlsx'));
 
 console.log(`export: ${days.length} days, ${habits.length} habits, ${log.length} log rows, ${tasks.length} task cycles, ${goals.length} goal periods → ${outDir}`);

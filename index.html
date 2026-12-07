@@ -690,7 +690,9 @@ function rangeStats(endKey, n, filter = () => true){
     const k = addDays(endKey, -i);
     for (const h of Store.habits()){
       if (!filter(h) || !scheduled(h, k)) continue;
-      total++; if (Store.isDone(k, h.id)) done++;
+      const ok = Store.isDone(k, h.id);
+      if (k >= TODAY && !ok) continue;              // today isn't over: unticked = pending, not missed
+      total++; if (ok) done++;
     }
   }
   return {done, total, pct: total ? done/total : null};
