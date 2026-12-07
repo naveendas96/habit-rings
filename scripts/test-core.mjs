@@ -59,6 +59,16 @@ assert.equal(C.daySummary(sdata, {}, '2026-12-04', '10:00').next.id, 'morning');
 assert.equal(C.daySummary(sdata, {}, '2026-12-04', '05:00').next.id, 'morning');    // before any routine → first one
 assert.equal(sum.due[0].id, 'w'); assert.equal(sum.due[0].inDays, 1);
 
+// snooze: move a habit to a later routine for one day
+const sz = {'2026-12-04': {v: 'evening'}};
+assert.deepEqual(C.laterParts({part:'morning'}), ['afternoon', 'evening', 'night']);
+assert.deepEqual(C.laterParts({}), []);
+assert.equal(C.partOn(sdata.habits[0], '2026-12-04', sz), 'evening');
+assert.equal(C.partOn(sdata.habits[0], '2026-12-05', sz), 'morning');                  // next day: back to normal
+assert.deepEqual(C.daySummary(sdata, {}, '2026-12-04', '10:00', sz).parts.map(p => p.id), ['evening', 'night', 'anytime']);
+const rz = C.remindersFor(data, '2026-12-04', undefined, {'2026-12-04': {v: 'evening'}});
+assert.ok(!rz.some(r => r.title.startsWith('☀️')) && rz.some(r => r.time === '18:30' && r.body.includes('Vitamin D')));
+
 // alternate days
 const alt = {id:'z', name:'Zinc', everyDays:2, anchor:'2026-12-08'};
 assert.equal(C.kind(alt), 'interval');

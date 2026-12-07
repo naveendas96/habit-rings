@@ -6,6 +6,7 @@ import { VAPID_PUBLIC_KEY, remindersFor, addDays } from '../core.js';
 
 const STATE = '.reminder-state/last-run.json';
 const data = JSON.parse(fs.readFileSync('habits.json', 'utf8'));
+const snoozes = fs.existsSync('snoozes.json') ? JSON.parse(fs.readFileSync('snoozes.json', 'utf8') || '{}') : {};
 const subs = fs.existsSync('push/subscriptions.json') ? JSON.parse(fs.readFileSync('push/subscriptions.json', 'utf8')) : [];
 const tz = data.settings?.timezone || 'UTC';
 const dry = process.env.DRY_RUN === 'true';
@@ -28,7 +29,7 @@ if (process.env.TEST === 'true') {
   due.push({title: '✅ Habit Rings', body: 'Test notification: reminders are working.', tag: 'test-' + now});
 } else {
   for (let k = from.slice(0, 10); k <= to.slice(0, 10); k = addDays(k, 1))
-    for (const r of remindersFor(data, k)) {
+    for (const r of remindersFor(data, k, undefined, snoozes)) {
       const at = `${k}T${r.time}`;
       if (at > from && at <= to) due.push(r);
     }

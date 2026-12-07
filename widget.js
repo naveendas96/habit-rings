@@ -49,7 +49,7 @@ let token = Keychain.contains(TOKEN_KEY) ? Keychain.get(TOKEN_KEY) : null;
 if (config.runsInApp && !token) token = await askToken();
 
 /* ---------- load data ---------- */
-let core, data, checks = {}, problem = null, stale = false;
+let core, data, checks = {}, snoozes = {}, problem = null, stale = false;
 try {
   const src = await cached('core.js', () => getText(SITE + 'core.js?t=' + Date.now()));
   const names = [...src.v.matchAll(/^export (?:const|function) (\w+)/gm)].map(m => m[1]);
@@ -59,6 +59,7 @@ try {
     data = h.v; stale = stale || !h.fresh;
     try { const c = await cached('checks.json', () => ghFile(DATA_REPO, 'checks.json', token)); checks = c.v; stale = stale || !c.fresh; }
     catch (e) { problem = 'Can’t read ticks: ' + e.message; }
+    try { snoozes = (await cached('snoozes.json', () => ghFile(DATA_REPO, 'snoozes.json', token))).v; } catch {}   // optional file
   } else problem = 'Open Scriptable to add your token';
 } catch (e) {
   problem = 'Offline: ' + e.message;
@@ -83,7 +84,7 @@ const GREEN = new Color('#30d158');
 const now = new Date();
 const today = core ? core.keyOf(now) : '';
 const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-const S = core && data ? core.daySummary(data, checks, today, hhmm) : null;
+const S = core && data ? core.daySummary(data, checks, today, hhmm, snoozes) : null;
 const pct = S ? Math.round(S.pct * 100) : 0;
 
 function dueLabel(d){

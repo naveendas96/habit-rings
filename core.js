@@ -38,6 +38,10 @@ export function routines(settings = {}){
   return PARTS.map(p => ({...p, ...(o[p.id] || {})}));
 }
 export const partOf = h => PARTS.some(p => p.id === h.part) ? h.part : 'anytime';
+// snoozes: { "YYYY-MM-DD": { habitId: routineId } } moves a habit to a later routine for that day only
+export const partOn = (h, k, snoozes) => { const s = snoozes?.[k]?.[h.id]; return PARTS.some(p => p.id === s) ? s : partOf(h); };
+// routines a habit can be snoozed to: the ones after its usual routine
+export const laterParts = h => { const i = PARTS.findIndex(p => p.id === partOf(h)); return i < 0 ? [] : PARTS.slice(i + 1).map(p => p.id); };
 
 /* ---------- recurring tasks with a reminder window ---------- */
 // lead = days before the due date it appears (and reminds); grace = days after it stays open, then auto-closes
@@ -144,8 +148,8 @@ export function repeatLabel(h){
 }
 
 /* ---------- one-day summary (widgets, native app) ---------- */
-// checks: { "YYYY-MM-DD": [habit ids] }   nowHHMM: "07:45" (to pick the next routine)
-export function daySummary(data, checks, k, nowHHMM = '00:00'){
+// checks: { "YYYY-MM-DD": [habit ids] }   nowHHMM: "07:45" (to pick the next routine)   snoozes: see partOn
+export function daySummary(data, checks, k, nowHHMM = '00:00', snoozes = {}){
   const habits = (data.habits || []).filter(h => h.name);
   const cats = data.categories || [];
   const catOf = id => cats.find(c => c.id === id) || {id:'other', name:'Other', icon:'•', color:'#8e8e93'};
@@ -161,7 +165,7 @@ export function daySummary(data, checks, k, nowHHMM = '00:00'){
   const total = daily.length, done = daily.filter(h => ticked.has(h.id)).length;
 
   const parts = [...routines(data.settings || {}), ANYTIME].map(r => {
-    const items = daily.filter(h => partOf(h) === r.id).map(item);
+    const items = daily.filter(h => partOn(h, k, snoozes) === r.id).map(item);
     return {id: r.id, name: r.name, icon: r.icon, time: r.time, items, left: items.filter(i => !i.done).length};
   }).filter(r => r.items.length);
   const pending = parts.filter(r => r.left);
@@ -182,13 +186,13 @@ export function daySummary(data, checks, k, nowHHMM = '00:00'){
 // Open recurring tasks nudge at each of settings.taskNudges (routine ids; default morning, afternoon, evening)
 // on every day of their window until ticked, as one combined notification.
 export const TASK_NUDGES = ['morning', 'afternoon', 'evening'];
-export function remindersFor(data, k, done = (h, due) => (h.done || []).includes(due)){
+export function remindersFor(data, k, done = (h, due) => (h.done || []).includes(due), snoozes = {}){
   const s = data.settings || {}, out = [], open = [];
   const habits = (data.habits || []).filter(h => h.name);
   const slots = (s.taskNudges || TASK_NUDGES).map(id => routines(s).find(r => r.id === id)?.time).filter(Boolean);
   for (const r of routines(s)){
     if (!r.time || r.remind === false) continue;
-    const hs = habits.filter(h => scheduled(h, k) && partOf(h) === r.id);
+    const hs = habits.filter(h => scheduled(h, k) && partOn(h, k, snoozes) === r.id);
     if (!hs.length) continue;
     out.push({time: r.time, tag: `routine-${r.id}-${k}`, title: `${r.icon} ${r.name} routine · ${hs.length}`,
       body: hs.map(h => `${h.icon ? h.icon + ' ' : ''}${h.name}`).join(' · ')});

@@ -50,6 +50,7 @@ const serve = url => {
   if (u.endsWith('/widget.js')) return code;
   if (u.endsWith('/habits.json')) return fs.readFileSync(path.join(root, 'habits.sample.json'), 'utf8');
   if (u.endsWith('/checks.json')) return JSON.stringify(fixtureChecks);
+  if (u.endsWith('/snoozes.json')) return '{}';
   throw new Error('unexpected URL ' + url);
 };
 class Request { constructor(url){ this.url = url; this.response = {statusCode: 200}; } async loadString(){ return serve(this.url); } }

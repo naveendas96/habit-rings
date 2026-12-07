@@ -14,8 +14,8 @@ git -C data commit -am "Habits: <what changed>" && git -C data push
 ```
 
 The app picks up the change on its next refresh. The calendar feed rebuilds every hour (or run
-`gh workflow run deploy.yml -R naveendas96/habit-rings` to update it now). Ticks live in `checks.json` in the same
-private repo: never edit that file.
+`gh workflow run deploy.yml -R naveendas96/habit-rings` to update it now). Ticks live in `checks.json` and one-day snoozes in `snoozes.json` (`{"YYYY-MM-DD": {"habit-id": "evening"}}`) in the same
+private repo: the app writes both, never edit them.
 
 **Stats questions** ("how consistent was I with supplements this month?"): query `data/reports/habit-rings.db`
 with `sqlite3` (tables/views listed in README.md). It is rebuilt hourly; for up-to-the-minute numbers run `npm run export` first.

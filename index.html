@@ -134,6 +134,8 @@ h1{font-size:32px;line-height:1.1;margin:2px 0 0;font-weight:800;letter-spacing:
 .row.blue{color:var(--accent)}
 .row .badge{font-size:11px;font-weight:700;color:var(--muted);background:var(--chip);border-radius:6px;padding:2px 6px}
 .bigadd{width:100%;border:0;border-radius:14px;background:var(--accent);color:#fff;font-size:16px;font-weight:700;padding:14px;margin-top:6px}
+.snz{color:#ff9f0a}
+#moreSheet .row{width:100%}
 .syncbanner{display:flex;gap:10px;align-items:center;margin:6px 0 10px;padding:12px 14px;border-radius:14px;background:rgba(255,159,10,.14);color:var(--text);font-size:14px;line-height:1.35;text-decoration:none}
 .syncbanner b{display:block}.syncbanner small{color:var(--muted)}.syncbanner .go{margin-left:auto;color:#ff9f0a;font-weight:700;white-space:nowrap}
 .syncline{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px;margin:10px 4px 0}
@@ -357,6 +359,13 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 </dialog>
 
 <!-- category sheet -->
+<dialog id="moreSheet">
+  <div class="sheet">
+    <div class="sheethead"><button type="button" data-close>Cancel</button><h3 id="moreTitle"></h3><span style="width:56px"></span></div>
+    <div class="card" id="moreList"></div>
+    <p class="note" id="moreNote"></p>
+  </div>
+</dialog>
 <dialog id="catSheet">
   <form class="sheet" method="dialog" id="catForm">
     <div class="sheethead">
@@ -380,7 +389,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 import {
   VAPID_PUBLIC_KEY, WEEK, PARTS, ANYTIME, CYCLES, keyOf, parseKey, addDays, weekStart, monthStart, monthEnd,
   daysBetween, shortDate, routines, partOf, leadOf, graceOf, cycleAt, nextCycle, cyclesBetween,
-  kind, isGoal, isCycle, active, scheduled, repeatLabel, onInterval
+  kind, isGoal, isCycle, active, scheduled, repeatLabel, onInterval, partOn, laterParts
 } from './core.js';
 
 /* ---------- utils ---------- */
@@ -443,7 +452,8 @@ const upsert = (arr, obj) => { const i = arr.findIndex(x => x.id === obj.id); i 
 const Store = {
   file: {categories:[], habits:[], settings:{}},
   local: {categories:[], habits:[], hidden:[], settings:{}, cdone:{}, ...LS.get('ht.local', {})},
-  checks: LS.get('ht.checks', {}),                     // { "2026-12-03": ["water-3l", ...] } on this device
+  checks: LS.get('ht.checks', {}),
+  snoozes: LS.get('ht.snoozes', {}),                   // { "2026-12-07": { meditate: "evening" } }                     // { "2026-12-03": ["water-3l", ...] } on this device
 
   setFile(f){ this.file = f; LS.set('ht.fileCache', f); },
   async load(){
@@ -484,7 +494,20 @@ const Store = {
     }
     try { const {data} = await GH.get('checks.json', GH.dataRepo()); this._adoptRemote(data); this.syncErr = null; }
     catch (e) { this.syncErr = e.message; }
+    try { const {data} = await GH.get('snoozes.json', GH.dataRepo()); this.snoozes = data || {}; LS.set('ht.snoozes', this.snoozes); } catch {}
     if (this.ops.length) this.flush();
+  },
+  partOn(h, k){ return partOn(h, k, this.snoozes); },
+  // move a habit to a later routine on day k (part = null puts it back)
+  async snooze(k, id, part){
+    const set = d => { d = d || {};
+      for (const day of Object.keys(d)) if (day < addDays(TODAY, -14)) delete d[day];   // keep the file small
+      if (part) (d[k] ??= {})[id] = part; else if (d[k]){ delete d[k][id]; if (!Object.keys(d[k]).length) delete d[k]; }
+      return d; };
+    this.snoozes = set(this.snoozes); LS.set('ht.snoozes', this.snoozes);
+    if (!GH.on()) return;
+    try { this.snoozes = await GH.apply('snoozes.json', set, part ? `Snooze ${id} to ${part} on ${k}` : `Unsnooze ${id} on ${k}`, GH.dataRepo()); LS.set('ht.snoozes', this.snoozes); }
+    catch (e) { toast('Saved on this device; sync failed: ' + e.message); }
   },
   queueFlush(){ clearTimeout(this._ft); this._ft = setTimeout(() => this.flush(), 1500); },
   async flush(){
@@ -816,13 +839,15 @@ function renderToday(center){
   // 2. daily habits by routine
   const daily = all.filter(h => scheduled(h, sel));
   for (const r of [...routines(Store.settings()), ANYTIME]){
-    const hs = daily.filter(h => partOf(h) === r.id);
+    const hs = daily.filter(h => Store.partOn(h, sel) === r.id);
     if (!hs.length) continue;
     const d = hs.filter(h => Store.isDone(sel, h.id)).length;
     html += group(`${r.icon} ${esc(r.name)}${r.time ? `<small class="t">${r.time}</small>` : ''}`, `${d}/${hs.length}`, hs.map(h => {
       const sk = future ? 0 : streak(h, sel);
       const cat = Store.cat(h.category);
-      return habitRow(h, `${esc(cat.name)}${kind(h) !== 'daily' ? ' · ' + esc(repeatLabel(h)) : h.time ? ' · ' + h.time : ''}${sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''}`, future, Store.isDone(sel, h.id));
+      const moved = Store.partOn(h, sel) !== partOf(h) ? `<span class="snz">💤 from ${esc(routines(Store.settings()).find(p => p.id === partOf(h)).name)}</span> · ` : '';
+      return habitRow(h, `${moved}${esc(cat.name)}${kind(h) !== 'daily' ? ' · ' + esc(repeatLabel(h)) : h.time ? ' · ' + h.time : ''}${sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''}`, future, Store.isDone(sel, h.id))
+        .replace('data-edit=', 'data-more=').replace('aria-label="Edit ', 'aria-label="Options for ');
     }).join(''));
   }
 
@@ -1204,6 +1229,34 @@ $('#deleteHabit').addEventListener('click', async () => {
 
 /* ---------- category sheet ---------- */
 let editingCat = null, pickedColor = PALETTE[0], catFromHabit = false;
+/* ---------- ⋯ menu on a routine habit: snooze to a later routine for this day, or edit ---------- */
+function openMore(id){
+  const h = Store.habits().find(x => x.id === id); if (!h) return;
+  const rs = routines(Store.settings()), now = Store.partOn(h, sel), home = partOf(h);
+  const canSnooze = sel >= TODAY && !Store.isDone(sel, h.id);
+  const opts = canSnooze ? laterParts(h).filter(p => p !== now) : [];
+  const day = sel === TODAY ? 'today' : shortDate(sel);
+  $('#moreTitle').textContent = `${h.icon ? h.icon + ' ' : ''}${h.name}`;
+  $('#moreList').innerHTML =
+    opts.map(p => { const r = rs.find(x => x.id === p); return `<button class="row blue" data-snz="${p}">💤 Snooze to ${r.icon} ${esc(r.name)}${r.time ? ` · ${r.time}` : ''}</button>`; }).join('')
+    + (now !== home && sel >= TODAY ? `<button class="row blue" data-snz="">↩︎ Back to ${rs.find(x => x.id === home).icon} ${esc(rs.find(x => x.id === home).name)}</button>` : '')
+    + `<button class="row blue" data-snz-edit>✏️ Edit habit</button>`;
+  $('#moreNote').textContent = opts.length || now !== home ? `Snoozing moves it for ${day} only. That routine's reminder will include it; tomorrow it's back in ${rs.find(x => x.id === home)?.name || 'its routine'}.` : '';
+  $('#moreSheet').dataset.id = id;
+  $('#moreSheet').showModal();
+}
+$('#moreList').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const id = $('#moreSheet').dataset.id;
+  $('#moreSheet').close();
+  if (b.hasAttribute('data-snz-edit')) return openHabit(id);
+  const part = b.dataset.snz || null;
+  await Store.snooze(sel, id, part);
+  const r = routines(Store.settings()).find(x => x.id === part);
+  toast(part ? `💤 Snoozed to ${r.name}` : 'Moved back');
+  renderToday(false);
+});
+
 function openCat(id, fromHabit){
   catFromHabit = !!fromHabit;
   const f = $('#catForm');
@@ -1253,6 +1306,8 @@ $('#addBtn').addEventListener('click', () => view === 'settings' ? openCat(null)
 $('#groups').addEventListener('click', e => {
   const ed = e.target.closest('[data-edit]');
   if (ed){ e.stopPropagation(); openHabit(ed.dataset.edit); return; }
+  const mo = e.target.closest('[data-more]');
+  if (mo){ e.stopPropagation(); openMore(mo.dataset.more); return; }
   const row = e.target.closest('.habit'); if (!row) return;
   if (sel > TODAY){ toast("You can't tick a future day"); return; }
   let on;
