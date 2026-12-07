@@ -134,6 +134,8 @@ h1{font-size:32px;line-height:1.1;margin:2px 0 0;font-weight:800;letter-spacing:
 .row.blue{color:var(--accent)}
 .row .badge{font-size:11px;font-weight:700;color:var(--muted);background:var(--chip);border-radius:6px;padding:2px 6px}
 .bigadd{width:100%;border:0;border-radius:14px;background:var(--accent);color:#fff;font-size:16px;font-weight:700;padding:14px;margin-top:6px}
+.syncbanner{display:flex;gap:10px;align-items:center;margin:6px 0 10px;padding:12px 14px;border-radius:14px;background:rgba(255,159,10,.14);color:var(--text);font-size:14px;line-height:1.35;text-decoration:none}
+.syncbanner b{display:block}.syncbanner small{color:var(--muted)}.syncbanner .go{margin-left:auto;color:#ff9f0a;font-weight:700;white-space:nowrap}
 .syncline{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px;margin:10px 4px 0}
 .syncline i{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:0 0 8px}
 .syncline.on i{background:var(--ok)}
@@ -250,6 +252,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 </header>
 
 <main class="wrap" id="view-today">
+  <div id="syncBanner"></div>
   <section class="card ringcard">
     <div class="ringbox">
       <svg id="rings" viewBox="0 0 220 220" aria-hidden="true"></svg>
@@ -788,6 +791,10 @@ function habitRow(h, sub, future, done, due){
 const group = (title, right, rows) => `<section class="group"><div class="ghead"><h2>${title}</h2><small>${right}</small></div><div class="card list">${rows}</div></section>`;
 function renderToday(center){
   renderHeader();
+  // your real list is private: without sync this device only has the demo list or an old copy
+  $('#syncBanner').innerHTML = GH.on() ? '' : `<a class="syncbanner" href="#" data-goto="settings#ghRepo"><span>🔒</span>
+    <span><b>${LS.get('ht.fileCache', null)?.settings?.calendarKey ? 'Offline copy, may be out of date' : 'This is a demo list'}</b>
+    <small>Your habits are private. Turn on Sync to load them.</small></span><span class="go">Turn on ›</span></a>`;
   renderStrip(center);
   const st = dayStats(sel);
   renderRings(st);
@@ -1264,9 +1271,16 @@ $('#groups').addEventListener('click', e => {
   clearTimeout(window._rt); window._rt = setTimeout(() => renderToday(false), 450);
 });
 $('#groups').addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && e.target.classList.contains('habit')){ e.preventDefault(); e.target.click(); } });
+// "settings#ghRepo" → open Settings and scroll to that element
+function goto(target){
+  const [v, anchor] = target.split('#');
+  go(v);
+  if (anchor) setTimeout(() => { const el = document.getElementById(anchor); el?.scrollIntoView({behavior: 'smooth', block: 'center'}); el?.focus({preventScroll: true}); }, 350);
+}
+$('#syncBanner').addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g){ e.preventDefault(); goto(g.dataset.goto); } });
 $('#view-habits').addEventListener('click', e => {
   if (e.target.closest('#newHabitBig')) return openHabit(null);
-  const g = e.target.closest('[data-goto]'); if (g){ e.preventDefault(); return go(g.dataset.goto); }
+  const g = e.target.closest('[data-goto]'); if (g){ e.preventDefault(); return goto(g.dataset.goto); }
   const ed = e.target.closest('[data-edit]'); if (ed) openHabit(ed.dataset.edit);
 });
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => go(t.dataset.view)));
