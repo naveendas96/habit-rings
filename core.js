@@ -97,11 +97,12 @@ export function cyclesBetween(h, from, to){
 }
 
 /* ---------- habit kinds ---------- */
-// daily | days | monthDates | weekly (perWeek goal) | monthlyGoal (perMonth goal) | cycle (every: week…year)
+// daily | days | interval (everyDays) | monthDates | weekly (perWeek goal) | monthlyGoal (perMonth goal) | cycle (every: week…year)
 export function kind(h){
   if (h.every && CYCLES[h.every]) return 'cycle';
   if (h.perWeek) return 'weekly';
   if (h.perMonth) return 'monthlyGoal';
+  if (h.everyDays > 1) return 'interval';
   if (Array.isArray(h.monthDays) && h.monthDays.length) return 'monthDates';
   if (Array.isArray(h.days)) return 'days';
   return 'daily';
@@ -114,6 +115,7 @@ export function scheduled(h, k){
   if (!active(h, k) || isGoal(h) || isCycle(h)) return false;
   const t = kind(h), d = parseKey(k);
   if (t === 'days') return h.days.includes(DAYS[d.getDay()]);
+  if (t === 'interval') return onInterval(h, k);
   if (t === 'monthDates'){
     const last = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
     return h.monthDays.some(x => x === d.getDate() || (x === -1 && d.getDate() === last));
@@ -121,11 +123,15 @@ export function scheduled(h, k){
   return true;
 }
 
+// every N days, counted from anchor (or start): alternate days = everyDays 2
+export const anchorOf = h => h.anchor || h.start || '2026-01-01';
+export const onInterval = (h, k) => { const n = h.everyDays, x = daysBetween(anchorOf(h), k); return ((x % n) + n) % n === 0; };
 export function repeatLabel(h){
   const t = kind(h); let s;
   if (t === 'cycle') s = `${CYCLES[h.every].name} · ${leadOf(h)}d early, ${graceOf(h)}d late`;
   else if (t === 'weekly') s = `${h.perWeek}× a week`;
   else if (t === 'monthlyGoal') s = `${h.perMonth}× a month`;
+  else if (t === 'interval') s = h.everyDays === 2 ? 'Alternate days' : `Every ${h.everyDays} days`;
   else if (t === 'monthDates') s = 'Monthly · ' + h.monthDays.slice().sort((a,b) => (a === -1 ? 99 : a) - (b === -1 ? 99 : b)).map(ordinal).join(', ');
   else if (t === 'days'){
     const d = h.days;

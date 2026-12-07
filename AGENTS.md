@@ -26,6 +26,8 @@ Check-ins (the ticks) live inside the app, never in this file.
 
       // REPEAT: use exactly ONE of these
       "days": "daily",           // every day, or a list: ["mon","tue","wed","thu","fri","sat","sun"]
+      "everyDays": 2,            // every N days (2 = alternate days), counted from "anchor"
+      "anchor": "2026-12-08",    //   a date it is due on (defaults to "start")
       "monthDays": [1, 15, -1],  // on these dates each month (-1 = last day of month)
       "perWeek": 3,              // flexible goal: any 3 days a week (does not affect the daily %)
       "perMonth": 2,             // flexible goal: any 2 days a month (does not affect the daily %)
@@ -75,3 +77,4 @@ A task shows in the app's **Due** section from `due - lead` to `due + grace`, th
 - "Stop tracking journal" → set `end` on `journal` to yesterday.
 - "Service the car every 3 months, next one 15 Jan" → `"every": "quarter", "due": "2027-01-15"`.
 - "Take magnesium at night" → `"days": "daily", "part": "night"`.
+- "Zinc on alternate days in the morning" → `"everyDays": 2, "anchor": "<first day to take it>", "part": "morning"`. Use this for habits (daily %), not `every`, which is for recurring tasks with reminder windows.

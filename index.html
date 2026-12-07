@@ -298,6 +298,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
       <div class="chips" id="repHabits">
         <button type="button" data-r="daily">Every day</button>
         <button type="button" data-r="days">Some weekdays</button>
+        <button type="button" data-r="interval">Every few days</button>
         <button type="button" data-r="monthDates">Dates each month</button>
         <button type="button" data-r="weekly">× a week</button>
         <button type="button" data-r="monthlyGoal">× a month</button>
@@ -318,6 +319,11 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
           <div class="stepper"><button type="button" data-step="wk" data-d="-1" aria-label="Fewer">−</button><b id="wkN">3</b><button type="button" data-step="wk" data-d="1" aria-label="More">+</button></div></div>
         <div id="pMonthly" class="stepper-row"><span>Times per month</span>
           <div class="stepper"><button type="button" data-step="mo" data-d="-1" aria-label="Fewer">−</button><b id="moN">2</b><button type="button" data-step="mo" data-d="1" aria-label="More">+</button></div></div>
+        <div id="pInterval">
+          <div class="stepper-row"><span>Every</span>
+            <div class="stepper"><button type="button" data-step="iv" data-d="-1" aria-label="Fewer">−</button><b id="ivN">2</b><button type="button" data-step="iv" data-d="1" aria-label="More">+</button></div></div>
+          <label class="inline"><span class="grow">Next on</span><input type="date" name="anchor" style="border:0;background:var(--chip);color:var(--text);font:inherit;padding:6px 8px;border-radius:8px"></label>
+        </div>
         <div id="pCycle">
           <label class="inline"><span class="grow">Next due date</span><input type="date" name="due" style="border:0;background:var(--chip);color:var(--text);font:inherit;padding:6px 8px;border-radius:8px"></label>
           <div class="stepper-row"><span>Remind days before</span>
@@ -371,7 +377,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 import {
   VAPID_PUBLIC_KEY, WEEK, PARTS, ANYTIME, CYCLES, keyOf, parseKey, addDays, weekStart, monthStart, monthEnd,
   daysBetween, shortDate, routines, partOf, leadOf, graceOf, cycleAt, nextCycle, cyclesBetween,
-  kind, isGoal, isCycle, active, scheduled, repeatLabel
+  kind, isGoal, isCycle, active, scheduled, repeatLabel, onInterval
 } from './core.js';
 
 /* ---------- utils ---------- */
@@ -1058,7 +1064,7 @@ let toastT;
 function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
 /* ---------- habit sheet ---------- */
-const H = {editing:null, rep:'daily', part:'anytime', days:new Set(), dates:new Set(), wk:3, mo:2, lead:1, grace:1};
+const H = {editing:null, rep:'daily', part:'anytime', days:new Set(), dates:new Set(), wk:3, mo:2, iv:2, lead:1, grace:1};
 const isTaskRep = r => r in CYCLES;
 function fillCatSelect(selected){
   $('#catSelect').innerHTML = Store.categories().map(c => `<option value="${esc(c.id)}"${c.id===selected?' selected':''}>${esc(c.icon)} ${esc(c.name)}</option>`).join('')
@@ -1069,16 +1075,18 @@ function paintSheet(){
   document.querySelectorAll('#repHabits button, #repTasks button').forEach(b => b.classList.toggle('on', b.dataset.r === r));
   $('#pDays').hidden = r !== 'days';
   $('#pDates').hidden = r !== 'monthDates';
+  $('#pInterval').hidden = r !== 'interval';
   $('#pWeekly').hidden = r !== 'weekly';
   $('#pMonthly').hidden = r !== 'monthlyGoal';
   $('#pCycle').hidden = !task;
   $('#pDays').innerHTML = WEEK.map(d => `<button type="button" data-d="${d}" class="${H.days.has(d)?'on':''}" aria-label="${d}">${d[0].toUpperCase()}</button>`).join('');
   $('#pDates').innerHTML = Array.from({length:31}, (_, i) => i+1).map(n => `<button type="button" data-n="${n}" class="${H.dates.has(n)?'on':''}">${n}</button>`).join('')
     + `<button type="button" data-n="-1" class="last ${H.dates.has(-1)?'on':''}">Last day</button>`;
-  $('#wkN').textContent = H.wk; $('#moN').textContent = H.mo; $('#leadN').textContent = H.lead; $('#graceN').textContent = H.grace;
+  $('#wkN').textContent = H.wk; $('#moN').textContent = H.mo; $('#ivN').textContent = H.iv; $('#leadN').textContent = H.lead; $('#graceN').textContent = H.grace;
   $('#freqHint').textContent =
     r === 'daily' ? 'Shows every day and counts toward the daily rings.' :
     r === 'days' ? 'Shows only on the days you pick.' :
+    r === 'interval' ? (H.iv === 2 ? 'Alternate days: shows every other day, starting on the date you pick.' : `Shows every ${H.iv} days, starting on the date you pick.`) :
     r === 'monthDates' ? 'Shows on these dates each month. Use “Last day” for the end of the month.' :
     r === 'weekly' ? `Do it any ${H.wk} day${H.wk>1?'s':''} a week. Shows under “This week”.` :
     r === 'monthlyGoal' ? `Do it any ${H.mo} day${H.mo>1?'s':''} a month. Shows under “This month”.` :
@@ -1108,7 +1116,10 @@ function openHabit(id){
   H.part = h ? partOf(h) : (new Date().getHours() < 12 ? 'morning' : 'anytime');
   H.days = new Set(t === 'days' ? h.days : ['mon','tue','wed','thu','fri']);
   H.dates = new Set(t === 'monthDates' ? h.monthDays : []);
-  H.wk = h?.perWeek || 3; H.mo = h?.perMonth || 2;
+  H.wk = h?.perWeek || 3; H.mo = h?.perMonth || 2; H.iv = h?.everyDays || 2;
+  let nextOn = TODAY;
+  if (t === 'interval') for (let i = 0; i < 31 && !onInterval(h, nextOn); i++) nextOn = addDays(nextOn, 1);
+  f.anchor.value = nextOn;
   H.lead = h && t === 'cycle' ? leadOf(h) : 1; H.grace = h && t === 'cycle' ? graceOf(h) : 1;
   f.due.value = h?.due ? (nextCycle(h, TODAY)?.due || h.due) : TODAY;
   f.calendar.checked = h ? h.calendar !== false : true;
@@ -1129,7 +1140,7 @@ $('#partSeg').addEventListener('click', e => { const b = e.target.closest('butto
 $('#pDays').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset.d; H.days.has(d) ? H.days.delete(d) : H.days.add(d); paintSheet(); });
 $('#pDates').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const n = +b.dataset.n; H.dates.has(n) ? H.dates.delete(n) : H.dates.add(n); paintSheet(); });
 document.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', () => {
-  const k = b.dataset.step, [min, max] = {wk:[1,7], mo:[1,28], lead:[0,30], grace:[0,30]}[k];
+  const k = b.dataset.step, [min, max] = {wk:[1,7], mo:[1,28], iv:[2,30], lead:[0,30], grace:[0,30]}[k];
   H[k] = Math.min(max, Math.max(min, H[k] + Number(b.dataset.d))); paintSheet();
 }));
 $('#habitForm').calendar.addEventListener('change', paintSheet);
@@ -1150,7 +1161,7 @@ $('#habitForm').addEventListener('submit', async e => {
   const h = {
     ...(prev || {}),
     id: prev?.id || slug(name), name, icon: f.icon.value.trim() || null, category,
-    days: null, monthDays: null, perWeek: null, perMonth: null, every: null, due: null, lead: null, grace: null,
+    days: null, monthDays: null, perWeek: null, perMonth: null, everyDays: null, anchor: null, every: null, due: null, lead: null, grace: null,
     part: !task && !goal && H.part !== 'anytime' ? H.part : null,
     time: time || null, duration: time && !task ? Number(f.duration.value) : null,
     calendar: f.calendar.checked ? null : false,
@@ -1158,6 +1169,7 @@ $('#habitForm').addEventListener('submit', async e => {
   };
   if (r === 'daily') h.days = 'daily';
   else if (r === 'days') h.days = WEEK.filter(d => H.days.has(d));
+  else if (r === 'interval'){ h.everyDays = H.iv; h.anchor = f.anchor.value || TODAY; }
   else if (r === 'monthDates') h.monthDays = [...H.dates].sort((a, b) => (a === -1 ? 99 : a) - (b === -1 ? 99 : b));
   else if (r === 'weekly') h.perWeek = H.wk;
   else if (r === 'monthlyGoal') h.perMonth = H.mo;

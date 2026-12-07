@@ -2,7 +2,7 @@
 // Usage: node scripts/build-ics.mjs [habits.json] [calendar.ics]
 // Apple Calendar, Google Calendar and Outlook can all subscribe to the resulting URL.
 import fs from 'node:fs';
-import { kind, isGoal, isCycle, partOf, routines, CYCLES, leadOf, graceOf, DAYS, addDays, keyOf } from '../core.js';
+import { kind, isGoal, isCycle, partOf, onInterval, routines, CYCLES, leadOf, graceOf, DAYS, addDays, keyOf } from '../core.js';
 
 const [, , src = 'habits.json', out = 'calendar.ics'] = process.argv;
 const data = JSON.parse(fs.readFileSync(src, 'utf8'));
@@ -27,6 +27,7 @@ function fold(line) {                       // RFC 5545: max 75 octets per line
 function matches(h, k) {                     // first occurrence must match the rule
   const d = new Date(k + 'T12:00:00'), t = kind(h);
   if (t === 'days') return h.days.includes(DAYS[d.getDay()]);
+  if (t === 'interval') return onInterval(h, k);
   if (t === 'monthDates') {
     const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
     return h.monthDays.some(x => x === d.getDate() || (x === -1 && d.getDate() === last));
@@ -101,6 +102,7 @@ for (const h of habits) {
   if (t === 'monthlyGoal') start = start.slice(0, 8) + '01';
   for (let i = 0; i < 62 && !matches(h, start); i++) start = addDays(start, 1);
   let rule = t === 'daily' ? 'FREQ=DAILY'
+    : t === 'interval' ? `FREQ=DAILY;INTERVAL=${h.everyDays}`
     : t === 'days' ? 'FREQ=WEEKLY;BYDAY=' + h.days.map(x => BY[x]).filter(Boolean).join(',')
     : t === 'monthDates' ? 'FREQ=MONTHLY;BYMONTHDAY=' + h.monthDays.join(',')
     : t === 'weekly' ? 'FREQ=WEEKLY;BYDAY=MO' : 'FREQ=MONTHLY;BYMONTHDAY=1';

@@ -53,6 +53,13 @@ assert.equal(C.daySummary(sdata, {}, '2026-12-04', '10:00').next.id, 'morning');
 assert.equal(C.daySummary(sdata, {}, '2026-12-04', '05:00').next.id, 'morning');    // before any routine → first one
 assert.equal(sum.due[0].id, 'w'); assert.equal(sum.due[0].inDays, 1);
 
+// alternate days
+const alt = {id:'z', name:'Zinc', everyDays:2, anchor:'2026-12-08'};
+assert.equal(C.kind(alt), 'interval');
+assert.deepEqual(['2026-12-06','2026-12-07','2026-12-08','2026-12-09','2026-12-10'].map(k => C.scheduled(alt, k)), [true, false, true, false, true]);
+assert.equal(C.repeatLabel(alt), 'Alternate days');
+assert.equal(C.repeatLabel({...alt, everyDays:3}), 'Every 3 days');
+
 // real file parses and every habit has a valid kind
 const real = JSON.parse(fs.readFileSync(new URL('../habits.json', import.meta.url)));
 for (const h of real.habits) assert.ok(C.kind(h), h.id);
