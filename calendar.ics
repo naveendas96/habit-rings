@@ -1,0 +1,12 @@
+BEGIN:VCALENDAR
+VERSION:2.0
+PRODID:-//Habit Rings//EN
+X-WR-CALNAME:Habit Rings (moved)
+BEGIN:VEVENT
+UID:habit-rings-calendar-moved
+DTSTAMP:20261207T000000Z
+DTSTART;VALUE=DATE:20261208
+DTEND;VALUE=DATE:20261209
+SUMMARY:Habit Rings calendar moved: subscribe again from the app (Settings → Calendar)
+END:VEVENT
+END:VCALENDAR

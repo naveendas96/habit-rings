@@ -179,10 +179,13 @@ export function daySummary(data, checks, k, nowHHMM = '00:00'){
 
 /* ---------- reminders for one local day ---------- */
 // done(h, due) → true if that cycle is already completed (so we don't nag)
+// Open recurring tasks nudge at each of settings.taskNudges (routine ids; default morning, afternoon, evening)
+// on every day of their window until ticked, as one combined notification.
+export const TASK_NUDGES = ['morning', 'afternoon', 'evening'];
 export function remindersFor(data, k, done = (h, due) => (h.done || []).includes(due)){
-  const s = data.settings || {}, out = [];
+  const s = data.settings || {}, out = [], open = [];
   const habits = (data.habits || []).filter(h => h.name);
-  const taskTime = s.taskTime || '09:00';
+  const slots = (s.taskNudges || TASK_NUDGES).map(id => routines(s).find(r => r.id === id)?.time).filter(Boolean);
   for (const r of routines(s)){
     if (!r.time || r.remind === false) continue;
     const hs = habits.filter(h => scheduled(h, k) && partOf(h) === r.id);
@@ -195,14 +198,25 @@ export function remindersFor(data, k, done = (h, due) => (h.done || []).includes
     if (h.time && h.remind !== false && scheduled(h, k))
       out.push({time: h.time, tag: `habit-${h.id}-${k}`, title: label, body: 'Time for this habit'});
     const c = isCycle(h) && h.remind !== false ? cycleAt(h, k) : null;
-    if (!c || done(h, c.due)) continue;
-    const t = h.time || taskTime, kindName = CYCLES[h.every].short;
-    if (k === c.open && c.open !== c.due)
-      out.push({time: t, tag: `task-${h.id}-${c.due}-open`, title: `📌 Coming up: ${label}`, body: `${kindName} task due ${shortDate(c.due)}`});
-    if (k === c.due)
-      out.push({time: t, tag: `task-${h.id}-${c.due}-due`, title: `📌 Due today: ${label}`, body: `${kindName} task${graceOf(h) ? ` · stays open until ${shortDate(c.close)}` : ''}`});
-    if (k === c.close && c.close !== c.due)
-      out.push({time: t, tag: `task-${h.id}-${c.due}-last`, title: `⏳ Last day: ${label}`, body: `${kindName} task closes tonight`});
+    if (c && !done(h, c.due)) open.push({h, c, label});
+  }
+  if (open.length && slots.length){
+    const when = ({c}) => {
+      const d = daysBetween(k, c.due);
+      return d > 1 ? `due ${shortDate(c.due)}` : d === 1 ? 'due tomorrow' : d === 0 ? (c.close > k ? `due today · open until ${shortDate(c.close)}` : 'due today')
+        : k === c.close ? 'last day, closes tonight' : `overdue · closes ${shortDate(c.close)}`;
+    };
+    let title, body;
+    if (open.length === 1){
+      const x = open[0], d = daysBetween(k, x.c.due);
+      title = (d > 0 ? '📌 Coming up: ' : d === 0 ? '📌 Due today: ' : k === x.c.close ? '⏳ Last day: ' : '⚠️ Overdue: ') + x.label;
+      body = `${CYCLES[x.h.every].short} task · ${when(x)}`;
+    } else {
+      title = `📌 ${open.length} tasks open`;
+      body = open.map(x => `${x.label} (${when(x)})`).join(' · ');
+    }
+    // same tag all day: each nudge replaces the previous one on the phone
+    slots.forEach(t => out.push({time: t, tag: `tasks-${k}`, title, body}));
   }
   return out.sort((a, b) => a.time.localeCompare(b.time));
 }

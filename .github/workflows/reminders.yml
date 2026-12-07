@@ -32,7 +32,12 @@ jobs:
           path: .reminder-state
           key: reminder-state-${{ github.run_id }}
           restore-keys: reminder-state-
+      - name: Fetch private habits and devices
+        run: scripts/fetch-private.sh || echo "::error::Could not read habit-rings-data. Add the DATA_TOKEN secret (see README)."
+        env:
+          GH_TOKEN: ${{ secrets.DATA_TOKEN }}
       - name: Send due reminders
+        if: hashFiles('habits.json') != ''
         run: node scripts/send-reminders.mjs
         env:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}

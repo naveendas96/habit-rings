@@ -4,7 +4,7 @@
 // Supports: Home Screen small / medium / large, Lock Screen circular / rectangular / inline.
 
 const SITE = 'https://naveendas96.github.io/habit-rings/';
-const REPO = 'naveendas96/habit-rings';
+const DATA_REPO = 'naveendas96/habit-rings-data';     // private: habits.json + checks.json
 const TOKEN_KEY = 'habit-rings-token';
 
 /* ---------- storage + network ---------- */
@@ -54,10 +54,10 @@ try {
   const src = await cached('core.js', () => getText(SITE + 'core.js?t=' + Date.now()));
   const names = [...src.v.matchAll(/^export (?:const|function) (\w+)/gm)].map(m => m[1]);
   core = new Function(src.v.replace(/^export /gm, '') + `\nreturn {${names.join(',')}};`)();
-  const h = await cached('habits.json', () => token ? ghFile(REPO, 'habits.json', token) : getText(SITE + 'habits.json?t=' + Date.now()).then(JSON.parse));
-  data = h.v; stale = stale || !h.fresh;
-  if (token){
-    try { const c = await cached('checks.json', () => ghFile(REPO + '-data', 'checks.json', token)); checks = c.v; stale = stale || !c.fresh; }
+  if (token){                                  // habits and ticks both live in the private repo
+    const h = await cached('habits.json', () => ghFile(DATA_REPO, 'habits.json', token));
+    data = h.v; stale = stale || !h.fresh;
+    try { const c = await cached('checks.json', () => ghFile(DATA_REPO, 'checks.json', token)); checks = c.v; stale = stale || !c.fresh; }
     catch (e) { problem = 'Can’t read ticks: ' + e.message; }
   } else problem = 'Open Scriptable to add your token';
 } catch (e) {

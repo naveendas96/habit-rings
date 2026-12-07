@@ -407,9 +407,9 @@ const GH = {
     const p = location.pathname.split('/').filter(Boolean)[0];
     return m && p ? `${m[1]}/${p}` : '';
   },
-  dataRepo(){ return this.cfg.repo + '-data'; },          // private repo for ticks
+  dataRepo(){ return this.cfg.repo + '-data'; },          // private repo: habits.json, checks.json, push/subscriptions.json
   headers(){ return {Authorization: `Bearer ${this.cfg.token}`, Accept: 'application/vnd.github+json'}; },
-  url(path, repo){ return `https://api.github.com/repos/${repo || this.cfg.repo}/contents/${path}`; },
+  url(path, repo){ return `https://api.github.com/repos/${repo || this.dataRepo()}/contents/${path}`; },
   async get(path = 'habits.json', repo){
     const r = await fetch(this.url(path, repo) + '?t=' + Date.now(), {headers: this.headers(), cache: 'no-store'});
     if (r.status === 404 && path !== 'habits.json') return {sha: null, data: null};
@@ -446,8 +446,9 @@ const Store = {
   async load(){
     try {
       if (GH.on()) this.setFile((await GH.get()).data);
-      else {
-        const r = await fetch('habits.json?t=' + Date.now(), {cache:'no-store'});
+      else if (LS.get('ht.fileCache', null)) this.file = LS.get('ht.fileCache');
+      else {                                           // first visit without sync: show the demo list
+        const r = await fetch('habits.sample.json?t=' + Date.now(), {cache:'no-store'});
         if (!r.ok) throw new Error(r.status);
         this.setFile(await r.json());
       }
@@ -968,11 +969,13 @@ async function disablePush(){
 
 /* ---------- settings ---------- */
 function siteBase(){ return location.origin + location.pathname.replace(/[^/]*$/, ''); }
+// the feed lives at an unguessable address (key kept in the private habits.json)
+function calLink(){ const k = Store.settings().calendarKey; return k ? siteBase() + 'cal/' + k + '.ics' : null; }
 async function renderSettings(){
   renderHeader();
   const s = Store.settings();
   const cats = Store.categories();
-  const ics = siteBase() + 'calendar.ics', webcal = ics.replace(/^https?:/, 'webcal:');
+  const ics = calLink(), webcal = ics && ics.replace(/^https?:/, 'webcal:');
   const pending = Store.pendingCount();
   const pushOn = !!(LS.get('ht.push', null) && await currentSub());
   $('#view-settings').innerHTML = `
@@ -980,9 +983,8 @@ async function renderSettings(){
       <div class="card">${routines(s).map(r => `<div class="inline"><span class="grow">${r.icon} ${esc(r.name)}</span>
           <input type="time" value="${r.time || ''}" data-rtime="${r.id}" aria-label="${esc(r.name)} time">
           <input type="checkbox" class="switch" data-rremind="${r.id}" ${r.remind === false ? '' : 'checked'} aria-label="Remind for ${esc(r.name)}"></div>`).join('')}
-        <div class="inline"><span class="grow">📌 Task reminders at</span><input type="time" value="${s.taskTime || '09:00'}" id="taskTime" aria-label="Task reminder time"></div>
       </div>
-      <p class="note">Each routine sends one reminder listing its habits. Recurring tasks remind when their window opens, on the due day, and on the last day.</p></div>
+      <p class="note">Each routine sends one reminder listing its habits. Open recurring tasks nudge you 3 times a day, at the Morning, Afternoon and Evening times above, from the day their window opens until you tick them or they close.</p></div>
 
     <div class="section"><h3>Notifications on this device</h3>
       <div class="card">
@@ -1007,12 +1009,12 @@ async function renderSettings(){
         Widgets refresh about every 15 minutes (iOS decides exactly when). Tap a widget to open the app.</div></div>
 
     <div class="section"><h3>Calendar</h3>
-      <div class="card">
+      ${!ics ? '<p class="note">Turn on Sync below to get your private calendar link.</p>' : `<div class="card">
         <a class="row blue" href="${esc(webcal)}">Apple Calendar (iPhone / Mac)</a>
         <a class="row blue" href="https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}" target="_blank" rel="noopener">Google Calendar</a>
         <a class="row blue" href="https://outlook.live.com/calendar/0/addfromweb?url=${encodeURIComponent(ics)}&name=Habit%20Rings" target="_blank" rel="noopener">Outlook</a>
-        <button class="row blue" id="copyIcs">Copy calendar link</button></div>
-      <p class="note">Shows your routines, timed habits and recurring task due dates as repeating events. Apple Calendar can alert you too
+        <button class="row blue" id="copyIcs">Copy calendar link</button></div>`}
+      <p class="note">The link is private: anyone who has it can see your habit names, so don't share it. Shows your routines, timed habits and recurring task due dates as repeating events. Apple Calendar can alert you too
         (keep “Remove alerts” off when subscribing). Google refreshes subscribed calendars slowly, up to a day.</p></div>
 
     <div class="section"><h3>Categories</h3>
@@ -1022,11 +1024,10 @@ async function renderSettings(){
 
     <div class="section"><h3>Sync</h3>
       ${GH.on() ? `<div class="card">
-          <div class="row"><span class="grow"><b>✅ Syncing with GitHub</b><small>${esc(GH.cfg.repo)}</small></span></div>
-          <div class="row"><span class="grow"><b>${Store.syncErr ? '⚠️ Ticks not syncing' : '✅ Ticks syncing'}</b><small>${Store.syncErr ? esc(Store.syncErr) + ' — edit your token on GitHub and add that repo' : esc(GH.dataRepo()) + ' (private)' + (Store.ops.length ? ` · ${Store.ops.length} waiting` : '')}</small></span></div>
+          <div class="row"><span class="grow"><b>${Store.syncErr ? '⚠️ Not syncing' : '✅ Habits & ticks syncing'}</b><small>${Store.syncErr ? esc(Store.syncErr) + ' — edit your token on GitHub and add that repo' : esc(GH.dataRepo()) + ' (private)' + (Store.ops.length ? ` · ${Store.ops.length} waiting` : '')}</small></span></div>
           ${pending ? `<button class="row blue" id="pushPending">Upload ${pending} change(s) made on this device</button>` : ''}
           <button class="row" id="disconnect" style="color:var(--danger)">Turn off sync on this device</button></div>
-        <p class="note">Habits you add here are saved to <code>habits.json</code>, the same file your AI agents edit.</p>`
+        <p class="note">Everything is stored privately in <code>${esc(GH.dataRepo())}</code>: habits (<code>habits.json</code>, the file your AI agents edit), ticks and reminder devices.</p>`
       : `<div class="card">
           <label class="inrow"><span>Repository</span><input id="ghRepo" value="${esc(GH.guessRepo())}" placeholder="owner/habit-rings" autocapitalize="off" autocorrect="off"></label>
           <label class="inrow"><span>Access token</span><input id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off"></label>
@@ -1273,7 +1274,6 @@ $('#view-settings').addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.rtime){ await Store.saveSettings({routines: {[t.dataset.rtime]: {...(Store.settings().routines?.[t.dataset.rtime] || {}), time: t.value || null}}}, `Set ${t.dataset.rtime} routine time: ${t.value}`); toast('Routine time saved'); }
   else if (t.dataset.rremind){ await Store.saveSettings({routines: {[t.dataset.rremind]: {...(Store.settings().routines?.[t.dataset.rremind] || {}), remind: t.checked ? null : false}}}, `${t.checked ? 'Enable' : 'Disable'} ${t.dataset.rremind} reminder`); toast(t.checked ? 'Reminder on' : 'Reminder off'); }
-  else if (t.id === 'taskTime'){ await Store.saveSettings({taskTime: t.value || '09:00'}, `Set task reminder time: ${t.value}`); toast('Task reminder time saved'); }
 });
 $('#view-settings').addEventListener('click', async e => {
   const c = e.target.closest('[data-cat]'); if (c) return openCat(c.dataset.cat);
@@ -1289,7 +1289,7 @@ $('#view-settings').addEventListener('click', async e => {
     return;
   }
   if (e.target.closest('#copyIcs')){
-    const link = siteBase() + 'calendar.ics';
+    const link = calLink(); if (!link) return;
     try { await navigator.clipboard.writeText(link); toast('Calendar link copied'); } catch { prompt('Copy this link:', link); }
     return;
   }

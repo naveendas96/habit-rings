@@ -1,11 +1,24 @@
 # Habit Rings: guide for AI agents (Claude, Codex, Grok, any other)
 
 The user asks you in plain words to add, change or remove habits and categories.
-You do it by editing **`habits.json`** and nothing else. Then commit and push to `main`.
-The site and the calendar feed (`calendar.ics`, built automatically) update about a minute after the push.
-Check-ins (the ticks) live inside the app, never in this file.
+You do it by editing **`habits.json` in the PRIVATE repo `naveendas96/habit-rings-data`** and nothing else.
+This public repo (`habit-rings`) only holds the app code; it has no copy of the user's habits.
 
-**Always `git pull` first.** The app itself also commits to `habits.json` when the user adds habits on their phone.
+```bash
+# from this repo's folder (data/ is gitignored here)
+[ -d data ] || gh repo clone naveendas96/habit-rings-data data
+git -C data pull
+# … edit data/habits.json …
+HABITS="$PWD/data/habits.json" node scripts/test-core.mjs && node scripts/build-ics.mjs data/habits.json /tmp/test.ics
+git -C data commit -am "Habits: <what changed>" && git -C data push
+```
+
+The app picks up the change on its next refresh. The calendar feed rebuilds every hour (or run
+`gh workflow run deploy.yml -R naveendas96/habit-rings` to update it now). Ticks live in `checks.json` in the same
+private repo: never edit that file.
+
+**Always pull first.** The app itself also commits to `habits.json` when the user adds habits on their phone.
+Never copy `habits.json` into the public repo, and never print `settings.calendarKey` anywhere public.
 
 ## Schema
 
@@ -48,7 +61,9 @@ Check-ins (the ticks) live inside the app, never in this file.
   ],
   "settings": {
     "timezone": "Asia/Kolkata",  // reminders are sent in this timezone
-    "taskTime": "09:00",         // default reminder time for recurring tasks
+    "calendarKey": "…",          // secret part of the calendar URL; never change or publish it
+    "taskNudges": ["morning", "afternoon", "evening"],  // open recurring tasks nudge at these routine times
+    "taskTime": "09:00",         // time of recurring-task alerts in the calendar feed
     "routines": { "morning": { "time": "06:30", "remind": true } }  // also afternoon, evening, night
   }
 }
@@ -56,6 +71,7 @@ Check-ins (the ticks) live inside the app, never in this file.
 
 Recurring-task defaults (lead/grace days): week 1/1, 2weeks 2/2, month 3/3, quarter 7/7, half 10/10, year 14/14.
 A task shows in the app's **Due** section from `due - lead` to `due + grace`, then closes automatically (missed if not ticked).
+While it is open and not ticked, it sends a push nudge 3 times a day (morning, afternoon and evening routine times).
 
 ## Rules
 
@@ -65,9 +81,9 @@ A task shows in the app's **Due** section from `due - lead` to `due + grace`, th
 4. **New category:** unique `id`, a `name`, one emoji `icon` and a hex `color`. Pick an unused color from
    `#ff375f #30d158 #bf5af2 #0a84ff #ff9f0a #ffd60a #64d2ff #5e5ce6 #ff6482 #ac8e68`.
 5. Small daily ticks (water, vitamins) are best kept off the calendar with `"calendar": false`, so the calendar isn't cluttered.
-6. Keep the file valid JSON. Check it with `npm test && node scripts/build-ics.mjs habits.json /tmp/test.ics`.
+6. Keep the file valid JSON. Check it with the commands at the top of this guide.
 7. Daily habits should get a `part` (morning/afternoon/evening/night) when the user mentions a time of day.
-7. If the user's wording is vague ("add gym"), pick sensible defaults and tell them what you picked.
+8. If the user's wording is vague ("add gym"), pick sensible defaults and tell them what you picked.
 
 ## Examples of requests
 

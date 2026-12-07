@@ -48,7 +48,7 @@ const serve = url => {
   const u = url.split('?')[0];
   if (u.endsWith('/core.js')) return fs.readFileSync(path.join(root, 'core.js'), 'utf8');
   if (u.endsWith('/widget.js')) return code;
-  if (u.endsWith('/habits.json')) return fs.readFileSync(path.join(root, 'habits.json'), 'utf8');
+  if (u.endsWith('/habits.json')) return fs.readFileSync(path.join(root, 'habits.sample.json'), 'utf8');
   if (u.endsWith('/checks.json')) return JSON.stringify(fixtureChecks);
   throw new Error('unexpected URL ' + url);
 };

@@ -2,5 +2,7 @@
 .DS_Store
 node_modules/
 .reminder-state/
-calendar.ics
 .preview/
+data/
+habits.json
+push/

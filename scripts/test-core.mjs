@@ -34,7 +34,13 @@ const data = {settings:{taskTime:'09:00'}, habits:[
   wk, {...bi, done:['2026-12-12']}
 ]};
 const r4 = C.remindersFor(data, '2026-12-04');
-assert.deepEqual(r4.map(r => r.time + ' ' + r.title), ['06:30 ☀️ Morning routine · 1', '09:00 📌 Coming up: Laundry', '21:30 🌙 Night routine · 1']);
+assert.deepEqual(r4.map(r => r.time + ' ' + r.title), ['06:30 ☀️ Morning routine · 1', '06:30 📌 Coming up: Laundry', '13:00 📌 Coming up: Laundry', '18:30 📌 Coming up: Laundry', '21:30 🌙 Night routine · 1']);
+assert.equal(r4[1].body, 'weekly task · due tomorrow');
+assert.equal(C.remindersFor(data, '2026-12-05').filter(r => r.tag.startsWith('tasks-')).length, 3);   // due day: 3 nudges
+assert.ok(!C.remindersFor({...data, habits:[{...wk, done:['2026-12-05']}]}, '2026-12-05').some(r => r.tag.startsWith('tasks-')));   // ticked → silent
+const two = C.remindersFor({...data, habits:[wk, {...bi, due:'2026-12-06'}]}, '2026-12-05').find(r => r.tag.startsWith('tasks-'));
+assert.equal(two.title, '📌 2 tasks open');
+assert.ok(C.remindersFor({...data, settings:{taskNudges:['night']}}, '2026-12-04').some(r => r.time === '21:30' && r.title.includes('Laundry')));
 assert.ok(!C.remindersFor(data, '2026-12-10').some(r => r.title.includes('Groceries')));   // already done → no nag
 assert.ok(C.remindersFor(data, '2026-12-06').some(r => r.title.startsWith('⏳ Last day: Laundry')));
 
@@ -61,6 +67,6 @@ assert.equal(C.repeatLabel(alt), 'Alternate days');
 assert.equal(C.repeatLabel({...alt, everyDays:3}), 'Every 3 days');
 
 // real file parses and every habit has a valid kind
-const real = JSON.parse(fs.readFileSync(new URL('../habits.json', import.meta.url)));
+const real = JSON.parse(fs.readFileSync(new URL(process.env.HABITS ? 'file://' + process.env.HABITS : '../habits.sample.json', import.meta.url)));
 for (const h of real.habits) assert.ok(C.kind(h), h.id);
-console.log('core tests passed ✓', `(${real.habits.length} habits in habits.json)`);
+console.log('core tests passed ✓', `(${real.habits.length} habits in ${process.env.HABITS || 'habits.sample.json'})`);
