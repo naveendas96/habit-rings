@@ -34,7 +34,8 @@ if (process.env.TEST === 'true') {
     }
 }
 console.log(`window ${from} → ${to} (${tz}): ${due.length} reminder(s), ${subs.length} device(s)`);
-due.forEach(r => console.log(' •', r.title, '—', r.body));
+// no titles in the log: this repo (and its Actions logs) are public
+if (process.env.VERBOSE === 'true') due.forEach(r => console.log(' •', r.title, '—', r.body));
 
 if (!dry && due.length && subs.length) {
   if (!process.env.VAPID_PRIVATE_KEY) { console.error('VAPID_PRIVATE_KEY secret is missing'); process.exit(1); }
@@ -44,7 +45,7 @@ if (!dry && due.length && subs.length) {
       await webpush.sendNotification({endpoint: s.endpoint, keys: s.keys},
         JSON.stringify({title: r.title, body: r.body, tag: r.tag}), {TTL: 6 * 3600, urgency: 'high'});
     } catch (e) {
-      console.error(`  ✗ ${s.device || 'device'}: ${e.statusCode || ''} ${e.body || e.message}`);
+      console.error(`  ✗ device: ${e.statusCode || ''} ${e.body || e.message}`);
       if (e.statusCode === 404 || e.statusCode === 410) console.error('    (subscription expired: re-enable notifications in the app)');
     }
   }

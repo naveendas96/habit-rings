@@ -5,9 +5,11 @@
   "scripts": {
     "ics": "node scripts/build-ics.mjs habits.json calendar.ics",
     "reminders": "node scripts/send-reminders.mjs",
-    "test": "node scripts/test-core.mjs && node scripts/test-widget.mjs"
+    "test": "node scripts/test-core.mjs && node scripts/test-widget.mjs",
+    "export": "node --no-warnings scripts/export.mjs data/habits.json data/checks.json data/reports"
   },
   "dependencies": {
+    "exceljs": "^4.4.0",
     "web-push": "^3.6.7"
   }
 }

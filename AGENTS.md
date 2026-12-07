@@ -17,6 +17,9 @@ The app picks up the change on its next refresh. The calendar feed rebuilds ever
 `gh workflow run deploy.yml -R naveendas96/habit-rings` to update it now). Ticks live in `checks.json` in the same
 private repo: never edit that file.
 
+**Stats questions** ("how consistent was I with supplements this month?"): query `data/reports/habit-rings.db`
+with `sqlite3` (tables/views listed in README.md). It is rebuilt hourly; for up-to-the-minute numbers run `npm run export` first.
+
 **Always pull first.** The app itself also commits to `habits.json` when the user adds habits on their phone.
 Never copy `habits.json` into the public repo, and never print `settings.calendarKey` anywhere public.
 

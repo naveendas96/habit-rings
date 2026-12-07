@@ -6,3 +6,5 @@ node_modules/
 data/
 habits.json
 push/
+checks.json
+reports/

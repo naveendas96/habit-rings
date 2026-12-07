@@ -1,0 +1,55 @@
+name: Export stats (Excel + SQLite)
+
+# Builds reports/habit-rings.xlsx and reports/habit-rings.db from the private habits and ticks,
+# and commits them to the private repo. Logs print counts only: this repo is public.
+on:
+  schedule:
+    - cron: '37 * * * *'        # hourly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: export
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --omit=dev
+      - name: Fetch private habits and ticks
+        run: scripts/fetch-private.sh || echo "::warning::Skipping: add the DATA_TOKEN secret (see README)."
+        env:
+          GH_TOKEN: ${{ secrets.DATA_TOKEN }}
+      - name: Build and save if anything changed
+        if: hashFiles('habits.json') != ''
+        env:
+          GH_TOKEN: ${{ secrets.DATA_TOKEN }}
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY}-data"
+          tz=$(node -e "console.log(JSON.parse(require('fs').readFileSync('habits.json')).settings?.timezone || 'UTC')")
+          today=$(TZ="$tz" date +%F)
+          # rebuild when habits/ticks/export code change, and once a day for the new date
+          sum=$( (cat habits.json checks.json scripts/export.mjs core.js; echo "$today") | sha256sum | cut -c1-16)
+          prev=$(gh api "repos/$repo/contents/reports/source.sha" -H 'Accept: application/vnd.github.raw+json' 2>/dev/null || true)
+          if [ "$sum" = "$prev" ]; then echo "no changes since last export"; exit 0; fi
+          node --no-warnings scripts/export.mjs habits.json checks.json out
+          git clone -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${repo}.git" data
+          mkdir -p data/reports
+          cp out/habit-rings.xlsx out/habit-rings.db data/reports/
+          echo "$sum" > data/reports/source.sha
+          cd data
+          git config user.name "habit-rings-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports
+          git commit -q -m "Stats export for $today"
+          git push -q || { git pull -q --rebase && git push -q; }
+          echo "export saved"

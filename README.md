@@ -26,11 +26,19 @@ No database and no spreadsheet: plain JSON files in two GitHub repos, with full 
 | Your ticks (`checks.json`) | `habit-rings-data` | only you |
 | Phones registered for reminders (`push/subscriptions.json`) | `habit-rings-data` | only you |
 | Calendar feed | `…/cal/<calendarKey>.ics` on the site | anyone with that exact link |
+| Stats: Excel workbook + SQLite database (`reports/`) | `habit-rings-data`, rebuilt hourly | only you |
 | Offline copy | each device's browser storage | that device |
 
 The workflows in this repo read the private files with the repo secret **`DATA_TOKEN`**: a fine-grained token
-for `habit-rings-data` with **Contents: Read-only**. Set it once:
+for `habit-rings-data` with **Contents: Read and write** (write is for saving the stats export). Set it once:
 `gh secret set DATA_TOKEN -R naveendas96/habit-rings`, then paste the token.
+
+## Stats (Excel + database)
+`.github/workflows/export.yml` runs hourly. It builds `reports/habit-rings.xlsx` (sheets: Overview, Daily, Habits,
+Categories, Tasks, Goals, Log) and `reports/habit-rings.db` (SQLite: tables `daily_log`, `daily_summary`,
+`category_daily`, `habit_stats`, `goals`, `tasks`, `habits`, `categories`; views `weekly`, `monthly`,
+`category_monthly`, `weekday_rates`) and commits them to the private repo. Run now: `gh workflow run export.yml`.
+Locally: `npm run export` (with the private repo cloned in `data/`).
 
 ## Calendar
 `.github/workflows/deploy.yml` runs on every push and every hour. It reads the private `habits.json`, builds
