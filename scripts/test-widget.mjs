@@ -19,12 +19,14 @@ class Size { constructor(w, h){ this.width = w; this.height = h; } }
 class Point { constructor(x, y){ this.x = x; this.y = y; } }
 class Rect { constructor(x, y, w, h){ Object.assign(this, {x, y, width: w, height: h}); } }
 const Font = new Proxy({}, {get: (_, name) => size => ({name: String(name), size})});
-class Path { constructor(){ this.pts = []; } move(p){ this.pts.push(['M', p]); } addLine(p){ this.pts.push(['L', p]); } }
+class Path { constructor(){ this.pts = []; } move(p){ this.pts.push(['M', p]); } addLine(p){ this.pts.push(['L', p]); } addRoundedRect(r, rx){ this.rr = {r, rx}; } }
+class LinearGradient {}
 class DrawContext {
   constructor(){ this.ops = []; }
   addPath(p){ this.cur = p; } setStrokeColor(c){ this.stroke = c; } setLineWidth(w){ this.lw = w; }
   strokePath(){ this.ops.push(`<path d="${this.cur.pts.map(([m, p]) => `${m}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}" fill="none" stroke="${this.stroke.hex}" stroke-opacity="${this.stroke.a}" stroke-width="${this.lw}"/>`); }
   setFillColor(c){ this.fill = c; }
+  fillPath(){ const {r, rx} = this.cur.rr; this.ops.push(`<rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" rx="${rx}" fill="${this.fill.hex}" fill-opacity="${this.fill.a}"/>`); }
   fillEllipse(r){ this.ops.push(`<circle cx="${r.x + r.width / 2}" cy="${r.y + r.height / 2}" r="${r.width / 2}" fill="${this.fill.hex}" fill-opacity="${this.fill.a}"/>`); }
   setFont(f){ this.font = f; } setTextColor(c){ this.tc = c; } setTextAlignedCenter(){}
   drawTextInRect(s, r){ this.ops.push(`<text x="${r.x + r.width / 2}" y="${r.y + r.height * 0.75}" text-anchor="middle" font-size="${this.font.size}" font-weight="700" fill="${this.tc.hex}">${s}</text>`); }
@@ -36,7 +38,7 @@ class Stack {
   centerAlignContent(){ this.align = 'center'; } bottomAlignContent(){ this.align = 'flex-end'; } topAlignContent(){ this.align = 'flex-start'; }
   addSpacer(n){ this.children.push({t: 'spacer', n}); }
   addText(s){ const t = {t: 'text', s: String(s)}; this.children.push(t); return t; }
-  addImage(img){ const i = {t: 'img', img, centerAlignImage(){}}; this.children.push(i); return i; }
+  addImage(img){ const i = {t: 'img', img, centerAlignImage(){}, leftAlignImage(){}}; this.children.push(i); return i; }
   addStack(){ const s = new Stack(); this.children.push(s); return s; }
   setPadding(...p){ this.pad = p; }
 }
@@ -53,7 +55,7 @@ const serve = url => {
 class Request { constructor(url){ this.url = url; this.response = {statusCode: 200}; } async loadString(){ return serve(this.url); } }
 let captured = null;
 Object.assign(globalThis, {
-  Color, Size, Point, Rect, Font, Path, DrawContext, ListWidget, Request,
+  Color, Size, Point, Rect, Font, Path, DrawContext, ListWidget, Request, LinearGradient,
   Keychain: {contains: () => true, get: () => 'test-token', set(){}},
   FileManager: {local: () => ({documentsDirectory: () => tmp, joinPath: path.join, fileExists: fs.existsSync,
     createDirectory: p => fs.mkdirSync(p, {recursive: true}), writeString: (p, s) => fs.writeFileSync(p, s), readString: p => fs.readFileSync(p, 'utf8')})},
@@ -64,15 +66,22 @@ Object.assign(globalThis, {
 
 /* ---------- render the captured widget tree to HTML ---------- */
 const weight = n => /bold/i.test(n) ? 700 : /semibold/i.test(n) ? 600 : 400;
-function html(n){
+function html(n, parentDir = 'column'){
   if (n.t === 'spacer') return n.n != null ? `<div style="flex:0 0 ${n.n}px"></div>` : `<div style="flex:1 1 0"></div>`;
   if (n.t === 'text') return `<span style="font-size:${n.font?.size}px;font-weight:${weight(n.font?.name || '')};color:${n.textColor?.hex};white-space:${n.lineLimit > 1 ? 'normal' : 'nowrap'};overflow:hidden;text-overflow:ellipsis;min-width:0">${n.s}</span>`;
   if (n.t === 'img') return `<div style="flex:none;width:${n.imageSize?.width}px;height:${n.imageSize?.height}px;align-self:center">${n.img.svg}</div>`;
   const pad = n.pad ? `padding:${n.pad[0]}px ${n.pad[3]}px ${n.pad[2]}px ${n.pad[1]}px;` : '';
   const size = n.size?.width ? `width:${n.size.width}px;flex:none;` : '';
-  return `<div style="display:flex;flex-direction:${n.dir};align-items:${n.align || 'flex-start'};min-width:0;${pad}${size}">${n.children.map(html).join('')}</div>`;
+  // like iOS: vertical stacks centre each child horizontally; horizontal stacks top-align by default;
+  // the widget itself centres its content vertically
+  const align = n.dir === 'column' ? 'center' : (n.align || 'flex-start');
+  const justify = n instanceof ListWidget ? 'justify-content:center;' : '';
+  // a flexible spacer makes the stack fill its parent along the stack's own direction
+  const fills = n.children.some(c => c.t === 'spacer' && c.n == null);
+  const grow = !fills ? '' : n.dir === parentDir ? 'flex:1 1 auto;' : 'align-self:stretch;';
+  return `<div style="display:flex;flex-direction:${n.dir};align-items:${align};${justify}${grow}min-width:0;${pad}${size}">${n.children.map(c => html(c, n.dir)).join('')}</div>`;
 }
-const FAMILIES = {small: [155, 155], medium: [329, 155], large: [329, 345], accessoryCircular: [72, 72], accessoryRectangular: [160, 72], accessoryInline: [200, 24]};
+const FAMILIES = {small: [155, 155], medium: [329, 155], large: [321, 324], accessoryCircular: [72, 72], accessoryRectangular: [160, 72], accessoryInline: [200, 24]};
 const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
 let out = '';
 for (const [fam, [w, h]] of Object.entries(FAMILIES)){
@@ -81,7 +90,8 @@ for (const [fam, [w, h]] of Object.entries(FAMILIES)){
   await new AsyncFunction(fam === 'small' ? loader : code)();     // also exercise the loader once
   if (!captured) throw new Error(`${fam}: no widget was set`);
   const lock = fam.startsWith('accessory');
-  out += `<figure><figcaption>${fam}</figcaption><div class="w ${lock ? 'lock' : ''}" style="width:${w}px;height:${h}px;${lock ? '' : `background:${captured.backgroundColor?.hex}`}">${html(captured)}</div></figure>`;
+  const box = h - (captured.pad ? captured.pad[0] + captured.pad[2] : 0);
+  out += `<figure data-box="${box}"><figcaption>${fam}</figcaption><div class="w ${lock ? 'lock' : ''}" style="width:${w}px;height:${h}px;${lock ? '' : `background:${captured.backgroundGradient ? `linear-gradient(${captured.backgroundGradient.colors.map(c => c.hex).join(',')})` : captured.backgroundColor?.hex}`}">${html(captured)}</div></figure>`;
   console.log(`✓ ${fam}`);
 }
 fs.mkdirSync(path.join(root, '.preview'), {recursive: true});

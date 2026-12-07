@@ -66,6 +66,13 @@ try {
 
 /* ---------- look ---------- */
 const BG = Color.dynamic(new Color('#ffffff'), new Color('#1c1c1e'));
+function background(){                          // soft top-to-bottom sheen
+  const g = new LinearGradient();
+  g.colors = [Color.dynamic(new Color('#ffffff'), new Color('#24242a')), Color.dynamic(new Color('#f2f2f7'), new Color('#0b0b0d'))];
+  g.locations = [0, 1];
+  g.startPoint = new Point(0, 0); g.endPoint = new Point(0, 1);
+  return g;
+}
 const TEXT = Color.dynamic(new Color('#000000'), new Color('#ffffff'));
 const MUTED = new Color('#8e8e93');
 const ACCENT = new Color('#0a84ff');
@@ -129,104 +136,99 @@ function arc(ctx, c, r, frac, color, width, caps){
 }
 function text(stack, s, size, color = TEXT, weight = 'regular', lines = 1){
   const t = stack.addText(s);
-  t.font = weight === 'bold' ? Font.boldSystemFont(size) : weight === 'semibold' ? Font.semiboldSystemFont(size) : Font.systemFont(size);
+  t.font = weight === 'bold' ? Font.boldRoundedSystemFont(size) : weight === 'semibold' ? Font.semiboldSystemFont(size) : Font.systemFont(size);
   t.textColor = color; t.lineLimit = lines; t.minimumScaleFactor = 0.7;
   return t;
 }
-function nextLine(stack, size){
-  if (!S.next){ text(stack, S.total ? 'All habits done 🎉' : 'Nothing scheduled', size, GREEN, 'semibold'); return; }
-  text(stack, `${S.next.icon} ${S.next.name} · ${S.next.left} left`, size, TEXT, 'semibold');
+// iOS centres every line of a vertical stack on its own width, so lines of different length
+// end up at different x positions. Each line goes in its own row with a trailing spacer to
+// stretch it to full width, which keeps everything flush left.
+function row(parent){ const r = parent.addStack(); r.layoutHorizontally(); r.centerAlignContent(); return r; }
+function line(parent, ...args){ const r = row(parent); const t = text(r, ...args); r.addSpacer(); return t; }
+// slim rounded progress bar as an image
+function barImage(frac, color, width, height = 6){
+  const ctx = new DrawContext();
+  ctx.size = new Size(width, height); ctx.opaque = false; ctx.respectScreenScale = true;
+  const fill = (w, c) => { const p = new Path(); p.addRoundedRect(new Rect(0, 0, w, height), height / 2, height / 2); ctx.addPath(p); ctx.setFillColor(c); ctx.fillPath(); };
+  fill(width, new Color(color, 0.22));
+  if (frac > 0) fill(Math.max(height, width * Math.min(1, frac)), new Color(color));
+  return ctx.getImage();
 }
-function taskLine(stack, d, size){
-  const row = stack.addStack(); row.centerAlignContent();
-  text(row, `📌 ${d.icon ? d.icon + ' ' : ''}${d.name}`, size, TEXT);
-  row.addSpacer(4);
-  text(row, dueLabel(d), size, dueColor(d), 'semibold');
-}
+const nextText = () => S.next ? `${S.next.icon} ${S.next.name} · ${S.next.left} left` : S.total ? 'All done 🎉' : 'Nothing today';
+const label = (stack, s) => line(stack, s.toUpperCase(), 10, MUTED, 'semibold');
 
-/* ---------- widget layouts ---------- */
+/* ---------- widget layouts: rings first, one number, one hint ---------- */
 function small(w){
   w.setPadding(12, 12, 12, 12);
-  const top = w.addStack(); top.addSpacer();
-  const img = top.addImage(ringsImage(96)); img.imageSize = new Size(88, 88);
+  const top = row(w); top.addSpacer();
+  const img = top.addImage(ringsImage(110)); img.imageSize = new Size(96, 96);
   top.addSpacer();
-  w.addSpacer(6);
-  const r = w.addStack(); r.addSpacer();
-  text(r, `${pct}%`, 17, TEXT, 'bold'); r.addSpacer(4);
-  text(r, `${S.done}/${S.total}`, 13, MUTED); r.addSpacer();
-  const t = openTasks()[0];
-  if (t){ w.addSpacer(2); const x = w.addStack(); x.addSpacer(); text(x, `📌 ${t.name} · ${dueLabel(t)}`, 10, dueColor(t), 'semibold'); x.addSpacer(); }
+  w.addSpacer();
+  const r = row(w); r.bottomAlignContent(); r.addSpacer();
+  text(r, `${pct}%`, 22, TEXT, 'bold'); r.addSpacer(5);
+  text(r, `${S.done}/${S.total}`, 12, MUTED, 'semibold');
+  r.addSpacer();
 }
 function medium(w){
-  w.setPadding(14, 14, 14, 16);
-  const row = w.addStack(); row.centerAlignContent();
-  const img = row.addImage(ringsImage(130)); img.imageSize = new Size(122, 122);
-  row.addSpacer(14);
-  const col = row.addStack(); col.layoutVertically();
-  const h = col.addStack(); h.bottomAlignContent();
-  text(h, `${pct}%`, 28, TEXT, 'bold'); h.addSpacer(6);
-  text(h, `${S.done} of ${S.total}`, 13, MUTED);
-  col.addSpacer(6);
-  nextLine(col, 13);
-  if (S.next) text(col, S.next.items.filter(i => !i.done).slice(0, 3).map(i => `${i.icon} ${i.name}`.trim()).join(' · '), 11, MUTED, 'regular', 2);
-  const tasks = openTasks().slice(0, 2);
-  if (tasks.length){ col.addSpacer(6); tasks.forEach(d => taskLine(col, d, 11)); }
-  col.addSpacer();
+  w.setPadding(16, 18, 16, 18);
+  const r = row(w);
+  const img = r.addImage(ringsImage(130)); img.imageSize = new Size(118, 118);
+  r.addSpacer(20);
+  const col = r.addStack(); col.layoutVertically();
+  line(col, `${pct}%`, 38, TEXT, 'bold');
+  line(col, `${S.done} of ${S.total} habits`, 13, MUTED, 'semibold');
+  col.addSpacer(12);
+  const t = openTasks()[0];
+  if (t){ label(col, '📌 ' + dueLabel(t)); line(col, t.name, 14, TEXT, 'semibold'); }
+  else { label(col, 'Up next'); line(col, nextText(), 14, S.next ? TEXT : GREEN, 'semibold'); }
 }
 function large(w){
-  w.setPadding(16, 16, 14, 16);
-  const head = w.addStack(); head.centerAlignContent();
-  const img = head.addImage(ringsImage(110)); img.imageSize = new Size(96, 96);
-  head.addSpacer(14);
+  w.setPadding(18, 18, 18, 18);
+  const head = row(w);
+  const img = head.addImage(ringsImage(130)); img.imageSize = new Size(112, 112);
+  head.addSpacer(20);
   const hc = head.addStack(); hc.layoutVertically();
-  text(hc, now.toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'}).toUpperCase(), 11, MUTED, 'semibold');
-  text(hc, `${pct}%`, 30, TEXT, 'bold');
-  text(hc, `${S.done} of ${S.total} habits`, 12, MUTED);
-  hc.addSpacer(4);
-  const legend = hc.addStack();
-  S.byCat.slice(0, 5).forEach(c => { text(legend, '●', 10, new Color(c.color)); text(legend, `${c.done}/${c.total} `, 10, MUTED); });
-  w.addSpacer(10);
-
-  let budget = 13;                               // lines that fit under the header
-  const tasks = openTasks();
-  if (tasks.length){
-    text(w, '📌 Due', 12, MUTED, 'semibold'); budget--;
-    for (const d of tasks.slice(0, 3)){ taskLine(w, d, 12); budget--; }
-    w.addSpacer(6);
-  }
-  for (const p of S.parts){
-    if (budget < 2) break;
-    const hr = w.addStack();
-    text(hr, `${p.icon} ${p.name}${p.time ? ' · ' + p.time : ''}`, 12, MUTED, 'semibold');
-    hr.addSpacer();
-    text(hr, p.left ? `${p.items.length - p.left}/${p.items.length}` : 'done ✓', 12, p.left ? MUTED : GREEN, 'semibold');
-    budget--;
-    if (!p.left) continue;                         // finished routines collapse to one line
-    const show = p.items.slice(0, Math.max(0, budget - 1));
-    // two habits per line to fit more
-    for (let i = 0; i < show.length; i += 2){
-      const line = w.addStack();
-      for (const it of show.slice(i, i + 2)){
-        const cell = line.addStack(); cell.size = new Size(150, 0);
-        text(cell, `${it.done ? '✓' : '○'} ${it.icon ? it.icon + ' ' : ''}${it.name}`, 12, it.done ? MUTED : TEXT);
-      }
-      budget--;
-    }
-    if (p.items.length > show.length){ text(w, `+${p.items.length - show.length} more`, 11, MUTED); budget--; }
+  label(hc, now.toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'}));
+  line(hc, `${pct}%`, 40, TEXT, 'bold');
+  line(hc, `${S.done} of ${S.total} habits`, 13, MUTED, 'semibold');
+  w.addSpacer();
+  // one slim bar per category
+  for (const c of S.byCat.slice(0, 5)){
+    const r = row(w);
+    const name = r.addStack(); name.size = new Size(132, 0);
+    text(name, `${c.icon} ${c.name}`, 12, TEXT, 'semibold'); name.addSpacer();
+    r.addSpacer(8);
+    r.addImage(barImage(c.done / c.total, c.color, 104)).imageSize = new Size(104, 6);
+    r.addSpacer();
+    text(r, `${c.done}/${c.total}`, 11, MUTED, 'semibold');
+    w.addSpacer(9);
   }
   w.addSpacer();
+  const t = openTasks()[0];
+  const foot = row(w);
+  const a = foot.addStack(); a.layoutVertically();
+  label(a, 'Up next'); line(a, nextText(), 13, S.next ? TEXT : GREEN, 'semibold');
+  if (t){
+    foot.addSpacer(12);
+    const b = foot.addStack(); b.layoutVertically();
+    label(b, '📌 ' + dueLabel(t)); line(b, t.name, 13, TEXT, 'semibold');
+  }
+  foot.addSpacer();
 }
 function lockCircular(w){
   w.addAccessoryWidgetBackground = true;
-  const img = w.addImage(ringsImage(64, {mono: true, label: true}));
-  img.imageSize = new Size(60, 60); img.centerAlignImage();
+  const r = row(w); r.addSpacer();
+  const img = r.addImage(ringsImage(64, {mono: true, label: true}));
+  img.imageSize = new Size(60, 60);
+  r.addSpacer();
 }
 function lockRect(w){
-  text(w, `◎ ${pct}%  ·  ${S.done}/${S.total}`, 15, Color.white(), 'bold');
-  if (S.next) text(w, `${S.next.icon} ${S.next.name} · ${S.next.left} left`, 12, Color.white());
-  else text(w, S.total ? 'All done 🎉' : 'Nothing today', 12, Color.white());
-  const t = openTasks()[0];
-  if (t) text(w, `📌 ${t.name} · ${dueLabel(t)}`, 12, Color.white());
+  const r = row(w);
+  r.addImage(ringsImage(64, {mono: true})).imageSize = new Size(44, 44);
+  r.addSpacer(10);
+  const col = r.addStack(); col.layoutVertically();
+  line(col, `${pct}%`, 20, Color.white(), 'bold');
+  line(col, nextText(), 12, Color.white());
 }
 
 function build(family){
@@ -234,10 +236,10 @@ function build(family){
   w.url = SITE;
   w.refreshAfterDate = new Date(Date.now() + 15 * 60e3);
   const lock = family.startsWith('accessory');
-  if (!lock) w.backgroundColor = BG;
+  if (!lock){ w.backgroundColor = BG; w.backgroundGradient = background(); }
   if (!S){
-    text(w, lock ? '◎ –' : 'Habit Rings', lock ? 14 : 15, lock ? Color.white() : TEXT, 'bold');
-    if (!lock) text(w, problem || 'No data yet', 12, MUTED, 'regular', 3);
+    line(w, lock ? '◎ –' : 'Habit Rings', lock ? 14 : 15, lock ? Color.white() : TEXT, 'bold');
+    if (!lock) line(w, problem || 'No data yet', 12, MUTED, 'regular', 3);
     return w;
   }
   if (family === 'accessoryInline'){ text(w, `◎ ${pct}% · ${S.done}/${S.total} habits`, 12, Color.white()); return w; }
@@ -247,7 +249,7 @@ function build(family){
   else if (family === 'large' || family === 'extraLarge') large(w);
   else medium(w);
   if (!lock && (problem || stale)){
-    const f = w.addStack(); f.addSpacer();
+    const f = row(w); f.addSpacer();
     text(f, problem ? '⚠︎ ' + problem : 'offline · last saved', 9, problem ? ORANGE : MUTED);
   }
   return w;
