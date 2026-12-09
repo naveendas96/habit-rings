@@ -16,7 +16,14 @@ const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate
 let token = Keychain.contains(TOKEN_KEY) ? Keychain.get(TOKEN_KEY) : null;
 if (!token) { await out('No token yet: run the Habit Rings widget script in Scriptable once and paste your token.'); Script.complete(); return; }
 
-const p = args.shortcutParameter || {};
+// The Shortcut may send a Dictionary, JSON text, or plain text like "steps: 10234, activeKcal: 620"
+let p = args.shortcutParameter;
+if (p == null && args.plainTexts && args.plainTexts.length) p = args.plainTexts.join('\n');
+if (typeof p === 'string') {
+  try { p = JSON.parse(p); }
+  catch { p = Object.fromEntries([...p.matchAll(/([A-Za-z]+)\s*[:=]\s*"?(-?[\d.,]+)/g)].map(m => [m[1], m[2]])); }
+}
+p = p && typeof p === 'object' ? p : {};
 const k = /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : today;
 const health = {};
 for (const f of FIELDS) { const v = num(p[f]); if (v != null) health[f] = f === 'restingHR' || f === 'steps' || /Kcal|Min$/.test(f) ? Math.round(v) : Math.round(v * 100) / 100; }
