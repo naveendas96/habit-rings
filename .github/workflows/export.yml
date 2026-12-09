@@ -38,10 +38,10 @@ jobs:
           tz=$(node -e "console.log(JSON.parse(require('fs').readFileSync('habits.json')).settings?.timezone || 'UTC')")
           today=$(TZ="$tz" date +%F)
           # rebuild when habits/ticks/export code change, and once a day for the new date
-          sum=$( (cat habits.json checks.json scripts/export.mjs core.js; echo "$today") | sha256sum | cut -c1-16)
+          sum=$( (cat habits.json checks.json log.json scripts/export.mjs core.js; echo "$today") | sha256sum | cut -c1-16)
           prev=$(gh api "repos/$repo/contents/reports/source.sha" -H 'Accept: application/vnd.github.raw+json' 2>/dev/null || true)
           if [ "$sum" = "$prev" ]; then echo "no changes since last export"; exit 0; fi
-          node --no-warnings scripts/export.mjs habits.json checks.json out
+          node --no-warnings scripts/export.mjs habits.json checks.json out log.json
           git clone -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${repo}.git" data
           mkdir -p data/reports
           cp out/habit-rings.xlsx out/habit-rings.db data/reports/

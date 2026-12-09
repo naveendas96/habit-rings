@@ -9,6 +9,7 @@ get(){ gh api "repos/$repo/contents/$1" -H 'Accept: application/vnd.github.raw+j
 get habits.json > habits.json
 get checks.json > checks.json 2>/dev/null || echo '{}' > checks.json
 get snoozes.json > snoozes.json 2>/dev/null || echo '{}' > snoozes.json
+get log.json > log.json 2>/dev/null || echo '{}' > log.json
 mkdir -p push
 get push/subscriptions.json > push/subscriptions.json 2>/dev/null || echo '[]' > push/subscriptions.json
 echo "fetched habits.json ($(node -e "console.log(JSON.parse(require('fs').readFileSync('habits.json')).habits.length)") habits) from $repo"

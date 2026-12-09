@@ -1,5 +1,5 @@
 // Turns habits.json + checks.json into an Excel workbook and a SQLite database for stats.
-// Usage: node scripts/export.mjs <habits.json> <checks.json> <out dir>
+// Usage: node scripts/export.mjs <habits.json> <checks.json> <out dir> [log.json]
 // Writes <out>/habit-rings.xlsx and <out>/habit-rings.db. Prints counts only (CI logs are public).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,10 +10,12 @@ import {
   addDays, weekStart, monthStart, DAYS, parseKey
 } from '../core.js';
 
-const [habitsPath, checksPath, outDir] = process.argv.slice(2);
+const [habitsPath, checksPath, outDir, logArg] = process.argv.slice(2);
 if (!outDir) { console.error('usage: node scripts/export.mjs habits.json checks.json outdir'); process.exit(2); }
 const data = JSON.parse(fs.readFileSync(habitsPath, 'utf8'));
 const checks = fs.existsSync(checksPath) ? JSON.parse(fs.readFileSync(checksPath, 'utf8') || '{}') : {};
+const logPath = logArg || path.join(path.dirname(checksPath), 'log.json');
+const L = fs.existsSync(logPath) ? JSON.parse(fs.readFileSync(logPath, 'utf8') || '{}') : {};
 const tz = data.settings?.timezone || 'UTC';
 const TODAY = process.env.TODAY || new Intl.DateTimeFormat('en-CA', {timeZone: tz}).format(new Date());
 
@@ -102,6 +104,29 @@ for (const h of habits.filter(isCycle)) {
   }
 }
 
+// daily log (food, workout, work, weight)
+const logDays = Object.entries(L.days || {}).filter(([k]) => k <= TODAY).sort((a, b) => a[0].localeCompare(b[0]));
+const foodLog = [], sets = [], work = [], weight = [], nutrition = [];
+for (const [k, d] of logDays) {
+  const wd = DAYS[parseKey(k).getDay()];
+  let kcal = 0, protein = 0;
+  for (const f of d.food || []) {
+    const q = f.qty ?? 1, kc = Math.round((+f.kcal || 0) * q), pr = Math.round((+f.protein || 0) * q * 10) / 10;
+    kcal += kc; protein += pr;
+    foodLog.push({date: k, weekday: wd, food: f.name, portion: f.unit || null, qty: q, kcal: kc, protein: pr});
+  }
+  if (d.food?.length) nutrition.push({date: k, weekday: wd, kcal, protein: Math.round(protein * 10) / 10,
+    kcal_goal: L.goals?.kcal ?? null, protein_goal: L.goals?.protein ?? null, items: d.food.length});
+  (d.workout || []).forEach(e => e.sets.forEach((st, i) => sets.push({date: k, weekday: wd, exercise: e.name, set: i + 1,
+    reps: st.reps ?? null, kg: st.kg ?? null, volume: st.reps && st.kg ? st.reps * st.kg : null})));
+  if (d.work) work.push({date: k, weekday: wd, type: d.work.type || null, hours: d.work.hours ?? null, focus: d.work.focus ?? null, notes: d.work.notes || null});
+  if (d.weight != null) weight.push({date: k, kg: d.weight});
+}
+const workoutDaily = [...new Set(sets.map(s => s.date))].map(k => {
+  const r = sets.filter(s => s.date === k);
+  return {date: k, exercises: [...new Set(r.map(s => s.exercise))].join(', '), sets: r.length, volume: r.reduce((a, s) => a + (s.volume || 0), 0)};
+});
+
 const habitRows = habits.map(h => ({id: h.id, name: h.name, icon: h.icon || null, category: catName(h.category), kind: kind(h),
   repeat: repeatLabel(h), routine: isGoal(h) || isCycle(h) ? null : partOf(h), time: h.time || null, start: h.start || null, end: h.end || null}));
 
@@ -128,6 +153,15 @@ table('habit_stats', habitStats, [['habit_id', 'TEXT PRIMARY KEY'], ['habit', 'T
 table('goals', goals, [['period', 'TEXT'], ['habit_id', 'TEXT'], ['habit', 'TEXT'], ['category', 'TEXT'], ['target', 'INTEGER'], ['done', 'INTEGER'], ['met', 'INTEGER']]);
 table('tasks', tasks, [['habit_id', 'TEXT'], ['task', 'TEXT'], ['category', 'TEXT'], ['every', 'TEXT'], ['due', 'TEXT'],
   ['window_opens', 'TEXT'], ['window_closes', 'TEXT'], ['status', 'TEXT']]);
+table('nutrition_daily', nutrition, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['kcal', 'REAL'], ['protein', 'REAL'], ['kcal_goal', 'REAL'], ['protein_goal', 'REAL'], ['items', 'INTEGER']]);
+table('food_log', foodLog, [['date', 'TEXT'], ['weekday', 'TEXT'], ['food', 'TEXT'], ['portion', 'TEXT'], ['qty', 'REAL'], ['kcal', 'REAL'], ['protein', 'REAL']]);
+table('workout_sets', sets, [['date', 'TEXT'], ['weekday', 'TEXT'], ['exercise', 'TEXT'], ['set', 'INTEGER'], ['reps', 'INTEGER'], ['kg', 'REAL'], ['volume', 'REAL']]);
+table('work_log', work, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['type', 'TEXT'], ['hours', 'REAL'], ['focus', 'INTEGER'], ['notes', 'TEXT']]);
+table('weight', weight, [['date', 'TEXT PRIMARY KEY'], ['kg', 'REAL']]);
+db.exec(`
+  CREATE VIEW exercise_best AS SELECT exercise, MAX(kg) AS best_kg, MAX(reps) AS best_reps, COUNT(DISTINCT date) AS days, MAX(date) AS last_done FROM workout_sets GROUP BY exercise;
+  CREATE VIEW nutrition_weekly AS SELECT date(date, 'weekday 0', '-6 days') AS week_start, ROUND(AVG(kcal)) AS avg_kcal, ROUND(AVG(protein), 1) AS avg_protein, COUNT(*) AS days_logged FROM nutrition_daily GROUP BY week_start;
+`);
 db.exec(`
   CREATE INDEX log_date ON daily_log(date); CREATE INDEX log_habit ON daily_log(habit_id);
   -- rates ignore today's unticked items (status 'pending'): the day isn't over yet
@@ -189,6 +223,11 @@ sheet('Tasks', tasks.slice().sort((a, b) => b.due.localeCompare(a.due)), [['task
   ['window_closes', 'Closes'], ['status', 'Status'], ['category', 'Category']], {widths: {task: 24}});
 sheet('Goals', goals.slice().reverse(), [['period', 'Period'], ['habit', 'Habit'], ['target', 'Target'], ['done', 'Done'], ['met', 'Met (1/0)']], {widths: {period: 18, habit: 22}});
 sheet('Log', log.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['habit', 'Habit'], ['category', 'Category'], ['routine', 'Routine'], ['status', 'Status'], ['done', 'Done (1/0)']], {widths: {date: 12, habit: 24, category: 18}});
+if (nutrition.length) sheet('Food', nutrition.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['kcal', 'Calories'], ['kcal_goal', 'Goal'], ['protein', 'Protein (g)'], ['protein_goal', 'Goal (g)'], ['items', 'Items']], {widths: {date: 12}});
+if (foodLog.length) sheet('Food items', foodLog.slice().reverse(), [['date', 'Date'], ['food', 'Food'], ['portion', 'Portion'], ['qty', 'Qty'], ['kcal', 'Calories'], ['protein', 'Protein (g)']], {widths: {date: 12, food: 26, portion: 18}});
+if (sets.length) sheet('Workouts', sets.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['exercise', 'Exercise'], ['set', 'Set'], ['reps', 'Reps'], ['kg', 'kg'], ['volume', 'Volume (kg)']], {widths: {date: 12, exercise: 24}});
+if (work.length) sheet('Work', work.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['type', 'Type'], ['hours', 'Hours'], ['focus', 'Focus (1-5)'], ['notes', 'Notes']], {widths: {date: 12, notes: 60}});
+if (weight.length) sheet('Weight', weight.slice().reverse(), [['date', 'Date'], ['kg', 'kg']], {widths: {date: 12}});
 await wb.xlsx.writeFile(path.join(outDir, 'habit-rings.xlsx'));
 
-console.log(`export: ${days.length} days, ${habits.length} habits, ${log.length} log rows, ${tasks.length} task cycles, ${goals.length} goal periods, ${bonus.length} bonus ticks → ${outDir}`);
+console.log(`export: ${days.length} days, ${habits.length} habits, ${log.length} log rows, ${tasks.length} task cycles, ${goals.length} goal periods, ${bonus.length} bonus ticks, ${logDays.length} log days → ${outDir}`);

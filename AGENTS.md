@@ -81,6 +81,35 @@ Recurring-task defaults (lead/grace days): week 1/1, 2weeks 2/2, month 3/3, quar
 A task shows in the app's **Due** section from `due - lead` to `due + grace`, then closes automatically (missed if not ticked).
 While it is open and not ticked, it sends a push nudge 3 times a day (morning, afternoon and evening routine times).
 
+## Daily log: food & calories, workout, work, weight (`data/log.json`)
+
+The app's **Log** tab writes this file; agents may add to it too (pull first, then commit and push inside `data`).
+
+```jsonc
+{
+  "goals": { "kcal": 1800, "protein": 120 },          // daily targets (user sets them in the app)
+  "workTypes": ["Office", "WFH", "Travel", "Leave", "Weekend"],
+  "foods": [                                            // saved foods: one tap in the app. Values are per portion.
+    { "id": "idli", "name": "Idli", "kcal": 40, "protein": 2, "unit": "1 piece", "est": true }
+  ],
+  "days": {
+    "2026-12-09": {
+      "food":    [ { "name": "Idli", "kcal": 40, "protein": 2, "qty": 3, "unit": "1 piece" } ],   // kcal/protein per portion; qty defaults to 1
+      "workout": [ { "name": "Bench press", "sets": [ { "reps": 10, "kg": 40 } ] } ],
+      "work":    { "type": "Office", "hours": 8.5, "focus": 4, "notes": "…" },                     // focus 1–5
+      "weight":  72.4                                                                                // kg, morning
+    }
+  }
+}
+```
+
+**Logging food from a photo or description** (the user sends a picture of the plate or says "had 2 dosas and chutney"):
+1. Identify each item and estimate the portion (use the plate/katori/hand for scale). Use typical Indian home or restaurant values.
+2. If a guess would move the total by more than ~100 kcal (portion size, oil/ghee, rice vs. extra rice, sugar in tea, fried vs. grilled, which curry), **ask 1–3 short questions first** with likely options, then log.
+3. Add one `food` entry per item to `days[<date>]` (date = when it was eaten, Asia/Kolkata), with per-portion `kcal`/`protein`, `qty` and `unit`. Add new items to `foods` with `"est": true` so they become one-tap next time.
+4. Reply with each item's kcal and protein, the day total vs. `goals`, and what's left.
+Never remove or rewrite entries the user made in the app unless they ask.
+
 ## Rules
 
 1. **Adding a habit:** create a new unique `id` and set `start` to today's date, so past days keep their percentage.
@@ -94,6 +123,8 @@ While it is open and not ticked, it sends a push nudge 3 times a day (morning, a
 8. If the user's wording is vague ("add gym"), pick sensible defaults and tell them what you picked.
 
 ## Examples of requests
+- "📷 (photo) lunch" / "had 2 chapati, dal and curd" → estimate, ask if unsure, append to `data/log.json` `days[today].food`, reply with totals vs. goal.
+- "how many calories did I average this week?" → query `data/reports/habit-rings.db` (`nutrition_daily`, `nutrition_weekly`; workouts in `workout_sets`/`exercise_best`; `work_log`; `weight`).
 
 - "Add creatine every day under supplements" → `"days": "daily"`, `"calendar": false`.
 - "Gym 3 times a week, any day" → `"perWeek": 3`.
