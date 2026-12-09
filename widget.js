@@ -155,6 +155,7 @@ function barImage(frac, color, width, height = 6){
   if (frac > 0) fill(Math.max(height, width * Math.min(1, frac)), new Color(color));
   return ctx.getImage();
 }
+const stars = () => S.bonus?.points ? ` · +${S.bonus.points} ⭐` : '';
 const nextText = () => S.next ? `${S.next.icon} ${S.next.name} · ${S.next.left} left` : S.total ? 'All done 🎉' : 'Nothing today';
 const label = (stack, s) => line(stack, s.toUpperCase(), 10, MUTED, 'semibold');
 
@@ -167,7 +168,7 @@ function small(w){
   w.addSpacer();
   const r = row(w); r.bottomAlignContent(); r.addSpacer();
   text(r, `${pct}%`, 22, TEXT, 'bold'); r.addSpacer(5);
-  text(r, `${S.done}/${S.total}`, 12, MUTED, 'semibold');
+  text(r, `${S.done}/${S.total}${stars()}`, 12, MUTED, 'semibold');
   r.addSpacer();
 }
 function medium(w){
@@ -177,7 +178,7 @@ function medium(w){
   r.addSpacer(20);
   const col = r.addStack(); col.layoutVertically();
   line(col, `${pct}%`, 38, TEXT, 'bold');
-  line(col, `${S.done} of ${S.total} habits`, 13, MUTED, 'semibold');
+  line(col, `${S.done} of ${S.total} habits${stars()}`, 13, MUTED, 'semibold');
   col.addSpacer(12);
   const t = openTasks()[0];
   if (t){ label(col, '📌 ' + dueLabel(t)); line(col, t.name, 14, TEXT, 'semibold'); }
@@ -191,7 +192,7 @@ function large(w){
   const hc = head.addStack(); hc.layoutVertically();
   label(hc, now.toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'}));
   line(hc, `${pct}%`, 40, TEXT, 'bold');
-  line(hc, `${S.done} of ${S.total} habits`, 13, MUTED, 'semibold');
+  line(hc, `${S.done} of ${S.total} habits${stars()}`, 13, MUTED, 'semibold');
   w.addSpacer();
   // one slim bar per category
   for (const c of S.byCat.slice(0, 5)){

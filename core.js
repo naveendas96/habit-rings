@@ -114,8 +114,14 @@ export function kind(h){
 export const isGoal = h => { const t = kind(h); return t === 'weekly' || t === 'monthlyGoal'; };
 export const isCycle = h => kind(h) === 'cycle';
 export const active = (h, k) => !(h.start && k < h.start) && !(h.end && k > h.end);
+// nice-to-have habits (bonus: true): never missed, never in the rings; each tick earns points (default 1 ⭐)
+export const isBonus = h => !!h.bonus;
+export const bonusPoints = h => h.points > 0 ? h.points : 1;
 // does it count toward the daily rings on day k?
-export function scheduled(h, k){
+export const scheduled = (h, k) => !isBonus(h) && onDay(h, k);
+// is this bonus habit on offer on day k?
+export const bonusOn = (h, k) => isBonus(h) && onDay(h, k);
+function onDay(h, k){
   if (!active(h, k) || isGoal(h) || isCycle(h)) return false;
   const t = kind(h), d = parseKey(k);
   if (t === 'days') return h.days.includes(DAYS[d.getDay()]);
@@ -144,6 +150,7 @@ export function repeatLabel(h){
       : WEEK.filter(x => d.includes(x)).map(x => x[0].toUpperCase() + x.slice(1)).join(' · ');
   } else s = 'Every day';
   if (h.time && !isGoal(h)) s += ' · ' + h.time;
+  if (isBonus(h)) s = `⭐ Bonus · ${s}`;
   return s;
 }
 
@@ -178,7 +185,10 @@ export function daySummary(data, checks, k, nowHHMM = '00:00', snoozes = {}){
     due: c.due, close: c.close, inDays: daysBetween(k, c.due), done: (h.done || []).includes(c.due)
   })).sort((a, b) => a.due.localeCompare(b.due));
 
-  return {date: k, total, done, pct: total ? done / total : 0, byCat, parts, next, due};
+  const extras = habits.filter(h => bonusOn(h, k)).map(h => ({...item(h), points: bonusPoints(h)}));
+  const bonus = {items: extras, done: extras.filter(i => i.done).length, points: extras.filter(i => i.done).reduce((a, i) => a + i.points, 0)};
+
+  return {date: k, total, done, pct: total ? done / total : 0, byCat, parts, next, due, bonus};
 }
 
 /* ---------- reminders for one local day ---------- */

@@ -27,7 +27,7 @@
     { "id": "magnesium",   "name": "Magnesium",         "icon": "🌙", "category": "supplements", "days": "daily", "part": "night", "start": "2026-12-01" },
     { "id": "meditate",    "name": "Meditate 10 min",   "icon": "🧘", "category": "mind",        "days": "daily", "part": "morning", "start": "2026-12-01" },
     { "id": "journal",     "name": "Journal",           "icon": "📓", "category": "mind",        "days": "daily", "part": "night", "start": "2026-12-01" },
-    { "id": "read-20",     "name": "Read 20 pages",     "icon": "📖", "category": "learning",    "days": "daily", "part": "night", "start": "2026-12-01" },
+    { "id": "read-20",     "name": "Read 20 pages",     "icon": "📖", "category": "learning",    "days": "daily", "part": "night", "start": "2026-12-01", "bonus": true },
     { "id": "study-1h",    "name": "Study 1 hour",      "icon": "🎯", "category": "learning",    "days": ["mon", "tue", "wed", "thu", "fri"], "part": "evening", "time": "20:00", "duration": 60, "start": "2026-12-01" },
     { "id": "family-time", "name": "Family time",       "icon": "❤️", "category": "home",        "days": "daily", "part": "evening", "start": "2026-12-01" },
     { "id": "tidy-15",     "name": "Tidy up 15 min",    "icon": "🧹", "category": "home",        "days": ["sat", "sun"], "part": "afternoon", "start": "2026-12-01" },

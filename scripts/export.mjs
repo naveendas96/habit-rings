@@ -6,7 +6,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import ExcelJS from 'exceljs';
 import {
-  kind, isGoal, isCycle, scheduled, partOf, repeatLabel, cyclesBetween, leadOf, CYCLES,
+  kind, isGoal, isCycle, scheduled, isBonus, bonusOn, bonusPoints, partOf, repeatLabel, cyclesBetween, leadOf, CYCLES,
   addDays, weekStart, monthStart, DAYS, parseKey
 } from '../core.js';
 
@@ -33,9 +33,16 @@ for (const k of days) for (const h of habits) if (scheduled(h, k))
     routine: partOf(h), done: ticked(k, h.id) ? 1 : 0,
     status: ticked(k, h.id) ? 'done' : k === TODAY ? 'pending' : 'missed'});     // today isn't over until midnight
 
+// nice-to-have habits: one row per tick, never 'missed'
+const bonus = [];
+for (const k of days) for (const h of habits) if (bonusOn(h, k) && ticked(k, h.id))
+  bonus.push({date: k, weekday: DAYS[parseKey(k).getDay()], habit_id: h.id, habit: h.name, category: catName(h.category), points: bonusPoints(h)});
+const pointsOn = k => bonus.filter(b => b.date === k).reduce((a, b) => a + b.points, 0);
+const pointsSince = k => bonus.filter(b => b.date >= k).reduce((a, b) => a + b.points, 0);
+
 const daily = days.map(k => {
   const r = log.filter(x => x.date === k), done = r.filter(x => x.done).length;
-  return {date: k, weekday: DAYS[parseKey(k).getDay()], done, total: r.length, pct: pct(done, r.length)};
+  return {date: k, weekday: DAYS[parseKey(k).getDay()], done, total: r.length, pct: pct(done, r.length), bonus_points: pointsOn(k)};
 });
 
 const catDaily = [];
@@ -57,7 +64,7 @@ function streaks(rows){                 // rows of one habit, by date ascending
 }
 const since = n => addDays(TODAY, -(n - 1));
 const settled = rows => rows.filter(x => x.status !== 'pending');
-const habitStats = habits.map(h => {
+const habitStats = habits.filter(h => !isBonus(h)).map(h => {
   const r = log.filter(x => x.habit_id === h.id);
   const rate = rr => { rr = settled(rr); return pct(rr.filter(x => x.done).length, rr.length); };
   const {cur, best} = streaks(r);
@@ -112,7 +119,8 @@ table('categories', cats, [['id', 'TEXT PRIMARY KEY'], ['name', 'TEXT'], ['icon'
 table('habits', habitRows, [['id', 'TEXT PRIMARY KEY'], ['name', 'TEXT'], ['icon', 'TEXT'], ['category', 'TEXT'], ['kind', 'TEXT'],
   ['repeat', 'TEXT'], ['routine', 'TEXT'], ['time', 'TEXT'], ['start', 'TEXT'], ['end', 'TEXT']]);
 table('daily_log', log, [['date', 'TEXT'], ['weekday', 'TEXT'], ['habit_id', 'TEXT'], ['habit', 'TEXT'], ['category', 'TEXT'], ['routine', 'TEXT'], ['done', 'INTEGER'], ['status', 'TEXT']]);
-table('daily_summary', daily, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['done', 'INTEGER'], ['total', 'INTEGER'], ['pct', 'REAL']]);
+table('daily_summary', daily, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['done', 'INTEGER'], ['total', 'INTEGER'], ['pct', 'REAL'], ['bonus_points', 'INTEGER']]);
+table('bonus', bonus, [['date', 'TEXT'], ['weekday', 'TEXT'], ['habit_id', 'TEXT'], ['habit', 'TEXT'], ['category', 'TEXT'], ['points', 'INTEGER']]);
 table('category_daily', catDaily, [['date', 'TEXT'], ['category', 'TEXT'], ['done', 'INTEGER'], ['total', 'INTEGER'], ['pct', 'REAL']]);
 table('habit_stats', habitStats, [['habit_id', 'TEXT PRIMARY KEY'], ['habit', 'TEXT'], ['category', 'TEXT'], ['kind', 'TEXT'], ['repeat', 'TEXT'],
   ['routine', 'TEXT'], ['start', 'TEXT'], ['end', 'TEXT'], ['scheduled', 'INTEGER'], ['done', 'INTEGER'], ['rate', 'REAL'],
@@ -165,8 +173,12 @@ const overview = [
   {k: 'Last 30 days', v: avg(log.filter(x => x.date >= since(30)))}, {k: 'All time', v: avg(log)},
   ...[...new Set(log.map(x => x.category))].map(c => ({k: `${c} (30 days)`, v: avg(log.filter(x => x.category === c && x.date >= since(30)))}))
 ];
+const points = [{k: '⭐ Today', v: pointsOn(TODAY)}, {k: '⭐ This week', v: pointsSince(weekStart(TODAY))},
+  {k: '⭐ This month', v: pointsSince(monthStart(TODAY))}, {k: '⭐ All time', v: pointsSince(first)}];
 sheet('Overview', overview, [['k', 'Consistency'], ['v', '%']], {pctCols: ['v'], widths: {k: 30, v: 14}, note: `Habit Rings · updated for ${TODAY} (${tz})`});
-sheet('Daily', recent.concat(daily.slice(0, -30).reverse()), [['date', 'Date'], ['weekday', 'Day'], ['done', 'Done'], ['total', 'Total'], ['pct', '%']], {pctCols: ['pct'], widths: {date: 12}});
+if (habits.some(isBonus)) sheet('Bonus', points.concat(bonus.slice().reverse().map(b => ({k: `${b.date} · ${b.habit}`, v: b.points}))),
+  [['k', 'Brownie points (nice-to-have habits)'], ['v', 'Points']], {widths: {k: 40, v: 10}});
+sheet('Daily', recent.concat(daily.slice(0, -30).reverse()), [['date', 'Date'], ['weekday', 'Day'], ['done', 'Done'], ['total', 'Total'], ['pct', '%'], ['bonus_points', '⭐ Bonus']], {pctCols: ['pct'], widths: {date: 12}});
 sheet('Habits', habitStats, [['habit', 'Habit'], ['category', 'Category'], ['repeat', 'Repeat'], ['routine', 'Routine'], ['scheduled', 'Days scheduled'],
   ['done', 'Days done'], ['rate', 'All time'], ['rate_7d', '7 days'], ['rate_30d', '30 days'], ['current_streak', 'Streak'], ['best_streak', 'Best streak'], ['last_done', 'Last done']],
   {pctCols: ['rate', 'rate_7d', 'rate_30d'], widths: {habit: 24, category: 18, repeat: 26}});
@@ -179,4 +191,4 @@ sheet('Goals', goals.slice().reverse(), [['period', 'Period'], ['habit', 'Habit'
 sheet('Log', log.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['habit', 'Habit'], ['category', 'Category'], ['routine', 'Routine'], ['status', 'Status'], ['done', 'Done (1/0)']], {widths: {date: 12, habit: 24, category: 18}});
 await wb.xlsx.writeFile(path.join(outDir, 'habit-rings.xlsx'));
 
-console.log(`export: ${days.length} days, ${habits.length} habits, ${log.length} log rows, ${tasks.length} task cycles, ${goals.length} goal periods → ${outDir}`);
+console.log(`export: ${days.length} days, ${habits.length} habits, ${log.length} log rows, ${tasks.length} task cycles, ${goals.length} goal periods, ${bonus.length} bonus ticks → ${outDir}`);

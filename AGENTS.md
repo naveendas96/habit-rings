@@ -52,6 +52,11 @@ Never copy `habits.json` into the public repo, and never print `settings.calenda
       "lead": 7, "grace": 7,     //   optional: days it appears early / stays open late (defaults below)
       "done": ["2026-10-15"],    //   due dates already completed (the app writes this; keep it)
 
+      // NICE TO HAVE (optional, daily-type habits): never counts as missed and stays out of the rings/daily %;
+      // each tick earns brownie points shown as ⭐ on Today, Stats, widgets and the export ("bonus" table).
+      "bonus": true,
+      "points": 1,               //   optional, points per tick (default 1)
+
       // ROUTINE (daily-type habits only, optional): "morning" | "afternoon" | "evening" | "night"
       "part": "morning",
 
@@ -96,4 +101,5 @@ While it is open and not ticked, it sends a push nudge 3 times a day (morning, a
 - "Stop tracking journal" → set `end` on `journal` to yesterday.
 - "Service the car every 3 months, next one 15 Jan" → `"every": "quarter", "due": "2027-01-15"`.
 - "Take magnesium at night" → `"days": "daily", "part": "night"`.
+- "Reading is nice to have, gives bonus points" → `"bonus": true` on a daily habit (no rings, no misses, ⭐ per tick).
 - "Zinc on alternate days in the morning" → `"everyDays": 2, "anchor": "<first day to take it>", "part": "morning"`. Use this for habits (daily %), not `every`, which is for recurring tasks with reminder windows.

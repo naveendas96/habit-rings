@@ -80,3 +80,19 @@ assert.equal(C.repeatLabel({...alt, everyDays:3}), 'Every 3 days');
 const real = JSON.parse(fs.readFileSync(new URL(process.env.HABITS ? 'file://' + process.env.HABITS : '../habits.sample.json', import.meta.url)));
 for (const h of real.habits) assert.ok(C.kind(h), h.id);
 console.log('core tests passed ✓', `(${real.habits.length} habits in ${process.env.HABITS || 'habits.sample.json'})`);
+
+// nice-to-have (bonus) habits: never in the rings or reminders, earn points when ticked
+{
+  const d = {settings: {}, categories: [{id: 'mind', name: 'Mind', color: '#000'}], habits: [
+    {id: 'a', name: 'A', category: 'mind', days: 'daily', start: '2026-12-01'},
+    {id: 'r', name: 'Read', category: 'mind', days: 'daily', part: 'night', bonus: true, start: '2026-12-01'},
+    {id: 'm', name: 'Meditate', category: 'mind', days: 'daily', bonus: true, points: 2, start: '2026-12-01'}]};
+  assert.equal(C.scheduled(d.habits[1], '2026-12-09'), false);
+  assert.equal(C.bonusOn(d.habits[1], '2026-12-09'), true);
+  assert.equal(C.bonusOn(d.habits[1], '2026-11-30'), false);
+  const s = C.daySummary(d, {'2026-12-09': ['r', 'm']}, '2026-12-09');
+  assert.equal(s.total, 1); assert.equal(s.bonus.items.length, 2); assert.equal(s.bonus.points, 3);
+  assert.ok(C.remindersFor(d, '2026-12-09').every(x => !/Read|Meditate/.test(x.body || '')));
+  assert.match(C.repeatLabel(d.habits[1]), /^⭐ Bonus/);
+  console.log('bonus habits ✓');
+}

@@ -340,6 +340,10 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
       <p class="fhint" id="freqHint"></p>
     </div>
 
+    <div class="field" id="bonusBox">
+      <label><span class="k">⭐ Nice to have <small style="color:var(--muted);display:block">Never counts as missed. Each tick earns a bonus point.</small></span><input type="checkbox" name="bonus" class="switch"></label>
+    </div>
+
     <div id="partBox">
       <div class="flabel">Routine</div>
       <div class="field"><div class="seg parts" id="partSeg"></div></div>
@@ -389,7 +393,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 import {
   VAPID_PUBLIC_KEY, WEEK, PARTS, ANYTIME, CYCLES, keyOf, parseKey, addDays, weekStart, monthStart, monthEnd,
   daysBetween, shortDate, routines, partOf, leadOf, graceOf, cycleAt, nextCycle, cyclesBetween,
-  kind, isGoal, isCycle, active, scheduled, repeatLabel, onInterval, partOn, laterParts
+  kind, isGoal, isCycle, active, scheduled, repeatLabel, onInterval, partOn, laterParts, isBonus, bonusOn, bonusPoints
 } from './core.js';
 
 /* ---------- utils ---------- */
@@ -674,6 +678,12 @@ function goalHistory(h, periods = 8){
   }
   return {met, tot, unit: weekly ? 'wks' : 'mos'};
 }
+function bonusPointsBetween(from, to){
+  let n = 0;
+  for (let d = from; d <= to; d = addDays(d, 1))
+    for (const h of Store.habits()) if (bonusOn(h, d) && Store.isDone(d, h.id)) n += bonusPoints(h);
+  return n;
+}
 function dayStats(k){
   const by = {}; let done = 0, total = 0;
   for (const h of Store.habits()){
@@ -864,6 +874,15 @@ function renderToday(center){
       return habitRow(h, `<span class="${ok ? 'met' : ''}">${p.done}/${p.target} ${p.weekly ? 'this week' : 'this month'}${ok ? ' ✓' : ''}</span> · ${esc(Store.cat(h.category).name)}`, future, Store.isDone(sel, h.id));
     }).join(''));
   }
+  // 4. nice-to-have: never missed, each tick earns bonus points
+  const extras = all.filter(h => bonusOn(h, sel));
+  if (extras.length){
+    const wk = bonusPointsBetween(weekStart(sel), sel);
+    html += group('⭐ Nice to have', `${wk} ⭐ this week`, extras.map(h =>
+      habitRow(h, `<span class="met">+${bonusPoints(h)} ⭐</span> · ${esc(Store.cat(h.category).name)}${partLabel(h)}`, future, Store.isDone(sel, h.id))).join(''));
+  }
+  const todayPts = bonusPointsBetween(sel, sel);
+  if (todayPts) $('#pctSub').textContent += ` · +${todayPts} ⭐`;
   $('#groups').innerHTML = html ||
     `<div class="card empty" style="margin-top:22px">Nothing scheduled for this day.<br>Tap <b>+</b> or ask your AI to add habits.</div>`;
 }
@@ -919,7 +938,7 @@ function renderStats(){
     k = addDays(k, 1);
   }
   const cats = Store.categories().map(c => ({c, s: rangeStats(TODAY, 30, h => h.category === c.id)})).filter(x => x.s.total);
-  const habits = Store.habits().filter(h => !isGoal(h) && !isCycle(h)).map(h => ({h, s: rangeStats(TODAY, 30, x => x.id === h.id), cur: streak(h, TODAY), best: bestStreak(h)}))
+  const habits = Store.habits().filter(h => !isGoal(h) && !isCycle(h) && !isBonus(h)).map(h => ({h, s: rangeStats(TODAY, 30, x => x.id === h.id), cur: streak(h, TODAY), best: bestStreak(h)}))
     .filter(x => x.s.total).sort((a,b) => b.s.pct - a.s.pct);
   const goals = Store.habits().filter(h => isGoal(h) && (!h.end || h.end >= addDays(TODAY, -60)) && (!h.start || h.start <= TODAY))
     .map(h => ({h, g: goalHistory(h), p: goalProgress(h, TODAY)}));
@@ -935,6 +954,11 @@ function renderStats(){
       <div class="card stat"><span>30 days</span><b>${pctText(r30.pct)}</b></div>
       <div class="card stat"><span>90 days</span><b>${pctText(r90.pct)}</b></div>
     </div>
+    ${Store.habits().some(isBonus) ? `<div class="section"><h3>⭐ Brownie points</h3><div class="stats-row">
+      <div class="card stat"><span>This week</span><b>${bonusPointsBetween(weekStart(TODAY), TODAY)}</b></div>
+      <div class="card stat"><span>This month</span><b>${bonusPointsBetween(monthStart(TODAY), TODAY)}</b></div>
+      <div class="card stat"><span>All time</span><b>${bonusPointsBetween(Store.habits().filter(isBonus).map(h => h.start || TODAY).sort()[0], TODAY)}</b></div>
+    </div></div>` : ''}
     <div class="section"><h3>Last 16 weeks</h3>
       <div class="card heat"><div class="heatgrid">${cells}</div>
       <div class="heatlegend"><span>Each square is a day · Mon at top</span><span>darker = more done</span></div></div></div>
@@ -1127,6 +1151,7 @@ function paintSheet(){
     r === 'monthlyGoal' ? `Do it any ${H.mo} day${H.mo>1?'s':''} a month. Shows under “This month”.` :
     `Shows under “Due” ${plural(H.lead, 'day')} before the due date with a reminder, stays open ${plural(H.grace, 'day')} after, then closes (missed if not ticked).`;
   $('#partBox').hidden = task || goal;
+  $('#bonusBox').hidden = task || goal;
   $('#partSeg').innerHTML = [ANYTIME, ...routines(Store.settings())].map(p =>
     `<button type="button" data-p="${p.id}" class="${H.part === p.id ? 'on' : ''}"><span>${p.icon}</span>${p.name}</button>`).join('');
   $('#timeLabel').innerHTML = task ? 'Reminder time <small style="color:var(--muted)">(optional)</small>' : 'Own time <small style="color:var(--muted)">(optional)</small>';
@@ -1158,6 +1183,7 @@ function openHabit(id){
   H.lead = h && t === 'cycle' ? leadOf(h) : 1; H.grace = h && t === 'cycle' ? graceOf(h) : 1;
   f.due.value = h?.due ? (nextCycle(h, TODAY)?.due || h.due) : TODAY;
   f.calendar.checked = h ? h.calendar !== false : true;
+  f.bonus.checked = !!h?.bonus;
   f.time.value = h?.time || '';
   f.duration.value = String(h?.duration || 15);
   const ended = h?.end && h.end < TODAY;
@@ -1200,6 +1226,7 @@ $('#habitForm').addEventListener('submit', async e => {
     part: !task && !goal && H.part !== 'anytime' ? H.part : null,
     time: time || null, duration: time && !task ? Number(f.duration.value) : null,
     calendar: f.calendar.checked ? null : false,
+    bonus: !task && !goal && f.bonus.checked ? true : null,
     start: prev?.start || TODAY
   };
   if (r === 'daily') h.days = 'daily';
