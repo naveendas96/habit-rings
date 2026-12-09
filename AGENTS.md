@@ -57,6 +57,9 @@ Never copy `habits.json` into the public repo, and never print `settings.calenda
       "bonus": true,
       "points": 1,               //   optional, points per tick (default 1)
 
+      // AUTO-TICK FROM APPLE HEALTH (optional): ticked by the Health shortcut once every number is reached
+      "health": { "steps": 10000 },     // fields: steps, activeKcal, restingKcal, exerciseMin, restingHR
+
       // ROUTINE (daily-type habits only, optional): "morning" | "afternoon" | "evening" | "night"
       "part": "morning",
 
@@ -97,7 +100,9 @@ The app's **Log** tab writes this file; agents may add to it too (pull first, th
       "food":    [ { "name": "Idli", "kcal": 40, "protein": 2, "qty": 3, "unit": "1 piece" } ],   // kcal/protein per portion; qty defaults to 1
       "workout": [ { "name": "Bench press", "sets": [ { "reps": 10, "kg": 40 } ] } ],
       "work":    { "type": "Office", "hours": 8.5, "focus": 4, "notes": "…" },                     // focus 1–5
-      "weight":  72.4                                                                                // kg, morning
+      "weight":  72.4,                                                                               // kg, morning
+      "health":  { "steps": 10234, "activeKcal": 620, "restingKcal": 1850, "exerciseMin": 48, "restingHR": 61, "updated": "23:30" }
+                 // written by the "Habit Rings Health" iPhone Shortcut + Scriptable (health-sync.js); don't edit by hand
     }
   }
 }

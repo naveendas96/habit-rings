@@ -734,6 +734,7 @@ const Store = {
 // log.json: { goals:{kcal,protein}, workTypes:[…], foods:[{id,name,kcal,protein,unit}], days:{ "YYYY-MM-DD": {
 //   food:[{name,kcal,protein,qty,unit}], workout:[{name,sets:[{reps,kg}]}], work:{type,hours,focus,notes}, weight } } }
 const WORK_TYPES = ['Office', 'WFH', 'Travel', 'Leave', 'Weekend'];
+const APP_FIELDS = ['food', 'workout', 'work', 'weight'];
 const Log = {
   data: LS.get('ht.log', {}),
   ops: LS.get('ht.logOps', []),            // changes not yet uploaded
@@ -742,7 +743,12 @@ const Log = {
   _apply(d, ops){
     d = this.norm(d);
     for (const o of ops){
-      if ('day' in o){ if (o.day && Object.keys(o.day).length) d.days[o.k] = o.day; else delete d.days[o.k]; }
+      if ('day' in o){
+        // the app owns these fields; anything else on the day (health from the Shortcut, Trainerize session) is kept
+        const kept = Object.fromEntries(Object.entries(d.days[o.k] || {}).filter(([f]) => !APP_FIELDS.includes(f)));
+        const next = {...kept, ...Object.fromEntries(Object.entries(o.day || {}).filter(([f]) => APP_FIELDS.includes(f)))};
+        if (Object.keys(next).length) d.days[o.k] = next; else delete d.days[o.k];
+      }
       if (o.food) upsert(d.foods, o.food);
       if (o.foodDel) d.foods = d.foods.filter(f => f.id !== o.foodDel);
       if (o.goals) d.goals = {...d.goals, ...o.goals};
@@ -1156,7 +1162,18 @@ function renderLog(){
   const last = Log.lastWorkoutBefore(sel);
   let html = GH.on() ? '' : `<a class="syncbanner" href="#" data-goto="settings#ghRepo"><span>🔒</span><span><b>Log is on this device only</b><small>Turn on Sync to keep it in your private repo.</small></span><span class="go">Turn on ›</span></a>`;
 
-  html += `<section class="card" style="margin-top:8px">${meter('🔥 Calories', t.kcal, g.kcal ?? null, 'kcal', '#ff9f0a')}${meter('💪 Protein', t.protein, g.protein ?? null, 'g', '#30d158')}</section>`;
+  html += `<section class="card" style="margin-top:8px">${meter('🍽️ Eaten', t.kcal, g.kcal ?? null, 'kcal', '#ff9f0a')}${meter('💪 Protein', t.protein, g.protein ?? null, 'g', '#30d158')}</section>`;
+  const hh = day.health;
+  if (hh){
+    const burn = (hh.activeKcal || 0) + (hh.restingKcal || 0);
+    html += `<section class="group"><div class="ghead"><h2>⌚ Apple Health</h2><small>${hh.updated ? 'updated ' + esc(hh.updated) : ''}</small></div>
+      <div class="stats-row" style="grid-template-columns:repeat(2,1fr)">
+        ${hh.steps != null ? `<div class="card stat"><span>👟 Steps</span><b>${hh.steps.toLocaleString()}</b></div>` : ''}
+        ${burn ? `<div class="card stat"><span>🔥 Burned</span><b>${burn.toLocaleString()}</b><small style="color:var(--muted);font-size:12px">${hh.activeKcal ?? 0} active</small></div>` : ''}
+        ${hh.exerciseMin != null ? `<div class="card stat"><span>⏱️ Exercise</span><b>${hh.exerciseMin} min</b></div>` : ''}
+        ${hh.restingHR != null ? `<div class="card stat"><span>❤️ Resting HR</span><b>${hh.restingHR}</b></div>` : ''}
+      </div>${burn && t.kcal && hh.restingKcal ? `<p class="tip">Eaten ${Math.round(t.kcal).toLocaleString()} − burned ${burn.toLocaleString()} = <b>${(Math.round(t.kcal) - burn).toLocaleString()} kcal</b> today. Your goal already counts your usual activity, so don’t eat this back.</p>` : ''}</section>`;
+  }
 
   html += `<section class="group"><div class="ghead"><h2>🍽️ Food</h2><small>${(day.food || []).length ? `${(day.food || []).length} item${day.food.length > 1 ? 's' : ''}` : ''}</small></div>
     ${quick.length ? `<div class="quick">${quick.map((f, i) => `<button data-act="quick" data-i="${i}">＋ ${esc(f.name)}</button>`).join('')}</div>` : ''}
