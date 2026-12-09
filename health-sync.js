@@ -21,14 +21,17 @@ let p = args.shortcutParameter;
 if (p == null && args.plainTexts && args.plainTexts.length) p = args.plainTexts.join('\n');
 if (typeof p === 'string') {
   try { p = JSON.parse(p); }
-  catch { p = Object.fromEntries([...p.matchAll(/([A-Za-z]+)\s*[:=]\s*"?(-?[\d.,]+)/g)].map(m => [m[1], m[2]])); }
+  catch { p = Object.fromEntries([...p.matchAll(/"?([A-Za-z]+)"?\s*[:=]\s*"?(-?\d[\d.,]*)/g)].map(m => [m[1], m[2].replace(/[.,]$/, '')])); }   // also "steps": 8412 count
 }
 p = p && typeof p === 'object' ? p : {};
 const k = /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : today;
 const health = {};
 for (const f of FIELDS) { const v = num(p[f]); if (v != null) health[f] = f === 'restingHR' || f === 'steps' || /Kcal|Min$/.test(f) ? Math.round(v) : Math.round(v * 100) / 100; }
-if (!Object.keys(health).length && config.runsInApp) {    // manual test run inside Scriptable
-  await out('Run this from the Habit Rings Health shortcut: it sends today’s Apple Health numbers here.'); Script.complete(); return;
+if (!Object.keys(health).length) {
+  const got = JSON.stringify(args.shortcutParameter ?? args.plainTexts ?? null);
+  await out(config.runsInApp && got === 'null' ? 'Run this from the Habit Rings Health shortcut: it sends today’s Apple Health numbers here.'
+    : `No numbers found. The shortcut sent: ${String(got).slice(0, 200)}`);
+  Script.complete(); return;
 }
 health.updated = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
 const weight = num(p.weight);
