@@ -1166,7 +1166,7 @@ function renderLog(){
       <button class="addrow" data-act="addfood">＋ Add food</button></div>
     <p class="tip">📷 Snap your plate and send it to Claude: it estimates calories and protein, asks if unsure, and logs it here.</p></section>`;
 
-  html += `<section class="group"><div class="ghead"><h2>🏋️ Workout</h2><small>${(day.workout || []).reduce((n, e) => n + e.sets.length, 0) || ''}${day.workout?.length ? ' sets' : ''}</small></div>
+  html += `<section class="group"><div class="ghead"><h2>🏋️ Workout</h2><small>${day.session ? esc([day.session.name, day.session.minutes && day.session.minutes + ' min', day.session.rpe && 'RPE ' + day.session.rpe].filter(Boolean).join(' · ')) + ' · ' : ''}${(day.workout || []).reduce((n, e) => n + e.sets.length, 0) || ''}${day.workout?.length ? ' sets' : ''}</small></div>
     <div class="card">${(day.workout || []).map((e, i) => `<div class="ex"><div class="exhead"><b>${esc(e.name)}</b><button data-act="exdel" data-i="${i}" aria-label="Remove">✕</button></div>
       ${e.sets.map((s, j) => `<div class="set"><span class="n">Set ${j + 1}</span>
         <input type="number" inputmode="numeric" min="0" value="${s.reps ?? ''}" placeholder="reps" data-set="${i}.${j}.reps"><span class="u">reps</span>

@@ -103,6 +103,8 @@ The app's **Log** tab writes this file; agents may add to it too (pull first, th
 }
 ```
 
+**Trainerize sync** (user says "sync Trainerize"): the coach's app is the source of truth for workouts and weigh-ins. The user stays signed in in the side browser (never type their password). Read completed workouts from the dashboard (open the "Completed" workout: exercises with sets as reps × kg) and weigh-ins from Progress → Biometrics → Body Weight. Write them to `days[<date>].workout` plus `"session": {"name", "source": "trainerize", "start", "minutes", "rpe"}`, and weights to `days[<date>].weight` with `"weightSource": "trainerize"`. Replace a day's workout only if it came from Trainerize or is empty.
+
 **Logging food from a photo or description** (the user sends a picture of the plate or says "had 2 dosas and chutney"):
 1. Identify each item and estimate the portion (use the plate/katori/hand for scale). Use typical Indian home or restaurant values.
 2. If a guess would move the total by more than ~100 kcal (portion size, oil/ghee, rice vs. extra rice, sugar in tea, fried vs. grilled, which curry), **ask 1–3 short questions first** with likely options, then log.
