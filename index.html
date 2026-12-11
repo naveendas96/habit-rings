@@ -1305,7 +1305,7 @@ async function renderSettings(){
         <label><span class="k">API key</span><input type="password" id="claudeKey" autocomplete="off" placeholder="${ck ? '•••• saved ' + esc(ck.slice(-4)) : 'sk-ant-…'}" style="text-align:right"></label>
         <label><span class="k">Model</span><select id="claudeModel">${CHAT_MODELS.map(([id, n]) => `<option value="${id}"${id === cm ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>
-      <p class="note">${ck ? 'Key saved on this device only. Tap ✨ at the top to chat. ' + '<a href="#" data-act="forgetKey">Remove key</a>' : 'Paste a Claude API key from <b>platform.claude.com</b> → API keys. It stays on this device and is sent only to Anthropic. Usage is billed to that account.'}</p></div>
+      <p class="note">${ck ? 'Key saved on this device only. Tap ✨ at the top to chat. ' + '<a href="#" data-act="forgetKey">Remove key</a>' : 'Without a key, ✨ opens <b>Claude Code</b> in the Claude app on your subscription: pick the <b>habit-rings-data</b> repo and type what to change. An API key (platform.claude.com, billed per use) adds the chat inside this app instead.'}</p></div>
     <div class="section"><h3>Routines & reminders</h3>
       <div class="card">${routines(s).map(r => `<div class="inline"><span class="grow">${r.icon} ${esc(r.name)}</span>
           <input type="time" value="${r.time || ''}" data-rtime="${r.id}" aria-label="${esc(r.name)} time">
@@ -1601,6 +1601,8 @@ $('#strip').addEventListener('click', e => {
 });
 $('#goToday').addEventListener('click', () => { sel = TODAY; view === 'log' ? (renderLog(), renderStrip(true)) : renderToday(true); });
 $('#chatBtn').addEventListener('click', async () => {
+  // no API key: chat through the Claude app instead (uses the Claude subscription, no API billing)
+  if (!localStorage.getItem('ht.claudeKey')){ window.open('https://claude.ai/code', '_blank'); return; }
   try {
     const m = await import('./chat.js');
     const ctx = {Store, Log, addDays, repeatLabel, CYCLES, cycleAt, routines, totals, today: () => TODAY, render: () => render(),
