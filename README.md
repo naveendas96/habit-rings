@@ -59,3 +59,10 @@ Send a test: `gh workflow run reminders.yml -f test=true`.
 1. **Now:** a web app (PWA). Host it and use Add to Home Screen on iPhone. Mac, Windows and Android browsers work too.
 2. **Sync:** move `Store` to a small backend (e.g. Supabase) so ticks sync across devices and agents can update habits from anywhere.
 3. **Native apps from the same code:** Capacitor for the iOS and Android App Store builds, Tauri for Mac and Windows desktop apps.
+
+## ✨ Ask Claude (in-app chat)
+
+`chat.js` lets you add, change and stop habits, tick them, and log food (from text or a photo) by chatting.
+It calls the Claude API from the browser with your own API key (Settings → ✨ Ask Claude; stored only in that
+device's localStorage). The Anthropic SDK is bundled into `vendor/anthropic-sdk.js`; after updating
+`@anthropic-ai/sdk`, rebuild it with `npm run build:sdk`.

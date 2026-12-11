@@ -6,7 +6,8 @@
     "ics": "node scripts/build-ics.mjs habits.json calendar.ics",
     "reminders": "node scripts/send-reminders.mjs",
     "test": "node scripts/test-core.mjs && node scripts/test-widget.mjs",
-    "export": "node --no-warnings scripts/export.mjs data/habits.json data/checks.json data/reports data/log.json"
+    "export": "node --no-warnings scripts/export.mjs data/habits.json data/checks.json data/reports data/log.json",
+    "build:sdk": "esbuild scripts/sdk-entry.mjs --bundle --format=esm --platform=browser --minify --outfile=vendor/anthropic-sdk.js"
   },
   "dependencies": {
     "exceljs": "^4.4.0",
