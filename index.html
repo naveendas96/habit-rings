@@ -291,6 +291,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
       </div>
       <div class="actions">
         <button class="pill" id="goToday" hidden>Today</button>
+        <button class="iconbtn" id="chatBtn" aria-label="Ask Claude" style="background:var(--card);color:var(--text);font-size:18px">✨</button>
         <button class="iconbtn" id="addBtn" aria-label="Add">+</button>
       </div>
     </div>
@@ -1296,8 +1297,16 @@ async function renderSettings(){
   const ics = calLink(), webcal = ics && ics.replace(/^https?:/, 'webcal:');
   const pending = Store.pendingCount();
   const pushOn = !!(LS.get('ht.push', null) && await currentSub());
+  const CHAT_MODELS = [['claude-opus-5-5', 'Claude Opus 5.5 (best)'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (cheaper)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (cheapest)']];
+  const ck = localStorage.getItem('ht.claudeKey'), cm = localStorage.getItem('ht.claudeModel') || CHAT_MODELS[0][0];
   $('#view-settings').innerHTML = `
-    <div class="section" style="margin-top:6px"><h3>Routines & reminders</h3>
+    <div class="section" style="margin-top:6px"><h3>✨ Ask Claude</h3>
+      <div class="field">
+        <label><span class="k">API key</span><input type="password" id="claudeKey" autocomplete="off" placeholder="${ck ? '•••• saved ' + esc(ck.slice(-4)) : 'sk-ant-…'}" style="text-align:right"></label>
+        <label><span class="k">Model</span><select id="claudeModel">${CHAT_MODELS.map(([id, n]) => `<option value="${id}"${id === cm ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+      </div>
+      <p class="note">${ck ? 'Key saved on this device only. Tap ✨ at the top to chat. ' + '<a href="#" data-act="forgetKey">Remove key</a>' : 'Paste a Claude API key from <b>platform.claude.com</b> → API keys. It stays on this device and is sent only to Anthropic. Usage is billed to that account.'}</p></div>
+    <div class="section"><h3>Routines & reminders</h3>
       <div class="card">${routines(s).map(r => `<div class="inline"><span class="grow">${r.icon} ${esc(r.name)}</span>
           <input type="time" value="${r.time || ''}" data-rtime="${r.id}" aria-label="${esc(r.name)} time">
           <input type="checkbox" class="switch" data-rremind="${r.id}" ${r.remind === false ? '' : 'checked'} aria-label="Remind for ${esc(r.name)}"></div>`).join('')}
@@ -1591,6 +1600,15 @@ $('#strip').addEventListener('click', e => {
   sel = b.dataset.k; view === 'log' ? renderLog() : renderToday(true);
 });
 $('#goToday').addEventListener('click', () => { sel = TODAY; view === 'log' ? (renderLog(), renderStrip(true)) : renderToday(true); });
+$('#chatBtn').addEventListener('click', async () => {
+  try {
+    const m = await import('./chat.js');
+    const ctx = {Store, Log, addDays, repeatLabel, CYCLES, cycleAt, routines, totals, today: () => TODAY, render: () => render(),
+      kebab: s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item'};
+    if (location.hostname === 'localhost') window.__chatCtx = ctx;      // local testing only
+    m.openChat(ctx);
+  } catch (e) { toast('Couldn’t open chat: ' + e.message); }
+});
 $('#addBtn').addEventListener('click', () => view === 'settings' ? openCat(null) : view === 'log' ? openFood() : openHabit(null));
 $('#groups').addEventListener('click', e => {
   const ed = e.target.closest('[data-edit]');
@@ -1630,10 +1648,13 @@ $('#view-habits').addEventListener('click', e => {
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => go(t.dataset.view)));
 $('#view-settings').addEventListener('change', async e => {
   const t = e.target;
+  if (t.id === 'claudeKey'){ const v = t.value.trim(); if (v){ localStorage.setItem('ht.claudeKey', v); toast('Claude key saved on this device'); renderSettings(); } return; }
+  if (t.id === 'claudeModel'){ localStorage.setItem('ht.claudeModel', t.value); toast('Model saved'); return; }
   if (t.dataset.rtime){ await Store.saveSettings({routines: {[t.dataset.rtime]: {...(Store.settings().routines?.[t.dataset.rtime] || {}), time: t.value || null}}}, `Set ${t.dataset.rtime} routine time: ${t.value}`); toast('Routine time saved'); }
   else if (t.dataset.rremind){ await Store.saveSettings({routines: {[t.dataset.rremind]: {...(Store.settings().routines?.[t.dataset.rremind] || {}), remind: t.checked ? null : false}}}, `${t.checked ? 'Enable' : 'Disable'} ${t.dataset.rremind} reminder`); toast(t.checked ? 'Reminder on' : 'Reminder off'); }
 });
 $('#view-settings').addEventListener('click', async e => {
+  if (e.target.closest('[data-act="forgetKey"]')){ e.preventDefault(); if (confirm('Remove the Claude API key from this device?')){ localStorage.removeItem('ht.claudeKey'); renderSettings(); } return; }
   const c = e.target.closest('[data-cat]'); if (c) return openCat(c.dataset.cat);
   if (e.target.closest('#newCat')) return openCat(null);
   if (e.target.closest('#reload')){ await Store.load(); toast('Habits reloaded'); return render(); }

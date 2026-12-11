@@ -32,7 +32,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p _site/cal
-          cp index.html core.js sw.js widget.js widget-loader.js health-sync.js health-loader.js habits.sample.json manifest.json icon.svg calendar.ics _site/
+          cp index.html core.js sw.js widget.js widget-loader.js health-sync.js health-loader.js chat.js habits.sample.json manifest.json icon.svg calendar.ics _site/ && cp -r vendor _site/
           touch _site/.nojekyll
       - name: Build private calendar feed
         if: steps.priv.outputs.ok == 'true'
