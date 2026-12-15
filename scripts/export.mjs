@@ -10,7 +10,7 @@ import {
   kind, isGoal, isCycle, scheduled, isBonus, bonusOn, bonusPoints, partOf, repeatLabel, cyclesBetween, leadOf, CYCLES,
   addDays, weekStart, monthStart, DAYS, parseKey
 } from '../core.js';
-import { allFoodEntries, entryTotals, dailyTotals, targetsOf, weightSeries, withMovingAvg, checkFoodEntry, r1 } from '../food.js';
+import { allFoodEntries, entryTotals, dailyTotals, targetsOf, weightSeries, withMovingAvg, checkFoodEntry, r1, weightOn, cutDay, cutWeeks, dayStatus, normFood } from '../food.js';
 
 const [habitsPath, checksPath, outDir, logArg] = process.argv.slice(2);
 if (!outDir) { console.error('usage: node scripts/export.mjs habits.json checks.json outdir'); process.exit(2); }
@@ -120,17 +120,26 @@ for (const e of foodEntries) {
   const t = entryTotals(e), wd = DAYS[parseKey(e.date).getDay()];
   foodRows.push({id: e.id, date: e.date, weekday: wd, time: e.time || null, meal: e.meal || null, source: e.source, confidence: e.confidence || null,
     note: e.note || null, items: e.items.length, grams: t.grams || null, kcal: Math.round(t.kcal), protein: r1(t.protein),
-    carbs: t.partial ? null : r1(t.carbs), fat: t.partial ? null : r1(t.fat)});
+    carbs: t.partial ? null : r1(t.carbs), fat: t.partial ? null : r1(t.fat), price: t.price ? r1(t.price) : null});
   e.items.forEach((it, i) => foodItems.push({entry_id: e.id, date: e.date, weekday: wd, time: e.time || null, meal: e.meal || null, item: i + 1,
     food: it.name, grams: it.grams ?? null, portion: it.portion || null, kcal: it.kcal ?? null, protein: it.protein ?? null,
-    carbs: it.carbs ?? null, fat: it.fat ?? null, source: e.source, confidence: e.confidence || null}));
+    carbs: it.carbs ?? null, fat: it.fat ?? null, price: it.price ?? null, source: e.source, confidence: e.confidence || null}));
 }
 const byDay = dailyTotals(foodEntries.filter(e => e.legacy || !checkFoodEntry(e).errors.length));
-const nutrition = Object.entries(byDay).sort((a, b) => a[0].localeCompare(b[0])).map(([k, t]) => ({date: k, weekday: DAYS[parseKey(k).getDay()],
-  kcal: Math.round(t.kcal), protein: r1(t.protein), carbs: t.partial ? null : r1(t.carbs), fat: t.partial ? null : r1(t.fat),
-  kcal_goal: targets.kcal ?? null, protein_goal: targets.protein ?? null, carbs_goal: targets.carbs ?? null, fat_goal: targets.fat ?? null,
-  kcal_pct: targets.kcal ? Math.round(t.kcal / targets.kcal * 1000) / 1000 : null, entries: t.entries,
-  low_confidence: foodEntries.filter(e => e.date === k && e.confidence === 'low').length}));
+const wSeries = weightSeries(WEIGHT, L), dayInfo = normFood(FOOD).days;
+// targets are per day: with targets.proteinPerKg the protein goal follows that day's 7-day average weight
+const nutrition = Object.entries(byDay).sort((a, b) => a[0].localeCompare(b[0])).map(([k, t]) => {
+  const g = targetsOf(FOOD, L, weightOn(wSeries, k)), st = dayStatus(t, g), cd = cutDay(FOOD, k), di = dayInfo[k] || {};
+  return {date: k, weekday: DAYS[parseKey(k).getDay()], cut_day: cd && !cd.done ? cd.n : null, label: di.label || null, note: di.note || null,
+    kcal: Math.round(t.kcal), protein: r1(t.protein), carbs: t.partial ? null : r1(t.carbs), fat: t.partial ? null : r1(t.fat),
+    kcal_goal: g.kcal ?? null, protein_goal: g.protein ?? null, carbs_goal: g.carbs ?? null, fat_goal: g.fat ?? null,
+    kcal_pct: g.kcal ? Math.round(t.kcal / g.kcal * 1000) / 1000 : null, kcal_remaining: st.kcalLeft,
+    protein_met: st.proteinMet == null ? null : st.proteinMet ? 1 : 0, spend: t.price ? r1(t.price) : null, entries: t.entries,
+    low_confidence: foodEntries.filter(e => e.date === k && e.confidence === 'low').length};
+});
+const cutWeekly = cutWeeks(FOOD, L, WEIGHT, TODAY).map(w => ({week: w.week, from: w.from || null, to: w.to || null, partial: w.partial ? 1 : 0,
+  kg: w.kg ?? null, loss: w.loss ?? null, total_loss: w.total ?? null, days_logged: w.days ?? null, avg_kcal: w.kcal ?? null,
+  avg_protein: w.protein ?? null, protein_goal: w.proteinTarget ?? null, spend: w.spend ?? null, notes: (w.notes || []).join('; ') || null}));
 const weight = withMovingAvg(weightSeries(WEIGHT, L).filter(w => w.date <= TODAY)).map(w => ({date: w.date, weekday: DAYS[parseKey(w.date).getDay()],
   kg: w.kg, avg_7d: w.avg, time: w.time || null, source: w.source || null, note: w.note || null}));
 for (const [k, d] of logDays) {
@@ -175,11 +184,14 @@ table('goals', goals, [['period', 'TEXT'], ['habit_id', 'TEXT'], ['habit', 'TEXT
 table('tasks', tasks, [['habit_id', 'TEXT'], ['task', 'TEXT'], ['category', 'TEXT'], ['every', 'TEXT'], ['due', 'TEXT'],
   ['window_opens', 'TEXT'], ['window_closes', 'TEXT'], ['status', 'TEXT']]);
 table('food_entries', foodRows, [['id', 'TEXT PRIMARY KEY'], ['date', 'TEXT'], ['weekday', 'TEXT'], ['time', 'TEXT'], ['meal', 'TEXT'], ['source', 'TEXT'],
-  ['confidence', 'TEXT'], ['note', 'TEXT'], ['items', 'INTEGER'], ['grams', 'REAL'], ['kcal', 'REAL'], ['protein', 'REAL'], ['carbs', 'REAL'], ['fat', 'REAL']]);
+  ['confidence', 'TEXT'], ['note', 'TEXT'], ['items', 'INTEGER'], ['grams', 'REAL'], ['kcal', 'REAL'], ['protein', 'REAL'], ['carbs', 'REAL'], ['fat', 'REAL'], ['price', 'REAL']]);
 table('food_items', foodItems, [['entry_id', 'TEXT'], ['date', 'TEXT'], ['weekday', 'TEXT'], ['time', 'TEXT'], ['meal', 'TEXT'], ['item', 'INTEGER'], ['food', 'TEXT'],
-  ['grams', 'REAL'], ['portion', 'TEXT'], ['kcal', 'REAL'], ['protein', 'REAL'], ['carbs', 'REAL'], ['fat', 'REAL'], ['source', 'TEXT'], ['confidence', 'TEXT']]);
-table('nutrition_daily', nutrition, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['kcal', 'REAL'], ['protein', 'REAL'], ['carbs', 'REAL'], ['fat', 'REAL'],
-  ['kcal_goal', 'REAL'], ['protein_goal', 'REAL'], ['carbs_goal', 'REAL'], ['fat_goal', 'REAL'], ['kcal_pct', 'REAL'], ['entries', 'INTEGER'], ['low_confidence', 'INTEGER']]);
+  ['grams', 'REAL'], ['portion', 'TEXT'], ['kcal', 'REAL'], ['protein', 'REAL'], ['carbs', 'REAL'], ['fat', 'REAL'], ['price', 'REAL'], ['source', 'TEXT'], ['confidence', 'TEXT']]);
+table('nutrition_daily', nutrition, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['cut_day', 'INTEGER'], ['label', 'TEXT'], ['note', 'TEXT'],
+  ['kcal', 'REAL'], ['protein', 'REAL'], ['carbs', 'REAL'], ['fat', 'REAL'], ['kcal_goal', 'REAL'], ['protein_goal', 'REAL'], ['carbs_goal', 'REAL'], ['fat_goal', 'REAL'],
+  ['kcal_pct', 'REAL'], ['kcal_remaining', 'REAL'], ['protein_met', 'INTEGER'], ['spend', 'REAL'], ['entries', 'INTEGER'], ['low_confidence', 'INTEGER']]);
+table('cut_weekly', cutWeekly, [['week', 'INTEGER PRIMARY KEY'], ['from', 'TEXT'], ['to', 'TEXT'], ['partial', 'INTEGER'], ['kg', 'REAL'], ['loss', 'REAL'],
+  ['total_loss', 'REAL'], ['days_logged', 'INTEGER'], ['avg_kcal', 'REAL'], ['avg_protein', 'REAL'], ['protein_goal', 'REAL'], ['spend', 'REAL'], ['notes', 'TEXT']]);
 table('workout_sets', sets, [['date', 'TEXT'], ['weekday', 'TEXT'], ['exercise', 'TEXT'], ['set', 'INTEGER'], ['reps', 'INTEGER'], ['kg', 'REAL'], ['volume', 'REAL']]);
 table('work_log', work, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['type', 'TEXT'], ['hours', 'REAL'], ['focus', 'INTEGER'], ['notes', 'TEXT']]);
 table('weight', weight, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['kg', 'REAL'], ['avg_7d', 'REAL'], ['time', 'TEXT'], ['source', 'TEXT'], ['note', 'TEXT']]);
@@ -254,12 +266,16 @@ sheet('Tasks', tasks.slice().sort((a, b) => b.due.localeCompare(a.due)), [['task
   ['window_closes', 'Closes'], ['status', 'Status'], ['category', 'Category']], {widths: {task: 24}});
 sheet('Goals', goals.slice().reverse(), [['period', 'Period'], ['habit', 'Habit'], ['target', 'Target'], ['done', 'Done'], ['met', 'Met (1/0)']], {widths: {period: 18, habit: 22}});
 sheet('Log', log.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['habit', 'Habit'], ['category', 'Category'], ['routine', 'Routine'], ['status', 'Status'], ['done', 'Done (1/0)']], {widths: {date: 12, habit: 24, category: 18}});
-if (nutrition.length) sheet('Food', nutrition.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['kcal', 'Calories'], ['kcal_goal', 'Target'], ['kcal_pct', '% of target'],
-  ['protein', 'Protein (g)'], ['protein_goal', 'Target (g)'], ['carbs', 'Carbs (g)'], ['carbs_goal', 'Target (g)'], ['fat', 'Fat (g)'], ['fat_goal', 'Target (g)'],
-  ['entries', 'Meals logged'], ['low_confidence', 'Low-confidence']], {pctCols: ['kcal_pct'], widths: {date: 12},
+if (cutWeekly.length) sheet('Cut', cutWeekly, [['week', 'Week'], ['from', 'From'], ['to', 'To'], ['kg', 'Avg kg'], ['loss', 'Lost this week'], ['total_loss', 'Lost in total'],
+  ['avg_kcal', 'Avg kcal'], ['avg_protein', 'Avg protein'], ['protein_goal', 'Protein goal'], ['days_logged', 'Days logged'], ['spend', 'Spend'], ['notes', 'Notes']],
+  {widths: {from: 12, to: 12, notes: 40}, note: 'Week weight = mean of that week\'s weigh-ins. Loss is negative when weight went up.'});
+if (nutrition.length) sheet('Food', nutrition.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['cut_day', 'Cut day'], ['label', 'Day type'],
+  ['kcal', 'Calories'], ['kcal_goal', 'Target'], ['kcal_remaining', 'Remaining'], ['kcal_pct', '% of target'],
+  ['protein', 'Protein (g)'], ['protein_goal', 'Target (g)'], ['protein_met', 'Protein met (1/0)'], ['carbs', 'Carbs (g)'], ['carbs_goal', 'Target (g)'], ['fat', 'Fat (g)'], ['fat_goal', 'Target (g)'],
+  ['spend', 'Spend'], ['entries', 'Meals logged'], ['low_confidence', 'Low-confidence'], ['note', 'Note']], {pctCols: ['kcal_pct'], widths: {date: 12, label: 12, note: 30},
   note: 'Days with nothing logged are left out (missing, not zero). Blank carbs/fat = some items were logged without them.'});
 if (foodItems.length) sheet('Food items', foodItems.slice().reverse(), [['date', 'Date'], ['time', 'Time'], ['meal', 'Meal'], ['food', 'Food'], ['grams', 'Grams'], ['portion', 'Portion'],
-  ['kcal', 'Calories'], ['protein', 'Protein (g)'], ['carbs', 'Carbs (g)'], ['fat', 'Fat (g)'], ['source', 'Source'], ['confidence', 'Confidence']], {widths: {date: 12, food: 26, portion: 18}});
+  ['kcal', 'Calories'], ['protein', 'Protein (g)'], ['carbs', 'Carbs (g)'], ['fat', 'Fat (g)'], ['price', 'Price'], ['source', 'Source'], ['confidence', 'Confidence']], {widths: {date: 12, food: 26, portion: 18}});
 if (sets.length) sheet('Workouts', sets.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['exercise', 'Exercise'], ['set', 'Set'], ['reps', 'Reps'], ['kg', 'kg'], ['volume', 'Volume (kg)']], {widths: {date: 12, exercise: 24}});
 if (work.length) sheet('Work', work.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['type', 'Type'], ['hours', 'Hours'], ['focus', 'Focus (1-5)'], ['notes', 'Notes']], {widths: {date: 12, notes: 60}});
 if (healthRows.length) sheet('Health', healthRows.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['steps', 'Steps'], ['active_kcal', 'Active kcal'],

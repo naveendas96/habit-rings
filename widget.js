@@ -4,7 +4,7 @@
 // Supports: Home Screen small / medium / large, Lock Screen circular / rectangular / inline.
 
 const SITE = 'https://naveendas96.github.io/habit-rings/';
-const DATA_REPO = 'naveendas96/habit-rings-data';     // private: habits.json + checks.json
+const DATA_REPO = 'naveendas96/habit-rings-data';     // private: habits.json, checks.json, food.json, weight.json
 const TOKEN_KEY = 'habit-rings-token';
 
 /* ---------- storage + network ---------- */
@@ -50,16 +50,24 @@ if (config.runsInApp && !token) token = await askToken();
 
 /* ---------- load data ---------- */
 let core, data, checks = {}, snoozes = {}, problem = null, stale = false;
+let FD = null, food = null, weightFile = null, logFile = null;     // food.js + food.json / weight.json / log.json
+const loadModule = src => { const names = [...src.matchAll(/^export (?:const|function) (\w+)/gm)].map(m => m[1]);
+  return new Function(src.replace(/^export /gm, '') + `\nreturn {${names.join(',')}};`)(); };
 try {
   const src = await cached('core.js', () => getText(SITE + 'core.js?t=' + Date.now()));
-  const names = [...src.v.matchAll(/^export (?:const|function) (\w+)/gm)].map(m => m[1]);
-  core = new Function(src.v.replace(/^export /gm, '') + `\nreturn {${names.join(',')}};`)();
+  core = loadModule(src.v);
   if (token){                                  // habits and ticks both live in the private repo
     const h = await cached('habits.json', () => ghFile(DATA_REPO, 'habits.json', token));
     data = h.v; stale = stale || !h.fresh;
     try { const c = await cached('checks.json', () => ghFile(DATA_REPO, 'checks.json', token)); checks = c.v; stale = stale || !c.fresh; }
     catch (e) { problem = 'Can’t read ticks: ' + e.message; }
     try { snoozes = (await cached('snoozes.json', () => ghFile(DATA_REPO, 'snoozes.json', token))).v; } catch {}   // optional file
+    // food: calories left today. Same maths as the app (food.js); missing files just mean nothing logged yet.
+    try {
+      FD = loadModule((await cached('food.js', () => getText(SITE + 'food.js?t=' + Date.now()))).v);
+      const opt = async n => { try { const r = await cached(n, () => ghFile(DATA_REPO, n, token)); stale = stale || !r.fresh; return r.v; } catch { return null; } };
+      [food, weightFile, logFile] = await Promise.all([opt('food.json'), opt('weight.json'), opt('log.json')]);
+    } catch (e) { FD = null; }
   } else problem = 'Open Scriptable to add your token';
 } catch (e) {
   problem = 'Offline: ' + e.message;
@@ -85,7 +93,29 @@ const now = new Date();
 const today = core ? core.keyOf(now) : '';
 const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 const S = core && data ? core.daySummary(data, checks, today, hhmm, snoozes) : null;
+// ring theme (Settings → Ring style): recolour categories from the palette; habits.json colours stay as they are.
+// Widgets can't follow light/dark inside an image, so use the dark palette when iOS reports dark mode, else the deeper one.
+if (S && core.ringColor){
+  let dark = false; try { dark = Device.isUsingDarkAppearance(); } catch {}
+  const order = (data.categories || []).map(c => c.id);
+  for (const x of S.byCat) x.color = core.ringColor(data.settings?.ringTheme, order.indexOf(x.id), x.color, dark);
+}
 const pct = S ? Math.round(S.pct * 100) : 0;
+// today's food: totals, targets (protein can follow weight), what's left, day of the cut
+const FOOD = (() => {
+  if (!FD || !core) return null;
+  const t = FD.sumTotals(FD.allFoodEntries(food, logFile).filter(e => e.date === today));
+  const g = FD.targetsOf(food, logFile, FD.weightOn(FD.weightSeries(weightFile, logFile), today));
+  if (!g.kcal && !t.entries) return null;                       // not tracking food: keep the habit-only layout
+  return {t, g, ...FD.dayStatus(t, g), cut: FD.cutDay(food, today)};
+})();
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const kcalLine = () => FOOD.kcalLeft == null ? `${fmt(FOOD.t.kcal)} kcal eaten`
+  : FOOD.kcalLeft >= 0 ? `${fmt(FOOD.kcalLeft)} kcal left` : `${fmt(-FOOD.kcalLeft)} kcal over`;
+const kcalColor = () => FOOD.kcalLeft != null && FOOD.kcalLeft < 0 ? RED : TEXT;
+const proteinLine = () => FOOD.g.protein ? (FOOD.proteinMet ? `💪 ${fmt(FOOD.t.protein)} g protein ✓` : `💪 ${FOOD.proteinToGo} g protein to go`) : `💪 ${fmt(FOOD.t.protein)} g protein`;
+const cutTag = () => FOOD.cut && !FOOD.cut.done ? ` · day ${FOOD.cut.n}/${FOOD.cut.of}` : '';
+const asOf = () => stale ? 'offline' : hhmm;
 
 function dueLabel(d){
   if (d.done) return 'done ✓';
@@ -109,10 +139,10 @@ function ringsImage(size, {mono = false, label = false} = {}){
     : S.byCat.map(x => ({color: x.color, frac: x.done / x.total}));
   const outer = size / 2 - 1, inner = size * (mono ? 0.3 : 0.2);
   const step = Math.min(size * (mono ? 0.2 : 0.095), (outer - inner) / rings.length);
-  const w = step * (mono ? 0.75 : 0.8);
+  const w = step * (mono ? 0.75 : 0.64);                  // thinner rings, visible gaps
   rings.forEach((g, i) => {
     const r = outer - w / 2 - i * step;
-    arc(ctx, c, r, 1, new Color(g.color, mono ? 0.3 : 0.22), w);
+    arc(ctx, c, r, 1, mono ? new Color(g.color, 0.3) : new Color('#8e8e93', 0.2), w);       // neutral track: colour only where there is progress
     if (g.frac > 0) arc(ctx, c, r, Math.min(1, g.frac), new Color(g.color), w, true);
   });
   if (label){
@@ -163,13 +193,29 @@ const label = (stack, s) => line(stack, s.toUpperCase(), 10, MUTED, 'semibold');
 function small(w){
   w.setPadding(12, 12, 12, 12);
   const top = row(w); top.addSpacer();
-  const img = top.addImage(ringsImage(110)); img.imageSize = new Size(96, 96);
+  const img = top.addImage(ringsImage(110)); const sz = FOOD ? 78 : 96; img.imageSize = new Size(sz, sz);
   top.addSpacer();
   w.addSpacer();
   const r = row(w); r.bottomAlignContent(); r.addSpacer();
-  text(r, `${pct}%`, 22, TEXT, 'bold'); r.addSpacer(5);
+  text(r, `${pct}%`, FOOD ? 18 : 22, TEXT, 'bold'); r.addSpacer(5);
   text(r, `${S.done}/${S.total}${stars()}`, 12, MUTED, 'semibold');
   r.addSpacer();
+  if (FOOD){
+    w.addSpacer(4);
+    const f = row(w); f.addSpacer(); text(f, '🔥 ' + kcalLine(), 13, kcalColor(), 'semibold'); f.addSpacer();
+    if (FOOD.g.kcal){ w.addSpacer(3); const b = row(w); b.addSpacer(); b.addImage(barImage(FOOD.t.kcal / FOOD.g.kcal, '#ff9f0a', 120, 5)).imageSize = new Size(120, 5); b.addSpacer(); }
+  }
+}
+// food block for medium / large: kcal left of the target, a bar, protein, freshness
+function foodBlock(col, barW){
+  label(col, `🔥 Calories${cutTag()} · ${asOf()}`);
+  const r = row(col); r.bottomAlignContent();
+  text(r, kcalLine(), 16, kcalColor(), 'bold');
+  if (FOOD.g.kcal){ r.addSpacer(4); text(r, `of ${fmt(FOOD.g.kcal)}`, 11, MUTED, 'semibold'); }
+  r.addSpacer();
+  if (FOOD.g.kcal){ col.addSpacer(4); const b = row(col); b.addImage(barImage(FOOD.t.kcal / FOOD.g.kcal, FOOD.kcalLeft < 0 ? '#ff453a' : '#ff9f0a', barW, 6)).imageSize = new Size(barW, 6); b.addSpacer(); }
+  col.addSpacer(6);
+  line(col, proteinLine(), 11, FOOD.proteinMet ? GREEN : MUTED, 'semibold');
 }
 function medium(w){
   w.setPadding(16, 18, 16, 18);
@@ -177,8 +223,9 @@ function medium(w){
   const img = r.addImage(ringsImage(130)); img.imageSize = new Size(118, 118);
   r.addSpacer(20);
   const col = r.addStack(); col.layoutVertically();
-  line(col, `${pct}%`, 38, TEXT, 'bold');
+  line(col, `${pct}%`, FOOD ? 28 : 38, TEXT, 'bold');
   line(col, `${S.done} of ${S.total} habits${stars()}`, 13, MUTED, 'semibold');
+  if (FOOD){ col.addSpacer(8); foodBlock(col, 150); return; }       // calories take the "up next" slot
   col.addSpacer(12);
   const t = openTasks()[0];
   if (t){ label(col, '📌 ' + dueLabel(t)); line(col, t.name, 14, TEXT, 'semibold'); }
@@ -195,7 +242,8 @@ function large(w){
   line(hc, `${S.done} of ${S.total} habits${stars()}`, 13, MUTED, 'semibold');
   w.addSpacer();
   // one slim bar per category
-  for (const c of S.byCat.slice(0, 5)){
+  if (FOOD){ foodBlock(w, 280); w.addSpacer(10); }
+  for (const c of S.byCat.slice(0, FOOD ? 3 : 5)){
     const r = row(w);
     const name = r.addStack(); name.size = new Size(132, 0);
     text(name, `${c.icon} ${c.name}`, 12, TEXT, 'semibold'); name.addSpacer();
@@ -230,13 +278,14 @@ function lockRect(w){
   r.addSpacer(10);
   const col = r.addStack(); col.layoutVertically();
   line(col, `${pct}%`, 20, Color.white(), 'bold');
-  line(col, nextText(), 12, Color.white());
+  line(col, FOOD ? '🔥 ' + kcalLine() : nextText(), 12, Color.white());
 }
 
 function build(family){
   const w = new ListWidget();
   w.url = SITE;
-  w.refreshAfterDate = new Date(Date.now() + 15 * 60e3);
+  // ask iOS to refresh in 5 min (it decides; usually 5–15 min). Tapping the widget opens the app.
+  w.refreshAfterDate = new Date(Date.now() + (FOOD ? 5 : 15) * 60e3);
   const lock = family.startsWith('accessory');
   if (!lock){ w.backgroundColor = BG; w.backgroundGradient = background(); }
   if (!S){
@@ -244,7 +293,7 @@ function build(family){
     if (!lock) line(w, problem || 'No data yet', 12, MUTED, 'regular', 3);
     return w;
   }
-  if (family === 'accessoryInline'){ text(w, `◎ ${pct}% · ${S.done}/${S.total} habits`, 12, Color.white()); return w; }
+  if (family === 'accessoryInline'){ text(w, FOOD ? `◎ ${pct}% · 🔥 ${kcalLine()}` : `◎ ${pct}% · ${S.done}/${S.total} habits`, 12, Color.white()); return w; }
   if (family === 'accessoryCircular') lockCircular(w);
   else if (family === 'accessoryRectangular') lockRect(w);
   else if (family === 'small') small(w);
@@ -267,7 +316,7 @@ if (config.runsInWidget){
 while (true){
   const a = new Alert();
   a.title = 'Habit Rings widget';
-  a.message = S ? `Today: ${pct}% (${S.done}/${S.total})${problem ? '\n⚠︎ ' + problem : ''}` : (problem || 'No data');
+  a.message = S ? `Today: ${pct}% (${S.done}/${S.total})${FOOD ? `\n🔥 ${kcalLine()}${FOOD.g.kcal ? ' of ' + fmt(FOOD.g.kcal) : ''}` : ''}${problem ? '\n⚠︎ ' + problem : ''}` : (problem || 'No data');
   ['Preview small', 'Preview medium', 'Preview large', 'Preview Lock Screen', 'Change token'].forEach(x => a.addAction(x));
   a.addCancelAction('Done');
   const i = await a.present();
