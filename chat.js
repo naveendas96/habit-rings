@@ -19,7 +19,7 @@ const SYSTEM = `You are the assistant inside "Habit Rings", the user's personal 
 What you can do:
 - Add, change, stop or resume habits and recurring tasks (save_habit, stop_habit, resume_habit); add categories (save_category).
 - Tick or untick habits for a day (set_tick).
-- Log food with calories and protein (log_food), including from a photo of a meal, and log morning weight (set_weight).
+- Log food with grams, calories, protein, carbs and fat (log_food), including from a photo of a meal, and log body weight (set_weight).
 
 Each user message starts with a <state> block: today's date, routines, categories, every habit (one per line) and today's ticks and food. Trust it over earlier turns.
 
@@ -41,7 +41,7 @@ To change one field, send only the id and the fields to change; send a field as 
 Rules:
 - Do what the user asks when it is clear; state the change in one line afterwards. If a request is ambiguous (which habit, which routine, how often), ask one short question first.
 - Stopping keeps history. Confirm in chat before stopping more than one habit at once.
-- Food: estimate each item's portion from the photo or words (Indian home/restaurant portions; katori, plate, piece). If a guess could move the total by more than about 100 kcal (portion, oil or ghee, fried vs grilled, sugar in tea, rice amount), ask 1–3 quick questions with likely options before logging. After logging, give each item's kcal and protein, the day's total against the goals, and what is left.
+- Food: estimate each item's weight in grams from the photo or words (Indian home/restaurant portions; katori ≈ 150 g, plate, piece), then kcal, protein, carbs and fat for that amount. If a guess could move the total by more than about 100 kcal (portion, oil or ghee, fried vs grilled, sugar in tea, rice amount), ask 1–3 quick questions with likely options before logging. Set confidence honestly (high: weighed or packaged label; medium: clear photo or exact description; low: guessed portion or hidden oil) and say in note what you assumed. After logging, give each item's kcal and protein, the day's totals against the targets, and what is left.
 - Never invent tool results. If a tool returns an error, explain it simply.`;
 
 const T = (name, description, properties, required) => ({
@@ -61,14 +61,20 @@ const TOOLS = [
   T('set_tick', 'Tick (done=true) or untick a habit on a day. For recurring tasks this completes the open cycle.', {
     id: {type: 'string'}, date: {type: 'string', description: 'YYYY-MM-DD, default today'}, done: {type: 'boolean'}
   }, ['id', 'done']),
-  T('log_food', 'Add eaten food to the daily log. kcal and protein are per portion; qty multiplies them.', {
-    date: {type: 'string', description: 'YYYY-MM-DD, default today'},
-    items: {type: 'array', items: {type: 'object', additionalProperties: false, required: ['name', 'kcal', 'protein'], properties: {
-      name: {type: 'string'}, kcal: {type: 'number'}, protein: {type: 'number'}, qty: {type: 'number'}, unit: {type: 'string', description: 'portion, e.g. "1 plate"'}
+  T('log_food', 'Log one meal (food.json). Numbers are for the amount actually eaten, not per 100 g.', {
+    date: {type: 'string', description: 'YYYY-MM-DD when it was eaten, default today'},
+    time: {type: 'string', description: 'HH:MM 24 h when it was eaten, default now'},
+    meal: {type: 'string', enum: ['breakfast', 'lunch', 'snack', 'dinner'], description: 'default from the time'},
+    source: {type: 'string', enum: ['photo', 'text'], description: 'photo if the user sent a picture of it, else text'},
+    confidence: {type: 'string', enum: ['high', 'medium', 'low']},
+    note: {type: 'string', description: 'what the estimate assumed, e.g. "2 tsp oil, rice from plate size"'},
+    items: {type: 'array', items: {type: 'object', additionalProperties: false, required: ['name', 'grams', 'kcal', 'protein', 'carbs', 'fat'], properties: {
+      name: {type: 'string'}, grams: {type: 'number'}, portion: {type: 'string', description: 'optional, e.g. "1 katori"'},
+      kcal: {type: 'number'}, protein: {type: 'number'}, carbs: {type: 'number'}, fat: {type: 'number'}
     }}},
     save_to_my_foods: {type: 'boolean', description: 'also save new items as one-tap foods (default true)'}
-  }, ['items']),
-  T('set_weight', 'Record morning body weight in kg.', {date: {type: 'string'}, kg: {type: 'number'}}, ['kg'])
+  }, ['source', 'confidence', 'items']),
+  T('set_weight', 'Record body weight in kg (one per day; replaces that day).', {date: {type: 'string'}, kg: {type: 'number'}, time: {type: 'string', description: 'HH:MM'}}, ['kg'])
 ];
 
 const REPEAT_KEYS = ['days', 'everyDays', 'monthDays', 'perWeek', 'perMonth', 'every'];
@@ -76,7 +82,7 @@ const isDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 
 /* ---------- tools run against the app's own stores ---------- */
 function makeRunner(ctx){
-  const {Store, Log, addDays, repeatLabel, CYCLES, cycleAt, kebab, routines} = ctx;
+  const {Store, Log, Food, Weight, addDays, repeatLabel, CYCLES, cycleAt, kebab, routines} = ctx;
   const today = () => ctx.today();
   const find = id => Store.habits().find(h => h.id === id);
   const parts = () => routines(Store.settings()).map(r => r.id);
@@ -131,28 +137,31 @@ function makeRunner(ctx){
       if (Store.isDone(k, id) !== done) Store.toggle(k, id);
       return `${done ? 'Ticked' : 'Unticked'} "${h.name}" on ${k}.`;
     },
-    async log_food({date, items, save_to_my_foods = true}){
+    async log_food({date, time, meal, source, confidence, note, items, save_to_my_foods = true}){
+      const {F} = ctx;
       if (!Array.isArray(items) || !items.length) throw new Error('no items');
       const k = isDate(date) ? date : today();
-      const clean = items.map(i => {
-        if (!i.name || !(i.kcal >= 0) || !(i.protein >= 0)) throw new Error('each item needs name, kcal and protein');
-        const x = {name: String(i.name), kcal: Math.round(i.kcal), protein: Math.round(i.protein * 10) / 10};
-        if (i.qty && i.qty !== 1) x.qty = i.qty;
-        if (i.unit) x.unit = String(i.unit);
-        return x;
-      });
-      Log.editDay(k, d => { (d.food ??= []).push(...clean); });
-      if (save_to_my_foods) for (const i of clean)
+      const t = /^\d{2}:\d{2}$/.test(time || '') ? time : k === today() ? ctx.nowHM() : '13:00';
+      const r1 = x => Math.round(x * 10) / 10;
+      const entry = {id: F.newFoodId(k, t), date: k, time: t, meal: meal || F.mealAt(t), source: source === 'photo' ? 'photo' : 'text',
+        confidence, ...(note ? {note: String(note)} : {}),
+        items: items.map(i => ({name: String(i.name || '').trim(), grams: Math.round(+i.grams), ...(i.portion ? {portion: String(i.portion)} : {}),
+          kcal: Math.round(+i.kcal), protein: r1(+i.protein), carbs: r1(+i.carbs), fat: r1(+i.fat)}))};
+      const {errors, warnings} = F.checkFoodEntry(entry);
+      if (errors.length) throw new Error(errors.join('; '));
+      Food.change({add: entry});
+      if (save_to_my_foods) for (const i of entry.items)
         if (!Log.foods().some(f => f.name.toLowerCase() === i.name.toLowerCase()))
-          Log.change({food: {id: kebab(i.name), name: i.name, kcal: i.kcal, protein: i.protein, ...(i.unit ? {unit: i.unit} : {}), est: true}});
-      const t = ctx.totals(Log.day(k)), g = Log.goals();
-      return `Logged ${clean.length} item(s) on ${k}. Day total now ${Math.round(t.kcal)} kcal${g.kcal ? ` of ${g.kcal}` : ''}, ${Math.round(t.protein)} g protein${g.protein ? ` of ${g.protein}` : ''}.`;
+          Log.change({food: {id: kebab(i.name), name: i.name, kcal: i.kcal, protein: i.protein, carbs: i.carbs, fat: i.fat, grams: i.grams, ...(i.portion ? {unit: i.portion} : {}), est: true}});
+      const d = F.sumTotals(ctx.foodEntries().filter(e => e.date === k)), g = ctx.foodTargets();
+      const part = m => `${m === 'kcal' ? Math.round(d[m]) : Math.round(d[m])}${g[m] ? ` of ${g[m]}` : ''} ${m === 'kcal' ? 'kcal' : 'g ' + m}`;
+      return `Logged ${entry.meal} (${entry.items.length} item(s)) on ${k}. Day total now ${F.MACROS.map(part).join(', ')}.${warnings.length ? ' Check: ' + warnings.join('; ') : ''}`;
     },
-    async set_weight({date, kg}){
-      if (!(kg > 20 && kg < 400)) throw new Error('weight looks wrong');
+    async set_weight({date, kg, time}){
+      if (!(kg >= 20 && kg <= 400)) throw new Error('weight looks wrong (20–400 kg)');
       const k = isDate(date) ? date : today();
-      Log.editDay(k, d => { d.weight = Math.round(kg * 10) / 10; });
-      return `Weight ${kg} kg saved for ${k}.`;
+      Weight.change({set: {date: k, kg: Math.round(kg * 10) / 10, ...(/^\d{2}:\d{2}$/.test(time || '') ? {time} : k === today() ? {time: ctx.nowHM()} : {}), source: 'chat'}});
+      return `Weight ${Math.round(kg * 10) / 10} kg saved for ${k}.`;
     }
   };
 }
@@ -169,7 +178,8 @@ function stateBlock(ctx){
     if (h.end) f.push(h.end < k ? `STOPPED ${h.end}` : `until ${h.end}`);
     return '- ' + f.join(' | ');
   }).join('\n');
-  const day = Log.day(k), t = ctx.totals(day), g = Log.goals();
+  const {F} = ctx, meals = ctx.foodEntries().filter(e => e.date === k), t = F.sumTotals(meals), g = ctx.foodTargets();
+  const w = F.weightSeries(ctx.Weight.data, Log.data).filter(p => p.date <= k).at(-1);
   return `<state>
 Today: ${k} (${wd}), timezone ${Intl.DateTimeFormat().resolvedOptions().timeZone}
 Routines: ${routines(Store.settings()).map(r => `${r.id} ${r.time || ''}`).join(', ')}
@@ -177,7 +187,8 @@ Categories: ${Store.categories().map(c => `${c.id} (${c.name})`).join(', ')}
 Habits:
 ${habits || '(none)'}
 Ticked today: ${(Store.checks[k] || []).join(', ') || 'nothing yet'}
-Food today: ${(day.food || []).map(f => `${f.name}${f.qty && f.qty !== 1 ? ' ×' + f.qty : ''}`).join(', ') || 'nothing logged'} → ${Math.round(t.kcal)} kcal, ${Math.round(t.protein)} g protein (goals ${g.kcal ?? '-'} kcal, ${g.protein ?? '-'} g)${day.weight ? `\nWeight today: ${day.weight} kg` : ''}
+Food today: ${meals.map(e => `${e.meal || 'earlier'}: ${e.items.map(i => i.name).join(', ')}`).join('; ') || 'nothing logged'} → ${Math.round(t.kcal)} kcal, ${Math.round(t.protein)} g protein, ${Math.round(t.carbs)} g carbs, ${Math.round(t.fat)} g fat (targets ${F.MACROS.map(m => `${m} ${g[m] ?? '-'}`).join(', ')})
+Last weigh-in: ${w ? `${w.kg} kg on ${w.date}` : 'none'}
 </state>`;
 }
 

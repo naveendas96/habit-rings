@@ -3,10 +3,12 @@
 node_modules/
 .reminder-state/
 .preview/
-data/
+data
 habits.json
 push/
 checks.json
 snoozes.json
 reports/
 log.json
+food.json
+weight.json

@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+// Safe way for an agent (or you) to add a food or weight entry to the private data repo.
+// Validates with the same rules the app uses (food.js), writes 2-space JSON, prints the day's totals.
+// It never touches git: pull before, commit and push after (see AGENTS.md).
+//
+//   node scripts/log-entry.mjs food   data/food.json   '<entry JSON>'   # or - to read the JSON from stdin
+//   node scripts/log-entry.mjs weight data/weight.json '{"date":"2026-12-15","kg":87.2}'
+//   node scripts/log-entry.mjs check  data              # validate food.json, weight.json (and parse the other files)
+//
+// Food entry: id and meal may be left out (id is made from date+time, meal from the time of day).
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  normFood, normWeight, addFoodEntry, setWeightEntry, checkFoodEntry, checkWeightEntry, checkFoodFile, checkWeightFile,
+  mealAt, newFoodId, allFoodEntries, sumTotals, targetsOf, emptyFood, emptyWeight, MACROS, r1
+} from '../food.js';
+
+const [cmd, file, arg] = process.argv.slice(2);
+const die = (msg, code = 1) => { console.error('✗ ' + msg); process.exit(code); };
+const readJSON = (f, fallback) => {
+  if (!fs.existsSync(f)) return fallback;
+  const s = fs.readFileSync(f, 'utf8');
+  try { return s.trim() ? JSON.parse(s) : fallback; } catch (e) { die(`${f} is not valid JSON: ${e.message}`); }
+};
+const write = (f, v) => { const tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(v, null, 2) + '\n'); fs.renameSync(tmp, f); };
+const input = () => {
+  const s = arg === '-' || arg == null ? fs.readFileSync(0, 'utf8') : arg;
+  try { return JSON.parse(s); } catch (e) { die('entry is not valid JSON: ' + e.message); }
+};
+const warn = list => list.forEach(w => console.log('⚠ ' + w));
+
+if (cmd === 'food'){
+  if (!file) die('usage: log-entry.mjs food <food.json> <entry JSON|->', 2);
+  const e = input();
+  if (e.time && !e.meal) e.meal = mealAt(e.time);
+  if (e.date && e.time && !e.id) e.id = newFoodId(e.date, e.time);
+  const {errors, warnings} = checkFoodEntry(e);
+  if (errors.length) die('entry not saved:\n  ' + errors.join('\n  '));
+  const food = normFood(readJSON(file, emptyFood()));
+  if (food.entries.some(x => x.id === e.id)) die(`an entry with id ${e.id} already exists (nothing changed)`);
+  addFoodEntry(food, e);
+  write(file, food);
+  warn(warnings);
+  const log = readJSON(path.join(path.dirname(file), 'log.json'), {});
+  const day = sumTotals(allFoodEntries(food, log).filter(x => x.date === e.date)), goal = targetsOf(food, log);
+  const fmt = m => `${m === 'kcal' ? Math.round(day[m]) : r1(day[m])}${goal[m] ? '/' + goal[m] : ''} ${m === 'kcal' ? 'kcal' : 'g ' + m}`;
+  console.log(`✓ added ${e.id} (${e.meal}, ${e.items.length} item${e.items.length > 1 ? 's' : ''}). ${e.date}: ${MACROS.map(fmt).join(' · ')}`);
+} else if (cmd === 'weight'){
+  if (!file) die('usage: log-entry.mjs weight <weight.json> <entry JSON|->', 2);
+  const e = input();
+  if (typeof e.kg === 'number') e.kg = Math.round(e.kg * 10) / 10;
+  const {errors} = checkWeightEntry(e);
+  if (errors.length) die('entry not saved:\n  ' + errors.join('\n  '));
+  const w = normWeight(readJSON(file, emptyWeight()));
+  const prev = w.entries.find(x => x.date === e.date);
+  setWeightEntry(w, e);
+  write(file, w);
+  console.log(`✓ ${prev ? `replaced ${prev.kg} kg with` : 'saved'} ${e.kg} kg on ${e.date}`);
+} else if (cmd === 'check'){
+  const dir = file || 'data';
+  let bad = 0;
+  for (const f of ['habits.json', 'checks.json', 'log.json']) if (fs.existsSync(path.join(dir, f))) readJSON(path.join(dir, f));
+  for (const [f, check] of [['food.json', checkFoodFile], ['weight.json', checkWeightFile]]){
+    const p = path.join(dir, f);
+    if (!fs.existsSync(p)){ console.log(`· ${f} not there yet (created on the first entry)`); continue; }
+    const {errors, warnings} = check(readJSON(p));
+    warn(warnings.map(w => `${f} ${w}`));
+    errors.forEach(x => console.error(`✗ ${f} ${x}`)); bad += errors.length;
+    if (!errors.length) console.log(`✓ ${f} ok`);
+  }
+  process.exit(bad ? 1 : 0);
+} else die('usage: log-entry.mjs food|weight|check …', 2);
