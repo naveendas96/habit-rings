@@ -2,11 +2,16 @@
 // (scripts/log-entry.mjs). No DOM, no storage. Files live in the private data repo next to habits.json:
 //
 // food.json   { version: 1,
-//               targets: { kcal, protein, carbs, fat },                 // daily targets, set in Settings
+//               targets: { kcal, protein, carbs, fat, proteinPerKg },    // daily targets, set in Settings.
+//                          proteinPerKg (optional) makes the protein target follow your weight: perKg × 7-day avg
+//               currency: "₹",
+//               cut: { name, start: "YYYY-MM-DD", days: 100, startKg },  // optional: the diet phase you're in
+//               days: { "YYYY-MM-DD": { label: "Gym day", note: "Anniversary dinner" } },
+//               meals: [ { id, name, staple, items: [ … ] } ],          // saved meals / recipes; staple = taken daily
 //               entries: [ { id, date: "YYYY-MM-DD", time: "HH:MM", meal: "breakfast|lunch|snack|dinner",
 //                            source: "photo|text|app", confidence: "high|medium|low", note,
-//                            items: [ { name, grams, portion, kcal, protein, carbs, fat } ] } ] }
-//               Item numbers are for the amount actually eaten (not per 100 g, not per portion).
+//                            items: [ { name, grams, portion, kcal, protein, carbs, fat, price } ] } ] }
+//               Item numbers (and price) are for the amount actually eaten (not per 100 g, not per portion).
 // weight.json { version: 1, entries: [ { date, kg, time, source, note } ] }   // one entry per date
 //
 // Older data in log.json (days[date].food and days[date].weight) is still read, never written.
@@ -20,10 +25,11 @@ export const MEALS = [
 export const MACROS = ['kcal', 'protein', 'carbs', 'fat'];
 export const SOURCES = ['photo', 'text', 'app'];
 export const CONFIDENCE = ['high', 'medium', 'low'];
+export const DAY_LABELS = ['Gym day', 'Cardio day', 'Rest day', 'Work day', 'Travel day', 'Event'];
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/, TIME = /^([01]\d|2[0-3]):[0-5]\d$/, ID = /^[A-Za-z0-9_.:-]{3,80}$/;
 const isNum = v => typeof v === 'number' && Number.isFinite(v);
-const validDate = s => typeof s === 'string' && DATE.test(s) && !isNaN(new Date(s + 'T12:00:00Z')) && new Date(s + 'T12:00:00Z').toISOString().slice(0, 10) === s;
+export const validDate = s => typeof s === 'string' && DATE.test(s) && !isNaN(new Date(s + 'T12:00:00Z')) && new Date(s + 'T12:00:00Z').toISOString().slice(0, 10) === s;
 export const r1 = x => Math.round(x * 10) / 10;
 
 /* ---------- files ---------- */
@@ -33,6 +39,8 @@ export function normFood(d){
   d = d && typeof d === 'object' && !Array.isArray(d) ? d : emptyFood();
   d.version ??= 1; d.targets = d.targets && typeof d.targets === 'object' ? d.targets : {};
   d.entries = Array.isArray(d.entries) ? d.entries : [];
+  d.days = d.days && typeof d.days === 'object' && !Array.isArray(d.days) ? d.days : {};
+  d.meals = Array.isArray(d.meals) ? d.meals : [];
   return d;
 }
 export function normWeight(d){
@@ -75,6 +83,7 @@ export function checkFoodEntry(e){
     if (it.grams != null && !(isNum(it.grams) && it.grams > 0 && it.grams <= 3000)) errors.push(`${p}.grams: number 0–3000`);
     if (estimated && it.grams == null) errors.push(`${p}.grams: required for photo/text estimates`);
     if (it.portion != null && typeof it.portion !== 'string') errors.push(`${p}.portion: text`);
+    if (it.price != null && !(isNum(it.price) && it.price >= 0 && it.price < 1e6)) errors.push(`${p}.price: number ≥ 0`);
     for (const m of MACROS){
       const need = m === 'kcal' || m === 'protein' || estimated;
       if (it[m] == null){ if (need) errors.push(`${p}.${m}: required`); continue; }
@@ -106,9 +115,24 @@ export function checkFoodFile(d){
   const errors = [], warnings = [], ids = new Set();
   if (!d || typeof d !== 'object' || !Array.isArray(d.entries)) return {errors: ['food.json needs an "entries" array'], warnings};
   for (const [k, v] of Object.entries(d.targets || {})){
-    if (!MACROS.includes(k)) errors.push(`targets.${k}: unknown (use ${MACROS.join(', ')})`);
+    if (![...MACROS, 'proteinPerKg'].includes(k)) errors.push(`targets.${k}: unknown (use ${MACROS.join(', ')}, proteinPerKg)`);
     else if (!(isNum(v) && v > 0)) errors.push(`targets.${k}: number > 0`);
+    else if (k === 'proteinPerKg' && v > 4) errors.push('targets.proteinPerKg: grams per kg of body weight, usually 1.6–2.2');
   }
+  if (d.cut != null){
+    const c = d.cut;
+    if (!validDate(c.start)) errors.push('cut.start: YYYY-MM-DD');
+    if (c.days != null && !(Number.isInteger(c.days) && c.days > 0 && c.days <= 730)) errors.push('cut.days: whole number 1–730');
+    if (c.startKg != null && !(isNum(c.startKg) && c.startKg >= 20 && c.startKg <= 400)) errors.push('cut.startKg: number 20–400');
+  }
+  for (const [k, v] of Object.entries(d.days || {})){
+    if (!validDate(k)) errors.push(`days.${k}: key must be YYYY-MM-DD`);
+    if (!v || typeof v !== 'object' || (v.label != null && typeof v.label !== 'string') || (v.note != null && typeof v.note !== 'string')) errors.push(`days.${k}: { label, note } as text`);
+  }
+  (d.meals || []).forEach((m, i) => {
+    if (!(m && typeof m.name === 'string' && m.name.trim() && Array.isArray(m.items) && m.items.length)) errors.push(`meals[${i}]: needs a name and items`);
+    else m.items.forEach((it, j) => { if (!(it && it.name && isNum(it.kcal) && isNum(it.protein))) errors.push(`meals[${i}].items[${j}]: needs name, kcal, protein`); });
+  });
   d.entries.forEach((e, i) => {
     const c = checkFoodEntry(e);
     errors.push(...c.errors.map(x => `entries[${i}] ${x}`)); warnings.push(...c.warnings.map(x => `entries[${i}] ${x}`));
@@ -159,22 +183,26 @@ export function legacyFoodEntries(log){
 export function allFoodEntries(food, log){
   return sortEntries([...normFood(food).entries, ...legacyFoodEntries(log)]);
 }
-export function targetsOf(food, log){
+// kg: current body weight (7-day average). With targets.proteinPerKg the protein target follows it,
+// like a cut sheet's ">128 g" goal that steps down as you lose weight.
+export function targetsOf(food, log, kg){
   const t = {...(log?.goals || {}), ...normFood(food).targets};
-  return Object.fromEntries(MACROS.filter(m => isNum(t[m]) && t[m] > 0).map(m => [m, t[m]]));
+  const out = Object.fromEntries(MACROS.filter(m => isNum(t[m]) && t[m] > 0).map(m => [m, t[m]]));
+  if (isNum(t.proteinPerKg) && t.proteinPerKg > 0 && isNum(kg)) out.protein = Math.round(t.proteinPerKg * kg);
+  return out;
 }
 export function entryTotals(e){
-  const t = {kcal: 0, protein: 0, carbs: 0, fat: 0, grams: 0, partial: false};
+  const t = {kcal: 0, protein: 0, carbs: 0, fat: 0, grams: 0, price: 0, partial: false};
   for (const it of e.items || []){
     for (const m of MACROS) t[m] += +it[m] || 0;
-    t.grams += +it.grams || 0;
+    t.grams += +it.grams || 0; t.price += +it.price || 0;
     if (it.carbs == null || it.fat == null) t.partial = true;      // carbs/fat unknown for some items
   }
   return t;
 }
 export function sumTotals(entries){
-  const t = {kcal: 0, protein: 0, carbs: 0, fat: 0, grams: 0, partial: false, entries: 0};
-  for (const e of entries){ const x = entryTotals(e); for (const k of [...MACROS, 'grams']) t[k] += x[k]; t.partial ||= x.partial; t.entries++; }
+  const t = {kcal: 0, protein: 0, carbs: 0, fat: 0, grams: 0, price: 0, partial: false, entries: 0};
+  for (const e of entries){ const x = entryTotals(e); for (const k of [...MACROS, 'grams', 'price']) t[k] += x[k]; t.partial ||= x.partial; t.entries++; }
   return t;
 }
 // { date: totals } for days that have at least one entry (a day with nothing logged is missing, not zero)
@@ -198,4 +226,96 @@ export function withMovingAvg(series, days = 7){
     for (let j = i; j >= 0 && ms(p.date) - ms(series[j].date) < days * 864e5; j--){ s += series[j].kg; n++; }
     return {...p, avg: Math.round(s / n * 100) / 100, n};
   });
+}
+
+/* ---------- cut: a diet phase with a day counter and a weekly weigh-in table ---------- */
+const DAY = 864e5, ms = k => Date.parse(k + 'T00:00:00Z');
+export const addDaysKey = (k, n) => new Date(ms(k) + n * DAY).toISOString().slice(0, 10);
+// 7-day average weight on date k (latest weigh-in on or before k), or null
+export function weightOn(series, k){
+  const s = withMovingAvg(series.filter(p => p.date <= k));
+  return s.length ? s.at(-1).avg : null;
+}
+export function cutDay(food, k){
+  const c = normFood(food).cut;
+  if (!c || !validDate(c.start) || k < c.start) return null;
+  const n = Math.round((ms(k) - ms(c.start)) / DAY) + 1, of = c.days || 100;
+  return {n, of, done: n > of, start: c.start, name: c.name || `${of}-day cut`};
+}
+// one row per week of the cut: week 0 = the start, then each 7 days. Weight is the mean of that week's
+// weigh-ins (= the weigh-in if you weigh weekly); loss compares it with the last week that had one, and is
+// negative for a gain. Averages only count days with food logged.
+export function cutWeeks(food, log, weight, today){
+  food = normFood(food);
+  const c = food.cut; if (!c || !validDate(c.start)) return [];
+  const series = weightSeries(weight, log), byDay = dailyTotals(allFoodEntries(food, log));
+  const startKg = isNum(c.startKg) ? c.startKg : (series.filter(p => p.date <= c.start).at(-1) || series.find(p => p.date >= c.start && p.date < addDaysKey(c.start, 7)))?.kg ?? null;
+  const rows = [{week: 0, from: c.start, to: c.start, kg: startKg, loss: null, total: 0, notes: [],
+    proteinTarget: targetsOf(food, log, startKg).protein ?? null}];
+  const last = today < c.start ? c.start : today;
+  for (let w = 1; addDaysKey(c.start, (w - 1) * 7) <= last; w++){
+    const from = addDaysKey(c.start, (w - 1) * 7), to = addDaysKey(c.start, w * 7 - 1), end = to < last ? to : last;
+    const inWeek = series.filter(p => p.date >= from && p.date <= end && p.date !== c.start);   // the start-day weigh-in is week 0
+    const kg = inWeek.length ? inWeek.reduce((a, p) => a + p.kg, 0) / inWeek.length : null;   // the week's mean weigh-in
+    const days = Object.keys(byDay).filter(k => k >= from && k <= end).sort();
+    const avg = f => days.length ? days.reduce((a, k) => a + byDay[k][f], 0) / days.length : null;
+    const prev = [...rows].reverse().find(r => r.kg != null);
+    const notes = Object.entries(food.days).filter(([k, v]) => k >= from && k <= end && (v.note || v.label === 'Event')).map(([, v]) => v.note || v.label);
+    rows.push({week: w, from, to, partial: end < to, kg: kg == null ? null : r1(kg), loss: kg != null && prev?.kg != null ? r1(prev.kg - kg) : null,
+      total: kg != null && startKg != null ? r1(startKg - kg) : null, days: days.length,
+      kcal: days.length ? Math.round(avg('kcal')) : null, protein: days.length ? Math.round(avg('protein')) : null,
+      spend: days.length ? Math.round(days.reduce((a, k) => a + byDay[k].price, 0)) : null,
+      proteinTarget: targetsOf(food, log, kg ?? weightOn(series, end)).protein ?? null, notes});
+  }
+  return rows;
+}
+// what's left today: kcal remaining (negative = over), protein met or not
+export function dayStatus(totals, targets){
+  return {kcalLeft: targets.kcal ? Math.round(targets.kcal - totals.kcal) : null,
+    proteinMet: targets.protein ? totals.protein >= targets.protein : null,
+    proteinToGo: targets.protein ? Math.max(0, Math.round(targets.protein - totals.protein)) : null};
+}
+
+// ---- AI relay: no API key. The app hands any chat AI (Claude, ChatGPT, Gemini app) a prompt, the AI answers
+// with one JSON block, the user pastes it back; we parse and validate it like any other entry.
+export function aiPrompt(desc = '', ctx = {}){
+  return [
+    `Estimate the nutrition of ${desc ? `this meal: "${desc}"` : 'this meal'}${desc ? '' : ' (photo attached)'}. If I attached a photo, use it.`,
+    'Assume Indian home/restaurant portions unless I say otherwise (katori ≈ 150 g). If something that changes the total by 100+ kcal is unclear (portion, oil/ghee, fried vs grilled, sugar), ask me up to 3 short questions first.',
+    ctx.kcalLeft != null ? `For context, I have ${ctx.kcalLeft} kcal left today.` : '',
+    'Then reply with ONLY one JSON code block, numbers for the amount actually eaten (not per 100 g):',
+    '{"source":"photo or text","confidence":"high|medium|low","note":"what you assumed","items":[{"name":"Dal","grams":150,"portion":"1 katori","kcal":0,"protein":0,"carbs":0,"fat":0}]}'
+  ].filter(Boolean).join('\n');
+}
+// pull the first JSON object/array out of an AI reply (code fences, smart quotes, trailing commas tolerated)
+export function parseAIReply(text){
+  const s = String(text || '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  let body = fence ? fence[1] : s;
+  const a = body.search(/[{[]/);
+  if (a < 0) return {errors: ['no JSON found in the reply — ask the AI to "reply with only the JSON block"']};
+  const open = body[a], close = open === '{' ? '}' : ']';
+  let depth = 0, end = -1, inStr = false;
+  for (let i = a; i < body.length; i++){
+    const ch = body[i];
+    if (inStr){ if (ch === '\\') i++; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true; else if (ch === open) depth++; else if (ch === close && !--depth){ end = i; break; }
+  }
+  if (end < 0) return {errors: ['the JSON in the reply is cut off — copy the whole block']};
+  let v;
+  try { v = JSON.parse(body.slice(a, end + 1).replace(/,\s*([}\]])/g, '$1')); }
+  catch (e) { return {errors: ['the reply’s JSON is not valid: ' + e.message]}; }
+  if (Array.isArray(v)) v = {items: v};
+  const num = x => typeof x === 'string' ? parseFloat(x) : x;
+  const items = (Array.isArray(v.items) ? v.items : []).map(i => {
+    const o = {name: String(i?.name || '').trim()};
+    for (const k of ['grams', 'kcal', 'protein', 'carbs', 'fat', 'price']){ const n = num(i?.[k]); if (isNum(n)) o[k] = k === 'kcal' || k === 'grams' ? Math.round(n) : r1(n); }
+    if (i?.portion) o.portion = String(i.portion);
+    return o;
+  });
+  const out = {source: v.source === 'photo' ? 'photo' : 'text', confidence: ['high', 'medium', 'low'].includes(v.confidence) ? v.confidence : 'medium',
+    ...(v.note ? {note: String(v.note)} : {}), items};
+  if (!items.length) return {...out, errors: ['the reply has no items']};
+  const c = checkFoodEntry({id: 'ai-check', date: '2026-01-01', time: '12:00', meal: 'lunch', ...out});
+  return {...out, errors: c.errors, warnings: c.warnings};
 }

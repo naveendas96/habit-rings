@@ -5,6 +5,7 @@
 //
 //   node scripts/log-entry.mjs food   data/food.json   '<entry JSON>'   # or - to read the JSON from stdin
 //   node scripts/log-entry.mjs weight data/weight.json '{"date":"2026-12-15","kg":87.2}'
+//   node scripts/log-entry.mjs day    data/food.json   '{"date":"2026-12-15","label":"Gym day","note":"Leg day, ate out"}'
 //   node scripts/log-entry.mjs check  data              # validate food.json, weight.json (and parse the other files)
 //
 // Food entry: id and meal may be left out (id is made from date+time, meal from the time of day).
@@ -12,7 +13,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   normFood, normWeight, addFoodEntry, setWeightEntry, checkFoodEntry, checkWeightEntry, checkFoodFile, checkWeightFile,
-  mealAt, newFoodId, allFoodEntries, sumTotals, targetsOf, emptyFood, emptyWeight, MACROS, r1
+  mealAt, newFoodId, allFoodEntries, sumTotals, targetsOf, emptyFood, emptyWeight, MACROS, r1,
+  weightSeries, weightOn, dayStatus, cutDay, validDate, DAY_LABELS
 } from '../food.js';
 
 const [cmd, file, arg] = process.argv.slice(2);
@@ -42,9 +44,12 @@ if (cmd === 'food'){
   write(file, food);
   warn(warnings);
   const log = readJSON(path.join(path.dirname(file), 'log.json'), {});
-  const day = sumTotals(allFoodEntries(food, log).filter(x => x.date === e.date)), goal = targetsOf(food, log);
+  const weight = readJSON(path.join(path.dirname(file), 'weight.json'), null);
+  const day = sumTotals(allFoodEntries(food, log).filter(x => x.date === e.date));
+  const goal = targetsOf(food, log, weightOn(weightSeries(weight, log), e.date)), st = dayStatus(day, goal), cd = cutDay(food, e.date);
   const fmt = m => `${m === 'kcal' ? Math.round(day[m]) : r1(day[m])}${goal[m] ? '/' + goal[m] : ''} ${m === 'kcal' ? 'kcal' : 'g ' + m}`;
-  console.log(`✓ added ${e.id} (${e.meal}, ${e.items.length} item${e.items.length > 1 ? 's' : ''}). ${e.date}: ${MACROS.map(fmt).join(' · ')}`);
+  console.log(`✓ added ${e.id} (${e.meal}, ${e.items.length} item${e.items.length > 1 ? 's' : ''}). ${e.date}${cd && !cd.done ? ` (cut day ${cd.n}/${cd.of})` : ''}: ${MACROS.map(fmt).join(' · ')}`);
+  if (st.kcalLeft != null) console.log(`  ${st.kcalLeft >= 0 ? `${st.kcalLeft} kcal left` : `${-st.kcalLeft} kcal over`}${st.proteinToGo != null ? ` · ${st.proteinMet ? 'protein met' : st.proteinToGo + ' g protein to go'}` : ''}${day.price ? ` · spent ${r1(day.price)}` : ''}`);
 } else if (cmd === 'weight'){
   if (!file) die('usage: log-entry.mjs weight <weight.json> <entry JSON|->', 2);
   const e = input();
@@ -56,6 +61,18 @@ if (cmd === 'food'){
   setWeightEntry(w, e);
   write(file, w);
   console.log(`✓ ${prev ? `replaced ${prev.kg} kg with` : 'saved'} ${e.kg} kg on ${e.date}`);
+} else if (cmd === 'day'){
+  if (!file) die('usage: log-entry.mjs day <food.json> \'{"date":"YYYY-MM-DD","label":"Gym day","note":"…"}\'', 2);
+  const e = input();
+  if (!validDate(e.date)) die('date: YYYY-MM-DD');
+  for (const k of ['label', 'note']) if (e[k] != null && typeof e[k] !== 'string') die(`${k}: text`);
+  const food = normFood(readJSON(file, emptyFood()));
+  const v = {...(food.days[e.date] || {})};
+  for (const k of ['label', 'note']) if (k in e){ const t = (e[k] || '').trim(); if (t) v[k] = t; else delete v[k]; }
+  if (Object.keys(v).length) food.days[e.date] = v; else delete food.days[e.date];
+  write(file, food);
+  if (v.label && !DAY_LABELS.includes(v.label)) console.log(`⚠ label "${v.label}" is custom (app chips: ${DAY_LABELS.join(', ')})`);
+  console.log(`✓ ${e.date}: ${v.label || '(no label)'}${v.note ? ' — ' + v.note : ''}`);
 } else if (cmd === 'check'){
   const dir = file || 'data';
   let bad = 0;
@@ -69,4 +86,4 @@ if (cmd === 'food'){
     if (!errors.length) console.log(`✓ ${f} ok`);
   }
   process.exit(bad ? 1 : 0);
-} else die('usage: log-entry.mjs food|weight|check …', 2);
+} else die('usage: log-entry.mjs food|weight|day|check …', 2);

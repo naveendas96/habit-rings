@@ -115,3 +115,39 @@ assert.deepEqual(wts.map(x => [x.date, x.kg, x.avg_7d]), [['2026-12-10', 87.5, 8
 db.close();
 fs.rmSync(tmp, {recursive: true, force: true});
 console.log('food tests passed');
+
+// ---- sheet-style tracker: per-kg protein, cut day/weeks, day status, price, AI relay (synthetic data only) ----
+{
+  const fd = {version: 1, targets: {kcal: 2000, proteinPerKg: 1.8}, cut: {start: '2026-12-01', days: 100, startKg: 90},
+    days: {'2026-12-03': {label: 'Gym day', note: 'leg day'}}, meals: [], entries: []};
+  for (let i = 0; i < 14; i++){ const k = `2026-12-${String(i + 1).padStart(2, '0')}`;
+    F.addFoodEntry(fd, {id: 'e-' + i, date: k, time: '12:00', meal: 'lunch', source: 'app', items: [{name: 'Rice', kcal: 1500 + i * 10, protein: 100, price: 120}]}); }
+  const wt = {version: 1, entries: [0, 2, 4, 6, 8, 10, 12].map(i => ({date: `2026-12-${String(i + 1).padStart(2, '0')}`, kg: r(90 - i * 0.1)}))};
+  function r(x){ return Math.round(x * 10) / 10; }
+  assert.deepEqual(F.checkFoodFile(fd).errors, []);
+  assert.equal(F.targetsOf(fd, {}, 90).protein, 162);                       // 1.8 × 90
+  assert.equal(F.targetsOf(fd, {}).protein, undefined);                     // no weight known → no protein goal
+  assert.deepEqual(F.cutDay(fd, '2026-12-01'), {n: 1, of: 100, done: false, start: '2026-12-01', name: '100-day cut'});
+  assert.equal(F.cutDay(fd, '2026-11-30'), null);
+  assert.equal(F.cutDay(fd, '2027-03-11').done, true);                      // day 101
+  const wk = F.cutWeeks(fd, {}, wt, '2026-12-14');
+  assert.deepEqual(wk.map(w => [w.week, w.kg, w.loss]), [[0, 90, null], [1, 89.6, 0.4], [2, 89, 0.6]]);   // mean of each week's weigh-ins, start day excluded
+  assert.equal(wk[1].kcal, 1530); assert.equal(wk[1].spend, 840); assert.deepEqual(wk[1].notes, ['leg day']);
+  assert.deepEqual(F.dayStatus({kcal: 2100, protein: 170}, {kcal: 2000, protein: 160}), {kcalLeft: -100, proteinMet: true, proteinToGo: 0});
+  assert.deepEqual(F.dayStatus({kcal: 900, protein: 40}, {}), {kcalLeft: null, proteinMet: null, proteinToGo: null});
+  assert.equal(F.sumTotals(fd.entries.slice(0, 2)).price, 240);
+  assert.ok(F.checkFoodFile({...fd, targets: {proteinPerKg: 9}}).errors.some(e => /proteinPerKg/.test(e)));
+  assert.ok(F.checkFoodFile({...fd, cut: {start: 'soon'}}).errors.some(e => /cut.start/.test(e)));
+  assert.ok(F.checkFoodFile({...fd, days: {'2026-12-3': {}}}).errors.some(e => /days/.test(e)));
+  assert.ok(F.checkFoodFile({...fd, meals: [{name: '', items: []}]}).errors.some(e => /meals/.test(e)));
+  assert.ok(F.checkFoodEntry({...lunch, items: [{...lunch.items[0], price: -1}]}).errors.some(e => /price/.test(e)));
+  // AI relay
+  const ai = F.parseAIReply('Sure:\n```json\n{"source":"photo","confidence":"low","note":"ghee guessed","items":[{"name":"Dal","grams":"150","kcal":180.4,"protein":9,"carbs":24,"fat":5,}]}\n```');
+  assert.deepEqual(ai.errors, []); assert.equal(ai.items[0].grams, 150); assert.equal(ai.items[0].kcal, 180); assert.equal(ai.source, 'photo');
+  assert.equal(F.parseAIReply('[{"name":"Egg","grams":50,"kcal":78,"protein":6,"carbs":0.6,"fat":5}]').items.length, 1);   // bare array
+  assert.ok(F.parseAIReply('{"items":[{"name":"X","grams":10,"kcal":500,"protein":50,"carbs":50,"fat":50}]}').errors.some(e => /more than its weight/.test(e)));
+  assert.match(F.parseAIReply('I think it is about 400 kcal').errors[0], /no JSON/);
+  assert.match(F.parseAIReply('```json\n{"items":[{"name":"Dal"').errors[0], /cut off/);
+  assert.match(F.aiPrompt('2 dosas', {kcalLeft: 600}), /"2 dosas"[\s\S]*600 kcal left[\s\S]*"items"/);
+  console.log('sheet-tracker + AI relay tests passed');
+}

@@ -12,6 +12,12 @@ const code = fs.readFileSync(path.join(root, 'widget.js'), 'utf8');
 const loader = fs.readFileSync(path.join(root, 'widget-loader.js'), 'utf8');
 const today = keyOf(new Date());
 const fixtureChecks = {[today]: ['vitamin-d', 'omega-3', 'meditate', 'water-3l', 'family-time']};
+// food today: 270 + 750 + 100 = 1,120 kcal of 2,200 → "1,080 kcal left"; protein 1.8 g/kg × 87 kg = 157 g target
+const fixtureFood = {version: 1, targets: {kcal: 2200, proteinPerKg: 1.8}, cut: {start: keyOf(new Date(Date.now() - 36 * 864e5)), days: 100},
+  entries: [[270, 10, '08:15', 'breakfast'], [750, 35, '13:05', 'lunch'], [100, 17, '16:30', 'snack']].map(([kcal, protein, time, meal], i) =>
+    ({id: `t${i}-test`, date: today, time, meal, source: 'app', items: [{name: 'x', kcal, protein}]}))};
+const fixtureWeight = {version: 1, entries: [{date: today, kg: 87}]};
+let foodMode = true;
 
 /* ---------- Scriptable mock ---------- */
 class Color { constructor(hex, a = 1){ this.hex = hex; this.a = a; } static dynamic(l, d){ return d; } static white(){ return new Color('#ffffff'); } }
@@ -51,6 +57,10 @@ const serve = url => {
   if (u.endsWith('/habits.json')) return fs.readFileSync(path.join(root, 'habits.sample.json'), 'utf8');
   if (u.endsWith('/checks.json')) return JSON.stringify(fixtureChecks);
   if (u.endsWith('/snoozes.json')) return '{}';
+  if (u.endsWith('/food.js')) return fs.readFileSync(path.join(root, 'food.js'), 'utf8');
+  if (u.endsWith('/food.json')) { if (!foodMode) throw new Error('404'); return JSON.stringify(fixtureFood); }
+  if (u.endsWith('/weight.json')) { if (!foodMode) throw new Error('404'); return JSON.stringify(fixtureWeight); }
+  if (u.endsWith('/log.json')) return '{}';
   throw new Error('unexpected URL ' + url);
 };
 class Request { constructor(url){ this.url = url; this.response = {statusCode: 200}; } async loadString(){ return serve(this.url); } }
@@ -85,15 +95,25 @@ function html(n, parentDir = 'column'){
 const FAMILIES = {small: [155, 155], medium: [329, 155], large: [321, 324], accessoryCircular: [72, 72], accessoryRectangular: [160, 72], accessoryInline: [200, 24]};
 const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
 let out = '';
-for (const [fam, [w, h]] of Object.entries(FAMILIES)){
+const texts = n => n.t === 'text' ? [n.s] : (n.children || []).flatMap(texts);
+for (foodMode of [true, false]) for (const [fam, [w, h]] of Object.entries(FAMILIES)){
   captured = null;
   globalThis.config = {runsInWidget: true, runsInApp: false, widgetFamily: fam};
   await new AsyncFunction(fam === 'small' ? loader : code)();     // also exercise the loader once
   if (!captured) throw new Error(`${fam}: no widget was set`);
   const lock = fam.startsWith('accessory');
   const box = h - (captured.pad ? captured.pad[0] + captured.pad[2] : 0);
-  out += `<figure data-box="${box}"><figcaption>${fam}</figcaption><div class="w ${lock ? 'lock' : ''}" style="width:${w}px;height:${h}px;${lock ? '' : `background:${captured.backgroundGradient ? `linear-gradient(${captured.backgroundGradient.colors.map(c => c.hex).join(',')})` : captured.backgroundColor?.hex}`}">${html(captured)}</div></figure>`;
-  console.log(`✓ ${fam}`);
+  const all = texts(captured).join(' | ');
+  const wantsFood = foodMode && fam !== 'accessoryCircular';
+  if (wantsFood && !/1,080 kcal left/.test(all)) throw new Error(`${fam}: expected "1,080 kcal left", got: ${all}`);
+  if (!foodMode && /kcal/.test(all)) throw new Error(`${fam}: shows calories although food isn't tracked: ${all}`);
+  if (foodMode && (fam === 'medium' || fam === 'large') && !/day 37\/100/i.test(all)) throw new Error(`${fam}: expected cut day 37/100: ${all}`);
+  if (foodMode && (fam === 'medium' || fam === 'large') && !/95 g protein to go/.test(all)) throw new Error(`${fam}: expected 157 − 62 = 95 g protein to go, got: ${all}`);
+  if (foodMode && fam === 'medium') console.log('  medium text:', all);
+  // per-row cache would otherwise leak food files between passes
+  for (const f of ['food.json', 'weight.json', 'food.js', 'log.json']) fs.rmSync(path.join(tmp, 'habit-rings', f), {force: true});
+  out += `<figure data-box="${box}"><figcaption>${fam}${foodMode ? ' · food' : ''}</figcaption><div class="w ${lock ? 'lock' : ''}" style="width:${w}px;height:${h}px;${lock ? '' : `background:${captured.backgroundGradient ? `linear-gradient(${captured.backgroundGradient.colors.map(c => c.hex).join(',')})` : captured.backgroundColor?.hex}`}">${html(captured)}</div></figure>`;
+  console.log(`✓ ${fam}${foodMode ? ' (food)' : ''}`);
 }
 fs.mkdirSync(path.join(root, '.preview'), {recursive: true});
 fs.writeFileSync(path.join(root, '.preview/widget-preview.html'), `<!doctype html><meta charset="utf-8"><title>Widget preview</title>

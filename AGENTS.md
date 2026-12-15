@@ -96,7 +96,12 @@ are still shown and exported but are **read-only history: never add new food or 
 // food.json
 {
   "version": 1,
-  "targets": { "kcal": 2200, "protein": 160, "carbs": 230, "fat": 70 },   // the user sets these in Settings; don't change them unless asked
+  "targets": { "kcal": 2200, "protein": 160, "carbs": 230, "fat": 70, "proteinPerKg": 1.8 },   // set in Settings; don't change unless asked.
+                                         // proteinPerKg (optional) overrides protein: goal = proteinPerKg × 7-day average weight
+  "currency": "₹",                       // for item prices
+  "cut": { "name": "100-day cut", "start": "2026-11-09", "days": 100, "startKg": 88.4 },   // optional diet phase: day counter + weekly table
+  "days": { "2026-12-15": { "label": "Gym day", "note": "Leg day" } },   // optional per-day tag and note (Gym/Cardio/Rest/Work/Travel day, Event)
+  "meals": [ { "id": "m1", "name": "Daily staples", "staple": true, "items": [ … ] } ],   // saved meals / recipes, one tap to add
   "entries": [
     {
       "id": "2026-12-15T1310-k3f9",      // unique; the CLI makes it from date + time
@@ -108,7 +113,7 @@ are still shown and exported but are **read-only history: never add new food or 
       "note": "rice from plate size, ~2 tsp oil in the curry",   // what the estimate assumed
       "items": [                         // numbers are for the amount EATEN, not per 100 g and not per portion
         { "name": "Rice, cooked", "grams": 180, "kcal": 234, "protein": 4.9, "carbs": 51, "fat": 0.5 },
-        { "name": "Chicken curry", "grams": 200, "portion": "1 katori", "kcal": 330, "protein": 28, "carbs": 9, "fat": 20 }
+        { "name": "Chicken curry", "grams": 200, "portion": "1 katori", "kcal": 330, "protein": 28, "carbs": 9, "fat": 20, "price": 180 }   // price optional
       ]
     }
   ]
@@ -127,6 +132,7 @@ The checks also refuse physically impossible items (protein + carbs + fat heavie
 git -C data pull --rebase
 node scripts/log-entry.mjs food data/food.json '{"date":"2026-12-15","time":"13:10","source":"photo","confidence":"medium","note":"…","items":[…]}'
 node scripts/log-entry.mjs weight data/weight.json '{"date":"2026-12-15","kg":87.2,"time":"07:10","source":"chat"}'
+node scripts/log-entry.mjs day data/food.json '{"date":"2026-12-15","label":"Event","note":"Wedding, ate out"}'   # "" clears a field
 node scripts/log-entry.mjs check data            # validates both files; exit code 1 = something is wrong
 git -C data add food.json weight.json && git -C data commit -m "Food: 2026-12-15 lunch – rice, chicken curry (photo, medium)" && git -C data push
 ```
@@ -143,13 +149,19 @@ git -C data add food.json weight.json && git -C data commit -m "Food: 2026-12-15
 1. Identify each item and estimate its weight in grams (use the plate, katori ≈ 150 g, hand or spoon for scale). Use typical Indian home or restaurant values.
 2. If a guess would move the total by more than ~100 kcal (portion size, oil/ghee, rice vs. extra rice, sugar in tea, fried vs. grilled, which curry), **ask 1–3 short questions first** with likely options, then log.
 3. Write one entry per meal with all its items. Set `confidence` honestly and say in `note` what you assumed: a low-confidence entry is flagged in the app and the export, so it can be corrected.
-4. Reply with each item's kcal and protein, the day's totals vs. `targets`, and what's left. The CLI prints the day totals for you.
+4. Reply with each item's kcal and protein, the day's totals vs. `targets`, and what's left. The CLI prints the day totals, kcal left, protein to go and the cut day for you.
+5. If the user mentions what kind of day it is or something unusual (binge, wedding, sick, travel), tag it with `log-entry day`: it shows in the weekly cut table and explains outliers.
+
+The app also has a no-API-key path: "Add food → ✨ Estimate with AI" copies a prompt (`aiPrompt` in `food.js`) and opens Claude/ChatGPT/Gemini;
+the user pastes the AI's JSON reply back and `parseAIReply` validates it with the same rules before saving.
 
 **Weigh-ins** ("87.2 this morning"): `log-entry weight` with `"source": "chat"` (or `"scale"`, `"trainerize"`). The Apple Health shortcut adds
 `"source": "apple-health"` only on days that don't have a weigh-in yet.
 
 **Stats questions** ("how many calories did I average this week?", "how's my weight trending?"): `nutrition_daily`, `nutrition_weekly`,
-`food_items` (filter `confidence = 'low'` to see shaky estimates), `weight` (with `avg_7d`), `weight_weekly`. Days with nothing logged are
+`food_items` (filter `confidence = 'low'` to see shaky estimates; `price`), `weight` (with `avg_7d`), `weight_weekly`,
+`cut_weekly` (week, mean weight, loss — negative = gained, avg kcal/protein, spend, notes). `nutrition_daily` also has `cut_day`, `label`, `note`,
+`kcal_remaining`, `protein_met` and `spend`. Days with nothing logged are
 missing from `nutrition_daily`, not zero: say how many days an average covers.
 
 ## Daily log: workout, work, Apple Health (`data/log.json`)
