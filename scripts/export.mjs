@@ -1,5 +1,6 @@
 // Turns habits.json + checks.json into an Excel workbook and a SQLite database for stats.
 // Usage: node scripts/export.mjs <habits.json> <checks.json> <out dir> [log.json]
+// food.json and weight.json are read from the same folder as checks.json (missing files = no entries).
 // Writes <out>/habit-rings.xlsx and <out>/habit-rings.db. Prints counts only (CI logs are public).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import {
   kind, isGoal, isCycle, scheduled, isBonus, bonusOn, bonusPoints, partOf, repeatLabel, cyclesBetween, leadOf, CYCLES,
   addDays, weekStart, monthStart, DAYS, parseKey
 } from '../core.js';
+import { allFoodEntries, entryTotals, dailyTotals, targetsOf, weightSeries, withMovingAvg, checkFoodEntry, r1 } from '../food.js';
 
 const [habitsPath, checksPath, outDir, logArg] = process.argv.slice(2);
 if (!outDir) { console.error('usage: node scripts/export.mjs habits.json checks.json outdir'); process.exit(2); }
@@ -16,6 +18,8 @@ const data = JSON.parse(fs.readFileSync(habitsPath, 'utf8'));
 const checks = fs.existsSync(checksPath) ? JSON.parse(fs.readFileSync(checksPath, 'utf8') || '{}') : {};
 const logPath = logArg || path.join(path.dirname(checksPath), 'log.json');
 const L = fs.existsSync(logPath) ? JSON.parse(fs.readFileSync(logPath, 'utf8') || '{}') : {};
+const readOpt = f => { const p = path.join(path.dirname(checksPath), f); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8') || 'null') : null; };
+const FOOD = readOpt('food.json'), WEIGHT = readOpt('weight.json');
 const tz = data.settings?.timezone || 'UTC';
 const TODAY = process.env.TODAY || new Intl.DateTimeFormat('en-CA', {timeZone: tz}).format(new Date());
 
@@ -106,25 +110,38 @@ for (const h of habits.filter(isCycle)) {
 
 // daily log (food, workout, work, weight)
 const logDays = Object.entries(L.days || {}).filter(([k]) => k <= TODAY).sort((a, b) => a[0].localeCompare(b[0]));
-const foodLog = [], sets = [], work = [], weight = [], nutrition = [], healthRows = [];
+const sets = [], work = [], healthRows = [];
+// food & weight: food.json / weight.json, with older log.json entries underneath (source 'legacy' / 'log')
+const targets = targetsOf(FOOD, L);
+const foodEntries = allFoodEntries(FOOD, L).filter(e => e.date <= TODAY), foodItems = [], foodRows = [];
+let skipped = 0;
+for (const e of foodEntries) {
+  if (!e.legacy && checkFoodEntry(e).errors.length) { skipped++; continue; }     // never let one bad entry break the export
+  const t = entryTotals(e), wd = DAYS[parseKey(e.date).getDay()];
+  foodRows.push({id: e.id, date: e.date, weekday: wd, time: e.time || null, meal: e.meal || null, source: e.source, confidence: e.confidence || null,
+    note: e.note || null, items: e.items.length, grams: t.grams || null, kcal: Math.round(t.kcal), protein: r1(t.protein),
+    carbs: t.partial ? null : r1(t.carbs), fat: t.partial ? null : r1(t.fat)});
+  e.items.forEach((it, i) => foodItems.push({entry_id: e.id, date: e.date, weekday: wd, time: e.time || null, meal: e.meal || null, item: i + 1,
+    food: it.name, grams: it.grams ?? null, portion: it.portion || null, kcal: it.kcal ?? null, protein: it.protein ?? null,
+    carbs: it.carbs ?? null, fat: it.fat ?? null, source: e.source, confidence: e.confidence || null}));
+}
+const byDay = dailyTotals(foodEntries.filter(e => e.legacy || !checkFoodEntry(e).errors.length));
+const nutrition = Object.entries(byDay).sort((a, b) => a[0].localeCompare(b[0])).map(([k, t]) => ({date: k, weekday: DAYS[parseKey(k).getDay()],
+  kcal: Math.round(t.kcal), protein: r1(t.protein), carbs: t.partial ? null : r1(t.carbs), fat: t.partial ? null : r1(t.fat),
+  kcal_goal: targets.kcal ?? null, protein_goal: targets.protein ?? null, carbs_goal: targets.carbs ?? null, fat_goal: targets.fat ?? null,
+  kcal_pct: targets.kcal ? Math.round(t.kcal / targets.kcal * 1000) / 1000 : null, entries: t.entries,
+  low_confidence: foodEntries.filter(e => e.date === k && e.confidence === 'low').length}));
+const weight = withMovingAvg(weightSeries(WEIGHT, L).filter(w => w.date <= TODAY)).map(w => ({date: w.date, weekday: DAYS[parseKey(w.date).getDay()],
+  kg: w.kg, avg_7d: w.avg, time: w.time || null, source: w.source || null, note: w.note || null}));
 for (const [k, d] of logDays) {
   const wd = DAYS[parseKey(k).getDay()];
-  let kcal = 0, protein = 0;
-  for (const f of d.food || []) {
-    const q = f.qty ?? 1, kc = Math.round((+f.kcal || 0) * q), pr = Math.round((+f.protein || 0) * q * 10) / 10;
-    kcal += kc; protein += pr;
-    foodLog.push({date: k, weekday: wd, food: f.name, portion: f.unit || null, qty: q, kcal: kc, protein: pr});
-  }
-  if (d.food?.length) nutrition.push({date: k, weekday: wd, kcal, protein: Math.round(protein * 10) / 10,
-    kcal_goal: L.goals?.kcal ?? null, protein_goal: L.goals?.protein ?? null, items: d.food.length});
   (d.workout || []).forEach(e => e.sets.forEach((st, i) => sets.push({date: k, weekday: wd, exercise: e.name, set: i + 1,
     reps: st.reps ?? null, kg: st.kg ?? null, volume: st.reps && st.kg ? st.reps * st.kg : null})));
   if (d.work) work.push({date: k, weekday: wd, type: d.work.type || null, hours: d.work.hours ?? null, focus: d.work.focus ?? null, notes: d.work.notes || null});
-  if (d.weight != null) weight.push({date: k, kg: d.weight});
-  if (d.health) { const h = d.health, burn = (h.activeKcal || 0) + (h.restingKcal || 0) || null;
+  if (d.health) { const h = d.health, burn = (h.activeKcal || 0) + (h.restingKcal || 0) || null, eaten = byDay[k] ? Math.round(byDay[k].kcal) : null;
     healthRows.push({date: k, weekday: wd, steps: h.steps ?? null, active_kcal: h.activeKcal ?? null, resting_kcal: h.restingKcal ?? null,
-      total_burn: burn, exercise_min: h.exerciseMin ?? null, resting_hr: h.restingHR ?? null, kcal_eaten: d.food?.length ? kcal : null,
-      balance: burn && d.food?.length && h.restingKcal ? Math.round(kcal - burn) : null}); }
+      total_burn: burn, exercise_min: h.exerciseMin ?? null, resting_hr: h.restingHR ?? null, kcal_eaten: eaten,
+      balance: burn && eaten != null && h.restingKcal ? eaten - burn : null}); }
 }
 const workoutDaily = [...new Set(sets.map(s => s.date))].map(k => {
   const r = sets.filter(s => s.date === k);
@@ -157,16 +174,24 @@ table('habit_stats', habitStats, [['habit_id', 'TEXT PRIMARY KEY'], ['habit', 'T
 table('goals', goals, [['period', 'TEXT'], ['habit_id', 'TEXT'], ['habit', 'TEXT'], ['category', 'TEXT'], ['target', 'INTEGER'], ['done', 'INTEGER'], ['met', 'INTEGER']]);
 table('tasks', tasks, [['habit_id', 'TEXT'], ['task', 'TEXT'], ['category', 'TEXT'], ['every', 'TEXT'], ['due', 'TEXT'],
   ['window_opens', 'TEXT'], ['window_closes', 'TEXT'], ['status', 'TEXT']]);
-table('nutrition_daily', nutrition, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['kcal', 'REAL'], ['protein', 'REAL'], ['kcal_goal', 'REAL'], ['protein_goal', 'REAL'], ['items', 'INTEGER']]);
-table('food_log', foodLog, [['date', 'TEXT'], ['weekday', 'TEXT'], ['food', 'TEXT'], ['portion', 'TEXT'], ['qty', 'REAL'], ['kcal', 'REAL'], ['protein', 'REAL']]);
+table('food_entries', foodRows, [['id', 'TEXT PRIMARY KEY'], ['date', 'TEXT'], ['weekday', 'TEXT'], ['time', 'TEXT'], ['meal', 'TEXT'], ['source', 'TEXT'],
+  ['confidence', 'TEXT'], ['note', 'TEXT'], ['items', 'INTEGER'], ['grams', 'REAL'], ['kcal', 'REAL'], ['protein', 'REAL'], ['carbs', 'REAL'], ['fat', 'REAL']]);
+table('food_items', foodItems, [['entry_id', 'TEXT'], ['date', 'TEXT'], ['weekday', 'TEXT'], ['time', 'TEXT'], ['meal', 'TEXT'], ['item', 'INTEGER'], ['food', 'TEXT'],
+  ['grams', 'REAL'], ['portion', 'TEXT'], ['kcal', 'REAL'], ['protein', 'REAL'], ['carbs', 'REAL'], ['fat', 'REAL'], ['source', 'TEXT'], ['confidence', 'TEXT']]);
+table('nutrition_daily', nutrition, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['kcal', 'REAL'], ['protein', 'REAL'], ['carbs', 'REAL'], ['fat', 'REAL'],
+  ['kcal_goal', 'REAL'], ['protein_goal', 'REAL'], ['carbs_goal', 'REAL'], ['fat_goal', 'REAL'], ['kcal_pct', 'REAL'], ['entries', 'INTEGER'], ['low_confidence', 'INTEGER']]);
 table('workout_sets', sets, [['date', 'TEXT'], ['weekday', 'TEXT'], ['exercise', 'TEXT'], ['set', 'INTEGER'], ['reps', 'INTEGER'], ['kg', 'REAL'], ['volume', 'REAL']]);
 table('work_log', work, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['type', 'TEXT'], ['hours', 'REAL'], ['focus', 'INTEGER'], ['notes', 'TEXT']]);
-table('weight', weight, [['date', 'TEXT PRIMARY KEY'], ['kg', 'REAL']]);
+table('weight', weight, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['kg', 'REAL'], ['avg_7d', 'REAL'], ['time', 'TEXT'], ['source', 'TEXT'], ['note', 'TEXT']]);
 table('health', healthRows, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['steps', 'INTEGER'], ['active_kcal', 'REAL'], ['resting_kcal', 'REAL'],
   ['total_burn', 'REAL'], ['exercise_min', 'REAL'], ['resting_hr', 'REAL'], ['kcal_eaten', 'REAL'], ['balance', 'REAL']]);
 db.exec(`
   CREATE VIEW exercise_best AS SELECT exercise, MAX(kg) AS best_kg, MAX(reps) AS best_reps, COUNT(DISTINCT date) AS days, MAX(date) AS last_done FROM workout_sets GROUP BY exercise;
-  CREATE VIEW nutrition_weekly AS SELECT date(date, 'weekday 0', '-6 days') AS week_start, ROUND(AVG(kcal)) AS avg_kcal, ROUND(AVG(protein), 1) AS avg_protein, COUNT(*) AS days_logged FROM nutrition_daily GROUP BY week_start;
+  -- averages are over days with food logged; an unlogged day is missing, not a 0-kcal day
+  CREATE VIEW nutrition_weekly AS SELECT date(date, 'weekday 0', '-6 days') AS week_start, ROUND(AVG(kcal)) AS avg_kcal, ROUND(AVG(protein), 1) AS avg_protein,
+    ROUND(AVG(carbs), 1) AS avg_carbs, ROUND(AVG(fat), 1) AS avg_fat, COUNT(*) AS days_logged FROM nutrition_daily GROUP BY week_start;
+  CREATE VIEW food_log AS SELECT date, weekday, food, COALESCE(portion, CASE WHEN grams IS NOT NULL THEN grams || ' g' END) AS portion, 1 AS qty, kcal, protein FROM food_items;
+  CREATE VIEW weight_weekly AS SELECT date(date, 'weekday 0', '-6 days') AS week_start, ROUND(AVG(kg), 2) AS avg_kg, MIN(kg) AS min_kg, MAX(kg) AS max_kg, COUNT(*) AS weigh_ins FROM weight GROUP BY week_start;
 `);
 db.exec(`
   CREATE INDEX log_date ON daily_log(date); CREATE INDEX log_habit ON daily_log(habit_id);
@@ -229,13 +254,18 @@ sheet('Tasks', tasks.slice().sort((a, b) => b.due.localeCompare(a.due)), [['task
   ['window_closes', 'Closes'], ['status', 'Status'], ['category', 'Category']], {widths: {task: 24}});
 sheet('Goals', goals.slice().reverse(), [['period', 'Period'], ['habit', 'Habit'], ['target', 'Target'], ['done', 'Done'], ['met', 'Met (1/0)']], {widths: {period: 18, habit: 22}});
 sheet('Log', log.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['habit', 'Habit'], ['category', 'Category'], ['routine', 'Routine'], ['status', 'Status'], ['done', 'Done (1/0)']], {widths: {date: 12, habit: 24, category: 18}});
-if (nutrition.length) sheet('Food', nutrition.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['kcal', 'Calories'], ['kcal_goal', 'Goal'], ['protein', 'Protein (g)'], ['protein_goal', 'Goal (g)'], ['items', 'Items']], {widths: {date: 12}});
-if (foodLog.length) sheet('Food items', foodLog.slice().reverse(), [['date', 'Date'], ['food', 'Food'], ['portion', 'Portion'], ['qty', 'Qty'], ['kcal', 'Calories'], ['protein', 'Protein (g)']], {widths: {date: 12, food: 26, portion: 18}});
+if (nutrition.length) sheet('Food', nutrition.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['kcal', 'Calories'], ['kcal_goal', 'Target'], ['kcal_pct', '% of target'],
+  ['protein', 'Protein (g)'], ['protein_goal', 'Target (g)'], ['carbs', 'Carbs (g)'], ['carbs_goal', 'Target (g)'], ['fat', 'Fat (g)'], ['fat_goal', 'Target (g)'],
+  ['entries', 'Meals logged'], ['low_confidence', 'Low-confidence']], {pctCols: ['kcal_pct'], widths: {date: 12},
+  note: 'Days with nothing logged are left out (missing, not zero). Blank carbs/fat = some items were logged without them.'});
+if (foodItems.length) sheet('Food items', foodItems.slice().reverse(), [['date', 'Date'], ['time', 'Time'], ['meal', 'Meal'], ['food', 'Food'], ['grams', 'Grams'], ['portion', 'Portion'],
+  ['kcal', 'Calories'], ['protein', 'Protein (g)'], ['carbs', 'Carbs (g)'], ['fat', 'Fat (g)'], ['source', 'Source'], ['confidence', 'Confidence']], {widths: {date: 12, food: 26, portion: 18}});
 if (sets.length) sheet('Workouts', sets.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['exercise', 'Exercise'], ['set', 'Set'], ['reps', 'Reps'], ['kg', 'kg'], ['volume', 'Volume (kg)']], {widths: {date: 12, exercise: 24}});
 if (work.length) sheet('Work', work.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['type', 'Type'], ['hours', 'Hours'], ['focus', 'Focus (1-5)'], ['notes', 'Notes']], {widths: {date: 12, notes: 60}});
 if (healthRows.length) sheet('Health', healthRows.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['steps', 'Steps'], ['active_kcal', 'Active kcal'],
   ['resting_kcal', 'Resting kcal'], ['total_burn', 'Burned'], ['kcal_eaten', 'Eaten'], ['balance', 'Eaten − burned'], ['exercise_min', 'Exercise min'], ['resting_hr', 'Resting HR']], {widths: {date: 12}});
-if (weight.length) sheet('Weight', weight.slice().reverse(), [['date', 'Date'], ['kg', 'kg']], {widths: {date: 12}});
+if (weight.length) sheet('Weight', weight.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['kg', 'kg'], ['avg_7d', '7-day avg'], ['source', 'Source'], ['note', 'Note']],
+  {widths: {date: 12, source: 14, note: 30}});
 await wb.xlsx.writeFile(path.join(outDir, 'habit-rings.xlsx'));
 
-console.log(`export: ${days.length} days, ${habits.length} habits, ${log.length} log rows, ${tasks.length} task cycles, ${goals.length} goal periods, ${bonus.length} bonus ticks, ${logDays.length} log days → ${outDir}`);
+console.log(`export: ${days.length} days, ${habits.length} habits, ${log.length} log rows, ${tasks.length} task cycles, ${goals.length} goal periods, ${bonus.length} bonus ticks, ${logDays.length} log days, ${foodRows.length} food entries${skipped ? ` (${skipped} invalid skipped)` : ''}, ${weight.length} weigh-ins → ${outDir}`);

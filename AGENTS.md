@@ -8,13 +8,14 @@ This public repo (`habit-rings`) only holds the app code; it has no copy of the 
 # from this repo's folder (data/ is gitignored here)
 [ -d data ] || gh repo clone naveendas96/habit-rings-data data
 git -C data pull
+# (if gh can't clone: git clone https://github.com/naveendas96/habit-rings-data data)
 # … edit data/habits.json …
 HABITS="$PWD/data/habits.json" node scripts/test-core.mjs && node scripts/build-ics.mjs data/habits.json /tmp/test.ics
 git -C data commit -am "Habits: <what changed>" && git -C data push
 ```
 
 The app picks up the change on its next refresh. The calendar feed rebuilds every hour (or run
-`gh workflow run deploy.yml -R naveendas96/habit-rings` to update it now). Ticks live in `checks.json` and one-day snoozes in `snoozes.json` (`{"YYYY-MM-DD": {"habit-id": "evening"}}`) in the same
+`gh workflow run deploy.yml -R naveendas96/habit-rings` to update it now). Food and weigh-ins have their own files and a checked way to add them: see **Food & body weight** below. Ticks live in `checks.json` and one-day snoozes in `snoozes.json` (`{"YYYY-MM-DD": {"habit-id": "evening"}}`) in the same
 private repo: the app writes both, never edit them.
 
 **Stats questions** ("how consistent was I with supplements this month?"): query `data/reports/habit-rings.db`
@@ -84,38 +85,98 @@ Recurring-task defaults (lead/grace days): week 1/1, 2weeks 2/2, month 3/3, quar
 A task shows in the app's **Due** section from `due - lead` to `due + grace`, then closes automatically (missed if not ticked).
 While it is open and not ticked, it sends a push nudge 3 times a day (morning, afternoon and evening routine times).
 
-## Daily log: food & calories, workout, work, weight (`data/log.json`)
+## Food & body weight (`data/food.json`, `data/weight.json`)
 
-The app's **Log** tab writes this file; agents may add to it too (pull first, then commit and push inside `data`).
+Food and weigh-ins have their own files next to `habits.json`. The app's **Food** tab shows them (today's meals, totals vs. targets,
+a 14-day trend, a weight chart) and the hourly export turns them into the `food_entries`, `food_items`, `nutrition_daily` and `weight` tables.
+A file that isn't there yet is created by the first entry. Older food and weight in `log.json` (`days[date].food`, `days[date].weight`)
+are still shown and exported but are **read-only history: never add new food or weight to `log.json`.**
+
+```jsonc
+// food.json
+{
+  "version": 1,
+  "targets": { "kcal": 2200, "protein": 160, "carbs": 230, "fat": 70 },   // the user sets these in Settings; don't change them unless asked
+  "entries": [
+    {
+      "id": "2026-12-15T1310-k3f9",      // unique; the CLI makes it from date + time
+      "date": "2026-12-15",              // when it was EATEN (Asia/Kolkata), not when it was logged
+      "time": "13:10",                   // 24 h
+      "meal": "lunch",                   // breakfast | lunch | snack | dinner (the CLI picks it from the time if left out)
+      "source": "photo",                 // photo (the user sent a picture) | text (described in words) | app (typed in the app)
+      "confidence": "medium",            // high: weighed or packet label · medium: clear photo/exact words · low: portion or oil guessed
+      "note": "rice from plate size, ~2 tsp oil in the curry",   // what the estimate assumed
+      "items": [                         // numbers are for the amount EATEN, not per 100 g and not per portion
+        { "name": "Rice, cooked", "grams": 180, "kcal": 234, "protein": 4.9, "carbs": 51, "fat": 0.5 },
+        { "name": "Chicken curry", "grams": 200, "portion": "1 katori", "kcal": 330, "protein": 28, "carbs": 9, "fat": 20 }
+      ]
+    }
+  ]
+}
+// weight.json: one entry per date (a second weigh-in the same day replaces the first)
+{ "version": 1, "entries": [ { "date": "2026-12-15", "kg": 87.2, "time": "07:10", "source": "scale", "note": "after waking" } ] }
+```
+
+For `photo` and `text` entries every item needs `grams`, `kcal`, `protein`, `carbs` and `fat`, and the entry needs `confidence`.
+The checks also refuse physically impossible items (protein + carbs + fat heavier than the food) and warn when kcal is far from
+4·protein + 4·carbs + 9·fat.
+
+**Adding an entry safely, every time:**
+```bash
+# from the habit-rings folder; the private repo is cloned in data/
+git -C data pull --rebase
+node scripts/log-entry.mjs food data/food.json '{"date":"2026-12-15","time":"13:10","source":"photo","confidence":"medium","note":"…","items":[…]}'
+node scripts/log-entry.mjs weight data/weight.json '{"date":"2026-12-15","kg":87.2,"time":"07:10","source":"chat"}'
+node scripts/log-entry.mjs check data            # validates both files; exit code 1 = something is wrong
+git -C data add food.json weight.json && git -C data commit -m "Food: 2026-12-15 lunch – rice, chicken curry (photo, medium)" && git -C data push
+```
+- **Use the CLI, not a hand edit.** It checks the entry with the same rules as the app (`food.js`), writes 2-space JSON and
+  leaves the file untouched if anything is wrong. Pass `-` instead of the JSON to read it from stdin (handy for long entries).
+- **Never hand-merge a conflict in these files.** If `git push` is rejected (the app or the Health shortcut committed meanwhile):
+  `git -C data pull --rebase`. If that reports a conflict: `git -C data rebase --abort && git -C data reset --hard origin/main`, run the same
+  `log-entry` command again (it re-reads the fresh file), commit and push. The CLI refuses an id that's already there, so re-running is safe.
+- **Commit messages:** `Food: <date> <meal> – <items> (<source>, <confidence>)` and `Weight: <date> <kg> kg`,
+  e.g. `Food: 2026-12-15 lunch – rice, chicken curry (photo, medium)`. The app writes the same format with `(app)`.
+- **Never** delete or rewrite entries you didn't just add, unless the user asks. To fix your own mistake, remove that entry by `id` and add a corrected one.
+
+**Logging food from a photo or description** (the user sends a picture of the plate or says "had 2 dosas and chutney"):
+1. Identify each item and estimate its weight in grams (use the plate, katori ≈ 150 g, hand or spoon for scale). Use typical Indian home or restaurant values.
+2. If a guess would move the total by more than ~100 kcal (portion size, oil/ghee, rice vs. extra rice, sugar in tea, fried vs. grilled, which curry), **ask 1–3 short questions first** with likely options, then log.
+3. Write one entry per meal with all its items. Set `confidence` honestly and say in `note` what you assumed: a low-confidence entry is flagged in the app and the export, so it can be corrected.
+4. Reply with each item's kcal and protein, the day's totals vs. `targets`, and what's left. The CLI prints the day totals for you.
+
+**Weigh-ins** ("87.2 this morning"): `log-entry weight` with `"source": "chat"` (or `"scale"`, `"trainerize"`). The Apple Health shortcut adds
+`"source": "apple-health"` only on days that don't have a weigh-in yet.
+
+**Stats questions** ("how many calories did I average this week?", "how's my weight trending?"): `nutrition_daily`, `nutrition_weekly`,
+`food_items` (filter `confidence = 'low'` to see shaky estimates), `weight` (with `avg_7d`), `weight_weekly`. Days with nothing logged are
+missing from `nutrition_daily`, not zero: say how many days an average covers.
+
+## Daily log: workout, work, Apple Health (`data/log.json`)
+
+The app's **Log** tab writes this file; agents may add workouts and work to it too (pull first, then commit and push inside `data`).
+Food and weight **no longer go here** (see above); the old `goals`, `foods`, `food` and `weight` fields stay as history.
 
 ```jsonc
 {
-  "goals": { "kcal": 1800, "protein": 120 },          // daily targets (user sets them in the app)
+  "goals": { "kcal": 1800, "protein": 120 },          // OLD daily targets: still used when food.json has no target for that macro
   "workTypes": ["Office", "WFH", "Travel", "Leave", "Weekend"],
-  "foods": [                                            // saved foods: one tap in the app. Values are per portion.
+  "foods": [                                            // saved foods for one-tap adding in the app (values per portion). The app keeps this list.
     { "id": "idli", "name": "Idli", "kcal": 40, "protein": 2, "unit": "1 piece", "est": true }
   ],
   "days": {
     "2026-12-09": {
-      "food":    [ { "name": "Idli", "kcal": 40, "protein": 2, "qty": 3, "unit": "1 piece" } ],   // kcal/protein per portion; qty defaults to 1
       "workout": [ { "name": "Bench press", "sets": [ { "reps": 10, "kg": 40 } ] } ],
       "work":    { "type": "Office", "hours": 8.5, "focus": 4, "notes": "…" },                     // focus 1–5
-      "weight":  72.4,                                                                               // kg, morning
-      "health":  { "steps": 10234, "activeKcal": 620, "restingKcal": 1850, "exerciseMin": 48, "restingHR": 61, "updated": "23:30" }
+      "health":  { "steps": 10234, "activeKcal": 620, "restingKcal": 1850, "exerciseMin": 48, "restingHR": 61, "updated": "23:30" },
                  // written by the "Habit Rings Health" iPhone Shortcut + Scriptable (health-sync.js); don't edit by hand
+      "food": [ … ], "weight": 72.4                     // OLD: read-only history, don't add new ones
     }
   }
 }
 ```
 
-**Trainerize sync** (user says "sync Trainerize"): the coach's app is the source of truth for workouts and weigh-ins. The user stays signed in in the side browser (never type their password). Read completed workouts from the dashboard (open the "Completed" workout: exercises with sets as reps × kg) and weigh-ins from Progress → Biometrics → Body Weight. Write them to `days[<date>].workout` plus `"session": {"name", "source": "trainerize", "start", "minutes", "rpe"}`, and weights to `days[<date>].weight` with `"weightSource": "trainerize"`. Replace a day's workout only if it came from Trainerize or is empty.
-
-**Logging food from a photo or description** (the user sends a picture of the plate or says "had 2 dosas and chutney"):
-1. Identify each item and estimate the portion (use the plate/katori/hand for scale). Use typical Indian home or restaurant values.
-2. If a guess would move the total by more than ~100 kcal (portion size, oil/ghee, rice vs. extra rice, sugar in tea, fried vs. grilled, which curry), **ask 1–3 short questions first** with likely options, then log.
-3. Add one `food` entry per item to `days[<date>]` (date = when it was eaten, Asia/Kolkata), with per-portion `kcal`/`protein`, `qty` and `unit`. Add new items to `foods` with `"est": true` so they become one-tap next time.
-4. Reply with each item's kcal and protein, the day total vs. `goals`, and what's left.
-Never remove or rewrite entries the user made in the app unless they ask.
+**Trainerize sync** (user says "sync Trainerize"): the coach's app is the source of truth for workouts and weigh-ins. The user stays signed in in the side browser (never type their password). Read completed workouts from the dashboard (open the "Completed" workout: exercises with sets as reps × kg) and weigh-ins from Progress → Biometrics → Body Weight. Write them to `days[<date>].workout` plus `"session": {"name", "source": "trainerize", "start", "minutes", "rpe"}`, and weigh-ins to `data/weight.json` with `scripts/log-entry.mjs weight` and `"source": "trainerize"` (commit `Weight: <date> <kg> kg`). Replace a day's workout only if it came from Trainerize or is empty.
 
 ## Rules
 
@@ -130,8 +191,9 @@ Never remove or rewrite entries the user made in the app unless they ask.
 8. If the user's wording is vague ("add gym"), pick sensible defaults and tell them what you picked.
 
 ## Examples of requests
-- "📷 (photo) lunch" / "had 2 chapati, dal and curd" → estimate, ask if unsure, append to `data/log.json` `days[today].food`, reply with totals vs. goal.
-- "how many calories did I average this week?" → query `data/reports/habit-rings.db` (`nutrition_daily`, `nutrition_weekly`; workouts in `workout_sets`/`exercise_best`; `work_log`; `weight`).
+- "📷 (photo) lunch" / "had 2 chapati, dal and curd" → estimate grams and macros, ask if unsure, `scripts/log-entry.mjs food data/food.json …`, commit `Food: …`, reply with totals vs. targets.
+- "weighed 87.2 today" → `scripts/log-entry.mjs weight data/weight.json '{"date":"<today>","kg":87.2,"source":"chat"}'`, commit `Weight: <today> 87.2 kg`.
+- "how many calories did I average this week?" → query `data/reports/habit-rings.db` (`nutrition_daily`, `nutrition_weekly`, `food_items`; `weight`, `weight_weekly`; workouts in `workout_sets`/`exercise_best`; `work_log`).
 
 - "Add creatine every day under supplements" → `"days": "daily"`, `"calendar": false`.
 - "Gym 3 times a week, any day" → `"perWeek": 3`.

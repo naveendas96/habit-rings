@@ -24,6 +24,7 @@ No database and no spreadsheet: plain JSON files in two GitHub repos, with full 
 | App code | this repo `habit-rings`, served by GitHub Pages | public |
 | Your habits (`habits.json`) | `habit-rings-data` | only you |
 | Your ticks (`checks.json`) | `habit-rings-data` | only you |
+| Food (`food.json`) and body weight (`weight.json`) | `habit-rings-data` | only you |
 | Phones registered for reminders (`push/subscriptions.json`) | `habit-rings-data` | only you |
 | Calendar feed | `…/cal/<calendarKey>.ics` on the site | anyone with that exact link |
 | Stats: Excel workbook + SQLite database (`reports/`) | `habit-rings-data`, rebuilt hourly | only you |
@@ -35,9 +36,10 @@ for `habit-rings-data` with **Contents: Read and write** (write is for saving th
 
 ## Stats (Excel + database)
 `.github/workflows/export.yml` runs hourly. It builds `reports/habit-rings.xlsx` (sheets: Overview, Daily, Habits,
-Categories, Tasks, Goals, Log) and `reports/habit-rings.db` (SQLite: tables `daily_log`, `daily_summary`,
-`category_daily`, `habit_stats`, `goals`, `tasks`, `habits`, `categories`; views `weekly`, `monthly`,
-`category_monthly`, `weekday_rates`) and commits them to the private repo. Run now: `gh workflow run export.yml`.
+Categories, Tasks, Goals, Log, Food, Food items, Weight, …) and `reports/habit-rings.db` (SQLite: tables `daily_log`, `daily_summary`,
+`category_daily`, `habit_stats`, `goals`, `tasks`, `habits`, `categories`, `food_entries`, `food_items`, `nutrition_daily`, `weight`,
+`workout_sets`, `work_log`, `health`; views `weekly`, `monthly`, `category_monthly`, `weekday_rates`, `nutrition_weekly`, `weight_weekly`,
+`food_log`, `exercise_best`) and commits them to the private repo. Run now: `gh workflow run export.yml`.
 Locally: `npm run export` (with the private repo cloned in `data/`).
 
 ## Calendar
@@ -52,8 +54,15 @@ Open recurring tasks nudge 3 times a day (morning, afternoon, evening) until tic
 The private key is the repo secret `VAPID_PRIVATE_KEY`; the public key is in `core.js`.
 Send a test: `gh workflow run reminders.yml -f test=true`.
 
+## Food & body weight
+The **Food** tab shows the day's meals (grams, kcal, protein, carbs, fat, where each estimate came from and how sure it is),
+totals against the daily targets you set in Settings, a 14-day calorie trend and a body-weight chart with a 7-day average.
+Agents log entries with `node scripts/log-entry.mjs food|weight|check …`, which checks them with the same rules as the app
+(`food.js`); see AGENTS.md. Older food and weight in `log.json` still show up and are exported, read-only.
+
 ## Code layout
 - `core.js`: scheduling logic (cycles, routines, reminders), shared by the app and the scripts. Tests: `npm test`.
+- `food.js`: food & weight schema, checks, totals and averages, shared by the app, chat, the export and `scripts/log-entry.mjs`.
 
 ## Roadmap: one app for every device
 1. **Now:** a web app (PWA). Host it and use Add to Home Screen on iPhone. Mac, Windows and Android browsers work too.

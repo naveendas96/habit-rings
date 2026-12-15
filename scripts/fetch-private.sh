@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pulls the private files (habits.json, checks.json, push/subscriptions.json) from <this repo>-data into the
+# Pulls the private files (habits.json, checks.json, log.json, food.json, weight.json, push/subscriptions.json) from <this repo>-data into the
 # working directory. Needs GH_TOKEN = a fine-grained token with Contents: read on that repo
 # (repo secret DATA_TOKEN; the export job also needs write). Exits 3 if the token is missing, so callers can decide what to skip.
 set -euo pipefail
@@ -10,6 +10,8 @@ get habits.json > habits.json
 get checks.json > checks.json 2>/dev/null || echo '{}' > checks.json
 get snoozes.json > snoozes.json 2>/dev/null || echo '{}' > snoozes.json
 get log.json > log.json 2>/dev/null || echo '{}' > log.json
+get food.json > food.json 2>/dev/null || echo '{}' > food.json
+get weight.json > weight.json 2>/dev/null || echo '{}' > weight.json
 mkdir -p push
 get push/subscriptions.json > push/subscriptions.json 2>/dev/null || echo '[]' > push/subscriptions.json
 echo "fetched habits.json ($(node -e "console.log(JSON.parse(require('fs').readFileSync('habits.json')).habits.length)") habits) from $repo"
