@@ -14,7 +14,7 @@ git -C data commit -am "Habits: <what changed>" && git -C data push
 ```
 
 The app picks up the change on its next refresh. The calendar feed rebuilds every hour (or run
-`gh workflow run deploy.yml -R naveendas96/habit-rings` to update it now). Ticks live in `checks.json` and one-day snoozes in `snoozes.json` (`{"YYYY-MM-DD": {"habit-id": "evening"}}`) in the same
+`gh workflow run deploy.yml -R naveendas96/habit-rings` to update it now). Food, reference foods and body weight live in `food-log.json`, `foods.json` and `weight.json` (section below). Ticks live in `checks.json` and one-day snoozes in `snoozes.json` (`{"YYYY-MM-DD": {"habit-id": "evening"}}`) in the same
 private repo: the app writes both, never edit them.
 
 **Stats questions** ("how consistent was I with supplements this month?"): query `data/reports/habit-rings.db`
@@ -84,38 +84,147 @@ Recurring-task defaults (lead/grace days): week 1/1, 2weeks 2/2, month 3/3, quar
 A task shows in the app's **Due** section from `due - lead` to `due + grace`, then closes automatically (missed if not ticked).
 While it is open and not ticked, it sends a push nudge 3 times a day (morning, afternoon and evening routine times).
 
-## Daily log: food & calories, workout, work, weight (`data/log.json`)
+## Food & body weight (`data/food-log.json`, `data/foods.json`, `data/weight.json`)
 
-The app's **Log** tab writes this file; agents may add to it too (pull first, then commit and push inside `data`).
+These files live in the private data repo, next to `habits.json` (paths below are relative to it; from this repo they are under `data/`).
+
+The user sends a photo of a plate, a photo of a nutrition label, or words ("had 2 chapati and dal at 1"),
+or says "weighed 86.4 this morning". You look up the nutrition, append an entry, commit and push. The app's
+**Log → Food & weight** view shows the meals, the day's totals against the targets, a 14-day trend and the weight chart.
+
+### Looking up nutrition: in this order, stop at the first that fits
+1. **`foods.json` first.** Search `name` and `aliases`, case-insensitive (`node -e` or `grep -i`). If the food is
+   there, `value = per100g × grams / 100` for each of kcal, protein, carbs, fat, set the item's `food` to its id and
+   `source` to its `source.db`. Don't look it up again: this keeps repeat meals consistent from day to day.
+2. **A trusted database**, then save the result to `foods.json` (below) so step 1 finds it next time:
+   - **Indian foods: IFCT 2017** (Indian Food Composition Tables, National Institute of Nutrition, Hyderabad).
+     Cite the food's code in the tables. IFCT is mostly raw ingredients: for a cooked dish (dal, sabzi, curry) build it
+     from the recipe's ingredients with IFCT values and say so in `note`, or use step 3.
+   - **Everything else, and raw ingredients: USDA FoodData Central** (prefer *Foundation* or *SR Legacy* records over
+     *Branded*). API: `https://api.nal.usda.gov/fdc/v1/foods/search?query=<food>&api_key=DEMO_KEY`; energy is nutrient
+     1008 (kcal), protein 1003, fat 1004, carbohydrate 1005, all per 100 g. Cite the `fdcId`.
+   - **Packaged items: the label in the photo** wins (it is the exact product; read "per 100 g", not "per serving").
+     No label? **Open Food Facts** by barcode: `https://world.openfoodfacts.org/api/v2/product/<barcode>.json` →
+     `nutriments["energy-kcal_100g"]`, `proteins_100g`, `carbohydrates_100g`, `fat_100g`. Cite the barcode.
+3. **Web search**, last: the brand's or restaurant's own nutrition page first. `source.db` = `"web: <site>"`,
+   confidence at most medium.
+If your session can't reach a site (sandboxed network), say so and use the next step; never present a remembered
+value as a looked-up one. Use `"estimate"` as the source when nothing was looked up, and `low` confidence.
+
+**Raw vs cooked is the biggest error source.** 100 g raw rice ≈ 300 g cooked; 100 g raw dal ≈ 250 g cooked; raw
+chicken loses about a quarter of its weight. Match the reference's state to what was eaten, or convert and say so in `note`.
+**Hidden fat is the second:** 1 tsp oil or ghee ≈ 5 g ≈ 45 kcal; restaurant curries often carry 2–4 tsp per serving.
+
+### Logging a meal
+1. Identify each item and its grams. Photo: use the plate, katori (≈150 ml), spoon or hand for scale. Words: typical
+   portions (chapati ≈ 40 g, katori dal ≈ 150 g, cup cooked rice ≈ 160 g, one egg ≈ 50 g).
+2. If one guess would move the meal by more than ~100 kcal (portion, oil or ghee, fried vs grilled, sugar in tea,
+   how much rice), **ask 1–3 short questions first**, with likely options. Then log.
+3. Append **one entry per meal** to `food-log.json → entries` (never edit or reorder other entries):
+   date and time when it was eaten (Asia/Kolkata), `meal`, `method` (`photo` / `label` / `text`), and `confidence`.
+4. Run `node scripts/check-data.mjs`, commit, push (below).
+5. Reply: each item's grams, kcal and protein; the day's totals against `targets` (kcal, protein, carbs, fat); what is left.
+
+**Confidence** starts with `high`, `medium` or `low`, then a few words on why:
+- `high`: label or weighed food, values from a database or `foods.json`.
+- `medium`: database values, portion estimated from words or a clear photo.
+- `low`: mixed dish from a photo, unknown oil or recipe, or an estimate without a database.
+
+### `food-log.json`
+```jsonc
+{
+  "version": 1,
+  "targets": { "kcal": 2200, "protein": 160, "carbs": 220, "fat": 70 },   // daily; the user sets them in the app's Settings. null = no target
+  "entries": [
+    {
+      "id": "2026-12-15-1310-lunch",          // unique: date-HHMM-meal, add -2 if taken
+      "date": "2026-12-15", "time": "13:10",   // when it was eaten, Asia/Kolkata
+      "meal": "lunch",                          // breakfast | lunch | snack | dinner
+      "method": "photo",                        // photo | label | text (app = typed in the app)
+      "confidence": "medium: portion from photo, ghee in dal unknown",
+      "by": "claude",                           // who logged it
+      "note": "dal built from IFCT raw toor dal ×0.4 + 1 tsp ghee",   // optional
+      "items": [                                // values for the grams eaten, not per 100 g
+        { "name": "Chapati", "food": "chapati-whole-wheat", "grams": 80, "kcal": 240, "protein": 7.6, "carbs": 41.6, "fat": 4.4, "source": "IFCT 2017" },
+        { "name": "Toor dal", "grams": 150, "kcal": 165, "protein": 9.1, "carbs": 22.5, "fat": 4.6, "source": "IFCT 2017" }
+      ]
+    }
+  ]
+}
+```
+Round kcal to whole numbers and grams of protein, carbs and fat to one decimal. `food` (the `foods.json` id) is
+optional. To fix an entry, edit only that entry; to remove one, delete only that entry. Entries typed in the app may lack
+`grams`, `carbs` or `fat`; leave them.
+
+### `foods.json`: reference values per 100 g, reused for repeat meals
+```jsonc
+{
+  "version": 1,
+  "foods": [
+    {
+      "id": "chapati-whole-wheat",              // kebab-case, never change it once used
+      "name": "Chapati (whole wheat)",
+      "aliases": ["roti", "phulka"],
+      "per100g": { "kcal": 300, "protein": 9.5, "carbs": 52, "fat": 5.5, "fiber": 9 },   // fiber optional
+      "portions": [ { "label": "1 medium", "g": 40 } ],   // optional, typical servings
+      "source": { "db": "IFCT 2017", "code": "<IFCT code>", "url": "…" },   // db: IFCT 2017 | USDA FDC | Open Food Facts | label | web: <site> | estimate
+      "added": "2026-12-15", "by": "claude",
+      "note": "cooked, without ghee"           // say raw or cooked
+    }
+  ]
+}
+```
+(The numbers above show the format; look up real ones.) Save only values you looked up, with their source.
+Don't overwrite a food with a different source's numbers; add a second one (e.g. `-usda`) and say so.
+
+### `weight.json`
+```jsonc
+{ "version": 1, "entries": [ { "date": "2026-12-15", "kg": 86.4, "time": "07:05", "source": "claude" } ] }
+```
+One entry per date, in kg with one decimal (convert pounds: lb × 0.4536). If the date already has one, replace it only
+when the user says the new number is right. `source`: `claude`, `app`, `apple-health`, `trainerize`.
+The app's chart shows each weigh-in and a smoothed trend (water swings the scale ±1 kg day to day).
+
+### Saving safely
+```bash
+[ -d data ] || gh repo clone naveendas96/habit-rings-data data
+git -C data pull --rebase               # always first: the app and the Apple Health job commit too
+# … append the entry to data/food-log.json (and any new foods to data/foods.json) …
+node data/scripts/check-data.mjs        # must print ok; check warnings (kcal far from 4·P + 4·C + 9·F means a wrong portion or per-serving value)
+git -C data add food-log.json foods.json weight.json
+git -C data commit -m "Food: lunch 2026-12-15, chapati 80 g + toor dal 150 g (405 kcal)"
+git -C data push || { git -C data pull --rebase && node data/scripts/check-data.mjs && git -C data push; }
+```
+If the rebase stops on a conflict: `git -C data rebase --abort && git -C data reset --hard origin/main`, then make your edit again
+on the fresh files. Never commit conflict markers or hand-merge JSON.
+
+Commit messages, one change per commit:
+- `Food: <meal> <date>, <items with grams> (<kcal> kcal)`
+- `Food: fix <item> in <meal> <date> (<what changed>)` · `Food: remove <item> from <meal> <date>`
+- `Foods: add <name> (<db> <code>)`
+- `Weight: <kg> kg on <date>`
+- `Food targets: <what changed>` (only when the user asks)
+
+## Workouts, work, Apple Health (`data/log.json`)
+
+The app's **Log → Training & work** view writes this file; agents may add to it too (pull first, then commit and push).
 
 ```jsonc
 {
-  "goals": { "kcal": 1800, "protein": 120 },          // daily targets (user sets them in the app)
   "workTypes": ["Office", "WFH", "Travel", "Leave", "Weekend"],
-  "foods": [                                            // saved foods: one tap in the app. Values are per portion.
-    { "id": "idli", "name": "Idli", "kcal": 40, "protein": 2, "unit": "1 piece", "est": true }
-  ],
   "days": {
     "2026-12-09": {
-      "food":    [ { "name": "Idli", "kcal": 40, "protein": 2, "qty": 3, "unit": "1 piece" } ],   // kcal/protein per portion; qty defaults to 1
       "workout": [ { "name": "Bench press", "sets": [ { "reps": 10, "kg": 40 } ] } ],
       "work":    { "type": "Office", "hours": 8.5, "focus": 4, "notes": "…" },                     // focus 1–5
-      "weight":  72.4,                                                                               // kg, morning
       "health":  { "steps": 10234, "activeKcal": 620, "restingKcal": 1850, "exerciseMin": 48, "restingHR": 61, "updated": "23:30" }
-                 // written by the "Habit Rings Health" iPhone Shortcut + Scriptable (health-sync.js); don't edit by hand
+                 // written by the "Habit Rings Health" iPhone Shortcut; don't edit by hand
     }
   }
 }
 ```
+Older days also hold `food`, `weight`, and top-level `goals` / `foods`: the app still shows them, read-only. Don't add new ones there.
 
-**Trainerize sync** (user says "sync Trainerize"): the coach's app is the source of truth for workouts and weigh-ins. The user stays signed in in the side browser (never type their password). Read completed workouts from the dashboard (open the "Completed" workout: exercises with sets as reps × kg) and weigh-ins from Progress → Biometrics → Body Weight. Write them to `days[<date>].workout` plus `"session": {"name", "source": "trainerize", "start", "minutes", "rpe"}`, and weights to `days[<date>].weight` with `"weightSource": "trainerize"`. Replace a day's workout only if it came from Trainerize or is empty.
-
-**Logging food from a photo or description** (the user sends a picture of the plate or says "had 2 dosas and chutney"):
-1. Identify each item and estimate the portion (use the plate/katori/hand for scale). Use typical Indian home or restaurant values.
-2. If a guess would move the total by more than ~100 kcal (portion size, oil/ghee, rice vs. extra rice, sugar in tea, fried vs. grilled, which curry), **ask 1–3 short questions first** with likely options, then log.
-3. Add one `food` entry per item to `days[<date>]` (date = when it was eaten, Asia/Kolkata), with per-portion `kcal`/`protein`, `qty` and `unit`. Add new items to `foods` with `"est": true` so they become one-tap next time.
-4. Reply with each item's kcal and protein, the day total vs. `goals`, and what's left.
-Never remove or rewrite entries the user made in the app unless they ask.
+**Trainerize sync** (user says "sync Trainerize"): the coach's app is the source of truth for workouts and weigh-ins. The user stays signed in in the side browser (never type their password). Read completed workouts from the dashboard (open the "Completed" workout: exercises with sets as reps × kg) and weigh-ins from Progress → Biometrics → Body Weight. Write workouts to `log.json → days[<date>].workout` plus `"session": {"name", "source": "trainerize", "start", "minutes", "rpe"}`, and weigh-ins to `weight.json` with `"source": "trainerize"` (replacing that date's entry). Replace a day's workout only if it came from Trainerize or is empty.
 
 ## Rules
 
@@ -130,8 +239,10 @@ Never remove or rewrite entries the user made in the app unless they ask.
 8. If the user's wording is vague ("add gym"), pick sensible defaults and tell them what you picked.
 
 ## Examples of requests
-- "📷 (photo) lunch" / "had 2 chapati, dal and curd" → estimate, ask if unsure, append to `data/log.json` `days[today].food`, reply with totals vs. goal.
-- "how many calories did I average this week?" → query `data/reports/habit-rings.db` (`nutrition_daily`, `nutrition_weekly`; workouts in `workout_sets`/`exercise_best`; `work_log`; `weight`).
+- "📷 (photo) lunch" / "had 2 chapati, dal and curd" → `data/foods.json`, then IFCT/USDA, ask if unsure, append one entry to `data/food-log.json`, reply with totals vs. targets.
+- "📷 (label photo) protein bar, ate half" → read per 100 g off the label, add to `data/foods.json` (`db: "label"`), log grams eaten with `method: "label"`, `high` confidence.
+- "86.4 this morning" → `data/weight.json` entry for today, `source: "claude"`; reply with the change since the last weigh-in.
+- "how many calories did I average this week?" → query `data/reports/habit-rings.db` (`nutrition_daily` with carbs, fat and targets, `nutrition_weekly`, `meal_daily`, items in `food_log`, meals in `food_entries`, reference `foods`; `weight` with `trend_kg`, `weight_weekly`; workouts in `workout_sets`/`exercise_best`; `work_log`).
 
 - "Add creatine every day under supplements" → `"days": "daily"`, `"calendar": false`.
 - "Gym 3 times a week, any day" → `"perWeek": 3`.

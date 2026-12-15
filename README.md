@@ -24,6 +24,8 @@ No database and no spreadsheet: plain JSON files in two GitHub repos, with full 
 | App code | this repo `habit-rings`, served by GitHub Pages | public |
 | Your habits (`habits.json`) | `habit-rings-data` | only you |
 | Your ticks (`checks.json`) | `habit-rings-data` | only you |
+| Food log, reference foods, body weight (`food-log.json`, `foods.json`, `weight.json`) | `habit-rings-data` | only you |
+| Workouts, work, Apple Health (`log.json`) | `habit-rings-data` | only you |
 | Phones registered for reminders (`push/subscriptions.json`) | `habit-rings-data` | only you |
 | Calendar feed | `…/cal/<calendarKey>.ics` on the site | anyone with that exact link |
 | Stats: Excel workbook + SQLite database (`reports/`) | `habit-rings-data`, rebuilt hourly | only you |
@@ -35,9 +37,10 @@ for `habit-rings-data` with **Contents: Read and write** (write is for saving th
 
 ## Stats (Excel + database)
 `.github/workflows/export.yml` runs hourly. It builds `reports/habit-rings.xlsx` (sheets: Overview, Daily, Habits,
-Categories, Tasks, Goals, Log) and `reports/habit-rings.db` (SQLite: tables `daily_log`, `daily_summary`,
-`category_daily`, `habit_stats`, `goals`, `tasks`, `habits`, `categories`; views `weekly`, `monthly`,
-`category_monthly`, `weekday_rates`) and commits them to the private repo. Run now: `gh workflow run export.yml`.
+Categories, Tasks, Goals, Log, Food, Food items, Foods, Weight, Workouts, Work, Health) and `reports/habit-rings.db`
+(SQLite: tables `daily_log`, `daily_summary`, `category_daily`, `habit_stats`, `goals`, `tasks`, `habits`, `categories`,
+`nutrition_daily`, `food_entries`, `food_log`, `foods`, `weight`, `workout_sets`, `work_log`, `health`; views `weekly`, `monthly`,
+`category_monthly`, `weekday_rates`, `nutrition_weekly`, `meal_daily`, `weight_weekly`, `exercise_best`) and commits them to the private repo. Run now: `gh workflow run export.yml`.
 Locally: `npm run export` (with the private repo cloned in `data/`).
 
 ## Calendar
@@ -54,6 +57,13 @@ Send a test: `gh workflow run reminders.yml -f test=true`.
 
 ## Code layout
 - `core.js`: scheduling logic (cycles, routines, reminders), shared by the app and the scripts. Tests: `npm test`.
+- `food.js`: food and weight logic (totals, targets, the weight trend, entry checks, reading older `log.json` values), shared by the app, the chat and the export.
+
+## Food & body weight
+Agents (Claude from your phone, or the in-app ✨ chat) log meals from a photo, a label or a description, looking values up in
+`foods.json` first, then IFCT 2017, USDA FoodData Central or Open Food Facts (rules in `AGENTS.md`). The app's
+**Log → Food & weight** shows today's meals, totals against the targets you set in Settings, a 14-day trend and a body
+weight chart with a smoothed trend line.
 
 ## Roadmap: one app for every device
 1. **Now:** a web app (PWA). Host it and use Add to Home Screen on iPhone. Mac, Windows and Android browsers work too.
