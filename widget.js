@@ -93,6 +93,13 @@ const now = new Date();
 const today = core ? core.keyOf(now) : '';
 const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 const S = core && data ? core.daySummary(data, checks, today, hhmm, snoozes) : null;
+// ring theme (Settings → Ring style): recolour categories from the palette; habits.json colours stay as they are.
+// Widgets can't follow light/dark inside an image, so use the dark palette when iOS reports dark mode, else the deeper one.
+if (S && core.ringColor){
+  let dark = false; try { dark = Device.isUsingDarkAppearance(); } catch {}
+  const order = (data.categories || []).map(c => c.id);
+  for (const x of S.byCat) x.color = core.ringColor(data.settings?.ringTheme, order.indexOf(x.id), x.color, dark);
+}
 const pct = S ? Math.round(S.pct * 100) : 0;
 // today's food: totals, targets (protein can follow weight), what's left, day of the cut
 const FOOD = (() => {
@@ -132,10 +139,10 @@ function ringsImage(size, {mono = false, label = false} = {}){
     : S.byCat.map(x => ({color: x.color, frac: x.done / x.total}));
   const outer = size / 2 - 1, inner = size * (mono ? 0.3 : 0.2);
   const step = Math.min(size * (mono ? 0.2 : 0.095), (outer - inner) / rings.length);
-  const w = step * (mono ? 0.75 : 0.8);
+  const w = step * (mono ? 0.75 : 0.64);                  // thinner rings, visible gaps
   rings.forEach((g, i) => {
     const r = outer - w / 2 - i * step;
-    arc(ctx, c, r, 1, new Color(g.color, mono ? 0.3 : 0.22), w);
+    arc(ctx, c, r, 1, mono ? new Color(g.color, 0.3) : new Color('#8e8e93', 0.2), w);       // neutral track: colour only where there is progress
     if (g.frac > 0) arc(ctx, c, r, Math.min(1, g.frac), new Color(g.color), w, true);
   });
   if (label){

@@ -234,3 +234,24 @@ export function remindersFor(data, k, done = (h, due) => (h.done || []).includes
   }
   return out.sort((a, b) => a.time.localeCompare(b.time));
 }
+
+// ---- ring themes: drawing-only palettes (category colours in habits.json are never changed).
+// Each palette is 7 colours in ring order (outer → inner), chosen so neighbours differ in hue AND lightness,
+// at matched, muted chroma: calm on black, still legible on white. 'classic' = each category's own colour.
+export const RING_THEMES = {
+  jewel:     {name: 'Jewel',     dark: ['#E8A598', '#9DC3A6', '#E6C27A', '#9BA7DB', '#D7A3C8', '#7FC1C4', '#C9B79C'],
+                                   light: ['#C0675A', '#5E9470', '#B98B2E', '#5866AE', '#A2618F', '#3F8E92', '#8E7B5E']},
+  champagne: {name: 'Champagne', dark: ['#F3DDB0', '#E2C48A', '#CFAA68', '#B8904E', '#9E783D', '#846232', '#6C5029'],
+                                   light: ['#8A6A2F', '#A07B38', '#B58D45', '#C59E57', '#D2B06E', '#DDC088', '#E6CFA3']},
+  ocean:     {name: 'Ocean',     dark: ['#9AD1D4', '#7FB2E5', '#A6A1E6', '#86C5A9', '#C5A3E0', '#6F9FC8', '#B7C4D6'],
+                                   light: ['#2F8A90', '#3F78B5', '#6A63BE', '#3F8F6C', '#8A5FB2', '#3D6E98', '#6C7C92']},
+  classic:   {name: 'Vivid (category colours)'}
+};
+export const DEFAULT_RING_THEME = 'jewel';
+// colour for the category at position i (pass i = -1 or a too-big i for "other": it takes the last slot)
+export function ringColor(theme, i, fallback, dark){
+  const t = RING_THEMES[theme || DEFAULT_RING_THEME] || RING_THEMES[DEFAULT_RING_THEME];
+  if (!t.dark) return fallback;
+  const p = dark ? t.dark : t.light;
+  return p[i < 0 ? p.length - 1 : i % p.length];
+}

@@ -305,6 +305,8 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .pastebtn{width:100%;border-radius:14px;background:var(--card)}
 #aiReply{width:100%;box-sizing:border-box;margin-top:8px;border-radius:12px;border:.5px solid var(--line);background:var(--card);color:var(--text);padding:10px;font:13px/1.35 ui-monospace,monospace}
 #aiPreview .err{color:#ff453a;font-size:13px;padding:8px 4px}
+.themes .sw{display:flex;gap:3px;flex:0 0 auto}.themes .sw i{width:14px;height:14px;border-radius:50%;display:block}
+.themes .row.on b{color:var(--accent)}
 .cutbar{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-top:8px}
 .cutbar .grow{flex:1;min-width:0}
 .cutbar b{display:block;font-size:15px}
@@ -529,7 +531,8 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 import {
   VAPID_PUBLIC_KEY, WEEK, PARTS, ANYTIME, CYCLES, keyOf, parseKey, addDays, weekStart, monthStart, monthEnd,
   daysBetween, shortDate, routines, partOf, leadOf, graceOf, cycleAt, nextCycle, cyclesBetween,
-  kind, isGoal, isCycle, active, scheduled, repeatLabel, onInterval, partOn, laterParts, isBonus, bonusOn, bonusPoints
+  kind, isGoal, isCycle, active, scheduled, repeatLabel, onInterval, partOn, laterParts, isBonus, bonusOn, bonusPoints,
+  RING_THEMES, DEFAULT_RING_THEME, ringColor
 } from './core.js';
 import * as F from './food.js';
 
@@ -537,6 +540,20 @@ import * as F from './food.js';
 const $ = s => document.querySelector(s);
 const PALETTE = ['#ff375f','#ff9f0a','#ffd60a','#30d158','#64d2ff','#0a84ff','#5e5ce6','#bf5af2','#ff6482','#ac8e68'];
 const OTHER = {id:'other', name:'Other', icon:'•', color:'#8e8e93'};
+// ring theme: categories are drawn from a curated palette (habits.json colours stay as they are; 'classic' uses them)
+const ringTheme = () => RING_THEMES[Store.settings().ringTheme] ? Store.settings().ringTheme : DEFAULT_RING_THEME;
+function col(c){
+  if (!RING_THEMES[ringTheme()].dark) return c.color;
+  const i = Store.categories().findIndex(x => x.id === c.id);
+  return `var(--ring${i < 0 ? 6 : i % 7})`;
+}
+const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+function applyRingTheme(){
+  const t = RING_THEMES[ringTheme()], el = document.getElementById('ringVars') || document.head.appendChild(Object.assign(document.createElement('style'), {id: 'ringVars'}));
+  if (!t.dark){ el.textContent = ''; return; }
+  const vars = p => p.map((c, i) => `--ring${i}:${c}`).join(';');
+  el.textContent = `:root{${vars(t.light)}}@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){${vars(t.dark)}}}:root[data-theme="dark"]{${vars(t.dark)}}`;
+}
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slug = s => (s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'') || 'item') + '-' + Math.random().toString(36).slice(2,6);
 const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== ''));
@@ -1061,13 +1078,13 @@ const ringPrev = {};
 function renderRings(st){
   const cats = [...Store.categories(), OTHER].filter(c => st.by[c.id]?.total);
   const N = cats.length, outer = 106, avail = 62;
-  const step = N ? Math.min(19, avail / N) : 19, sw = Math.max(6, step - 3.5);
+  const step = N ? Math.min(17, avail / N) : 17, sw = Math.max(4.5, step * 0.64);     // thinner strokes, real gaps between rings
   let html = '';
   cats.forEach((c, i) => {
     const r = outer - sw/2 - i*step, C = 2*Math.PI*r;
     const s = st.by[c.id], p = s.done / s.total, prev = ringPrev[c.id] ?? 0;
-    html += `<circle cx="110" cy="110" r="${r}" fill="none" stroke="${c.color}" stroke-opacity=".2" stroke-width="${sw}"/>
-      <circle class="arc" cx="110" cy="110" r="${r}" fill="none" stroke="${c.color}" stroke-width="${sw}"
+    html += `<circle cx="110" cy="110" r="${r}" fill="none" stroke="var(--chip)" stroke-width="${sw}"/>
+      <circle class="arc" cx="110" cy="110" r="${r}" fill="none" stroke="${col(c)}" stroke-width="${sw}"
         stroke-linecap="${p > 0 || prev > 0 ? 'round' : 'butt'}" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-prev)}"
         data-to="${C*(1-p)}" ${p === 0 && prev === 0 ? 'stroke-opacity="0"' : ''} transform="rotate(-90 110 110)"/>`;
     ringPrev[c.id] = p;
@@ -1079,7 +1096,7 @@ function renderRings(st){
   $('#pctSub').textContent = st.total ? `${st.done} of ${st.total} done` : 'nothing scheduled';
   $('#legend').innerHTML = cats.map(c => {
     const s = st.by[c.id];
-    return `<div><i style="background:${c.color}"></i>${esc(c.name)} <b>${s.done}/${s.total}</b></div>`;
+    return `<div><i style="background:${col(c)}"></i>${esc(c.name)} <b>${s.done}/${s.total}</b></div>`;
   }).join('');
 }
 
@@ -1087,7 +1104,7 @@ function renderRings(st){
 const CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`;
 function habitRow(h, sub, future, done, due){
   const c = Store.cat(h.category);
-  return `<div class="habit${done?' done':''}${future?' locked':''}" data-id="${esc(h.id)}"${due ? ` data-due="${due}"` : ''} role="checkbox" aria-checked="${done}" tabindex="0" style="--c:${c.color}">
+  return `<div class="habit${done?' done':''}${future?' locked':''}" data-id="${esc(h.id)}"${due ? ` data-due="${due}"` : ''} role="checkbox" aria-checked="${done}" tabindex="0" style="--c:${col(c)}">
     <span class="check">${CHECK}</span>
     <span class="hname"><b>${h.icon ? esc(h.icon) + ' ' : ''}${esc(h.name)}</b><small>${sub}</small></span>
     <button class="more" data-edit="${esc(h.id)}" aria-label="Edit ${esc(h.name)}">⋯</button></div>`;
@@ -1172,7 +1189,7 @@ function renderHabits(){
   const row = h => {
     const nc = isCycle(h) ? nextCycle(h, TODAY) : null;
     const extra = nc ? ` · next ${shortDate(nc.due)}` : partLabel(h);
-    return `<button class="row" data-edit="${esc(h.id)}"><span class="dot" style="background:${Store.cat(h.category).color};width:10px;height:10px;flex-basis:10px"></span>
+    return `<button class="row" data-edit="${esc(h.id)}"><span class="dot" style="background:${col(Store.cat(h.category))};width:10px;height:10px;flex-basis:10px"></span>
       <span class="grow"><b>${h.icon ? esc(h.icon) + ' ' : ''}${esc(h.name)}</b><small>${esc(repeatLabel(h) + extra)}${h.end && h.end >= TODAY ? ' · until ' + h.end : ''}${h.start > TODAY ? ' · starts ' + h.start : ''}</small></span>
       ${h.calendar !== false ? '<span class="badge" title="In calendar">📅</span>' : ''}<span class="chev">›</span></button>`;
   };
@@ -1233,19 +1250,19 @@ function renderStats(){
       <div class="heatlegend"><span>Each square is a day · Mon at top</span><span>darker = more done</span></div></div></div>
     <div class="section"><h3>Categories · 30 days</h3>
       <div class="card bars">${cats.map(({c,s}) => `<div class="bar"><div class="lbl"><span>${esc(c.icon)} ${esc(c.name)}</span><b>${pctText(s.pct)}</b></div>
-        <div class="track"><i style="width:${Math.round((s.pct||0)*100)}%;background:${c.color}"></i></div></div>`).join('') || '<div class="empty">No data yet</div>'}</div></div>
+        <div class="track"><i style="width:${Math.round((s.pct||0)*100)}%;background:${col(c)}"></i></div></div>`).join('') || '<div class="empty">No data yet</div>'}</div></div>
     <div class="section"><h3>Habits · 30 days</h3>
-      <div class="card">${habits.map(({h,s,cur,best}) => `<div class="hrow"><span class="dot" style="background:${Store.cat(h.category).color}"></span>
+      <div class="card">${habits.map(({h,s,cur,best}) => `<div class="hrow"><span class="dot" style="background:${col(Store.cat(h.category))}"></span>
         <span class="n">${h.icon ? esc(h.icon)+' ' : ''}${esc(h.name)}</span>
         <span class="v">🔥${cur} · best ${best}</span><span class="v"><b style="color:var(--text)">${pctText(s.pct)}</b></span></div>`).join('') || '<div class="empty">No data yet</div>'}</div></div>
     ${tasks.length ? `<div class="section"><h3>Recurring tasks</h3>
-      <div class="card">${tasks.map(({h,last,ok,tot}) => `<div class="hrow"><span class="dot" style="background:${Store.cat(h.category).color}"></span>
+      <div class="card">${tasks.map(({h,last,ok,tot}) => `<div class="hrow"><span class="dot" style="background:${col(Store.cat(h.category))}"></span>
         <span class="n">${h.icon ? esc(h.icon)+' ' : ''}${esc(h.name)}<br><small style="color:var(--muted)">${CYCLES[h.every].name}</small></span>
         <span class="dots">${last.map(x => `<i class="${x.s}" title="${x.c.due}"></i>`).join('') || '<small style="color:var(--muted)">not due yet</small>'}</span>
         <span class="v"><b style="color:var(--text)">${tot ? `${ok}/${tot}` : '–'}</b></span></div>`).join('')}</div>
       <p class="note">Last 6 cycles: <span style="color:var(--ok)">●</span> done in its window, <span style="color:var(--danger)">●</span> missed (closed without a tick), ○ open now.</p></div>` : ''}
     ${goals.length ? `<div class="section"><h3>Weekly & monthly goals</h3>
-      <div class="card">${goals.map(({h,g,p}) => `<div class="hrow"><span class="dot" style="background:${Store.cat(h.category).color}"></span>
+      <div class="card">${goals.map(({h,g,p}) => `<div class="hrow"><span class="dot" style="background:${col(Store.cat(h.category))}"></span>
         <span class="n">${h.icon ? esc(h.icon)+' ' : ''}${esc(h.name)}</span>
         <span class="v">now ${p.done}/${p.target}</span><span class="v"><b style="color:var(--text)">${g.tot ? `${g.met}/${g.tot}` : '–'}</b> ${g.unit}</span></div>`).join('')}</div>
       <p class="note">Goals met in the last 8 weeks (or months). The current period counts once it's met.</p></div>` : ''}`;
@@ -1607,8 +1624,14 @@ async function renderSettings(){
       <p class="note">The link is private: anyone who has it can see your habit names, so don't share it. Shows your routines, timed habits and recurring task due dates as repeating events. Apple Calendar can alert you too
         (keep “Remove alerts” off when subscribing). Google refreshes subscribed calendars slowly, up to a day.</p></div>
 
+    <div class="section"><h3>Ring style</h3>
+      <div class="card themes">${Object.entries(RING_THEMES).map(([id, t]) => `<button class="row${id === ringTheme() ? ' on' : ''}" data-ringtheme="${id}">
+        <span class="sw">${[0, 1, 2, 3, 4].map(i => `<i style="background:${ringColor(id, i, cats[i]?.color || '#8e8e93', isDark())}"></i>`).join('')}</span>
+        <span class="grow"><b>${esc(t.name)}</b></span>${id === ringTheme() ? '<span class="chev">✓</span>' : ''}</button>`).join('')}</div>
+      <p class="note">Only changes how rings and dots are drawn, on this app and the widget. Your categories keep their own colours.</p></div>
+
     <div class="section"><h3>Categories</h3>
-      <div class="card">${cats.map(c => `<button class="row" data-cat="${esc(c.id)}"><span class="dot" style="background:${c.color};width:12px;height:12px;flex-basis:12px"></span>
+      <div class="card">${cats.map(c => `<button class="row" data-cat="${esc(c.id)}"><span class="dot" style="background:${col(c)};width:12px;height:12px;flex-basis:12px"></span>
         <span class="grow"><b>${esc(c.icon)} ${esc(c.name)}</b></span><span class="chev">›</span></button>`).join('')}
         <button class="row blue" id="newCat">＋ Add category</button></div></div>
 
@@ -1642,6 +1665,7 @@ let widgetCode = null;     // fetched ahead so “Copy” runs inside the tap (i
 const isDayView = () => view === 'today' || view === 'log' || view === 'food';
 function renderDay(center){ view === 'log' ? (renderLog(), center && renderStrip(true)) : view === 'food' ? (renderFood(), center && renderStrip(true)) : renderToday(center); }
 function render(center){
+  applyRingTheme();
   ({today: renderToday, food: renderFood, log: renderLog, habits: renderHabits, stats: renderStats, settings: renderSettings})[view](center);
 }
 function go(v){
@@ -1922,6 +1946,8 @@ $('#view-settings').addEventListener('change', async e => {
 });
 $('#view-settings').addEventListener('click', async e => {
   if (e.target.closest('[data-act="forgetKey"]')){ e.preventDefault(); if (confirm('Remove the Claude API key from this device?')){ localStorage.removeItem('ht.claudeKey'); renderSettings(); } return; }
+  const rt = e.target.closest('[data-ringtheme]');
+  if (rt){ await Store.saveSettings({ringTheme: rt.dataset.ringtheme}, `Ring style: ${RING_THEMES[rt.dataset.ringtheme].name}`); toast('Ring style saved'); render(); return; }
   const c = e.target.closest('[data-cat]'); if (c) return openCat(c.dataset.cat);
   if (e.target.closest('#newCat')) return openCat(null);
   if (e.target.closest('#reload')){ await Store.load(); toast('Habits reloaded'); return render(); }
