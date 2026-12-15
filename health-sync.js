@@ -1,7 +1,7 @@
 // Habit Rings Health for Scriptable (iOS). Don't paste this file: paste health-loader.js.
 // An iPhone Shortcut passes a Dictionary of today's Apple Health totals, e.g.
 //   { steps: 10234, activeKcal: 620, restingKcal: 1850, exerciseMin: 48, restingHR: 61, weight: 87.2, date: "2026-12-09" }
-// It saves them to days[date].health in log.json (private repo), and ticks habits that have a "health" goal
+// It saves them to days[date].health in log.json and the weight to weight.json (private repo), and ticks habits that have a "health" goal
 // in habits.json (e.g. "health": {"steps": 10000}) once the numbers reach it. Uses the widget's token (Keychain).
 const DATA_REPO = 'naveendas96/habit-rings-data';
 const TOKEN_KEY = 'habit-rings-token';
@@ -66,9 +66,16 @@ try {
     d = d || {}; d.days = d.days || {};
     const day = d.days[k] = d.days[k] || {};
     day.health = {...(day.health || {}), ...health};
-    if (weight && day.weight == null) { day.weight = Math.round(weight * 10) / 10; day.weightSource = 'apple-health'; }
     return d;
   }, `Health: ${k}`);
+  // body weight goes to weight.json; a weigh-in already there (typed in the app, from Trainerize or an agent) wins
+  if (weight) await apply('weight.json', w => {
+    w = w && typeof w === 'object' ? w : {version: 1, entries: []}; w.entries = w.entries || [];
+    if (w.entries.some(e => e.date === k)) return false;
+    w.entries.push({date: k, kg: Math.round(weight * 10) / 10, source: 'apple-health'});
+    w.entries.sort((a, b) => a.date.localeCompare(b.date));
+    return w;
+  }, `Weight: ${Math.round(weight * 10) / 10} kg on ${k} (Apple Health)`);
 
   // tick habits whose health goals are met
   const habits = (await read('habits.json')).data?.habits || [];

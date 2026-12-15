@@ -236,9 +236,9 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 /* log tab */
 .meter{padding:14px 16px}
 .meter + .meter{border-top:.5px solid var(--line)}
-.meter .top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
-.meter .top b{font-size:22px;font-variant-numeric:tabular-nums}
-.meter .top small{color:var(--muted);font-size:13px}
+.meter .mtop{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.meter .mtop b{font-size:22px;font-variant-numeric:tabular-nums}
+.meter .mtop small{color:var(--muted);font-size:13px}
 .meter .track{height:8px;border-radius:4px;background:var(--chip);overflow:hidden}
 .meter .track i{display:block;height:100%;border-radius:4px}
 .meter .left{font-size:13px;color:var(--muted);margin-top:6px}
@@ -278,6 +278,32 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .picklist{max-height:46vh;overflow-y:auto}
 .picklist .lrow{cursor:pointer}
 .tip{font-size:13px;color:var(--muted);margin:6px 6px 14px;line-height:1.45}
+/* food view & charts */
+.seg.flat{margin:8px 0 4px}
+.meal .mhead{display:flex;justify-content:space-between;align-items:baseline;padding:10px 14px 2px}
+.meal .mhead b{font-size:15px}
+.meal .mhead small{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.meal + .meal{border-top:.5px solid var(--line)}
+.entry{padding:2px 0 6px}
+.entry .src{padding:0 14px 2px;color:var(--muted);font-size:12px}
+.entry .lrow{min-height:44px;padding:6px 14px}
+.entry .lrow + .lrow{border-top:0}
+.entry .x{border:0;background:none;color:var(--muted);font-size:15px;padding:4px 6px}
+.chart{padding:12px 10px 8px}
+.chart svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{font-size:10.5px;fill:var(--muted);font-variant-numeric:tabular-nums}
+.chart text.on{fill:var(--text);font-weight:700}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .ref{stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4}
+.chart .hit{fill:transparent;cursor:pointer}
+.chart .cap{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:13px;padding:6px 4px 0}
+.chart .cap b{color:var(--text);font-variant-numeric:tabular-nums}
+.chart .key{display:flex;gap:14px;color:var(--muted);font-size:12px;padding:0 4px 6px}
+.chart .key i{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin-right:4px}
+.chart .key i.ln{width:14px;height:2px;border-radius:1px;vertical-align:3px}
+.portions{display:flex;flex-wrap:wrap;gap:6px;padding:4px 14px 12px}
+.portions button{border:0;background:var(--chip);border-radius:999px;padding:6px 10px;font-size:13px;font-weight:600}
+.preview{padding:0 14px 12px;color:var(--muted);font-size:13px}
 </style>
 </head>
 <body>
@@ -415,17 +441,28 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 <dialog id="foodSheet">
   <form class="sheet" method="dialog" id="foodForm">
     <div class="sheethead"><button type="button" data-close>Cancel</button><h3>Add food</h3><button type="submit" class="save">Add</button></div>
-    <div class="field"><label><input name="q" placeholder="Search saved foods or type a new one" autocomplete="off"></label></div>
+    <div class="seg flat" id="mealSeg"></div>
+    <div class="field"><label><input name="q" placeholder="Search my foods or type a new one" autocomplete="off"></label></div>
     <div class="card picklist" id="foodList"></div>
+    <div id="pickBox" hidden>
+      <div class="flabel" style="margin-top:14px" id="pickName"></div>
+      <div class="field">
+        <label><span class="k">Grams</span><input name="grams" type="number" inputmode="decimal" min="0" step="any" placeholder="100" style="text-align:right;flex:0 1 110px"></label>
+      </div>
+      <div class="portions" id="portions"></div>
+      <div class="preview" id="pickPreview"></div>
+    </div>
     <div id="newFood" hidden>
-      <div class="flabel" style="margin-top:14px">New food</div>
+      <div class="flabel" style="margin-top:14px">New food: what you ate</div>
       <div class="field">
         <label><span class="k">Calories (kcal)</span><input name="kcal" type="number" inputmode="decimal" min="0" step="any" placeholder="0" style="text-align:right;flex:0 1 110px"></label>
         <label><span class="k">Protein (g)</span><input name="protein" type="number" inputmode="decimal" min="0" step="any" placeholder="0" style="text-align:right;flex:0 1 110px"></label>
-        <label><span class="k">Portion</span><input name="unit" placeholder="1 plate" style="text-align:right;flex:0 1 140px"></label>
+        <label><span class="k">Carbs (g)</span><input name="carbs" type="number" inputmode="decimal" min="0" step="any" placeholder="optional" style="text-align:right;flex:0 1 110px"></label>
+        <label><span class="k">Fat (g)</span><input name="fat" type="number" inputmode="decimal" min="0" step="any" placeholder="optional" style="text-align:right;flex:0 1 110px"></label>
+        <label><span class="k">Weight (g)</span><input name="ngrams" type="number" inputmode="decimal" min="0" step="any" placeholder="optional" style="text-align:right;flex:0 1 110px"></label>
         <label><span class="k">Save to my foods</span><input type="checkbox" name="keep" class="switch" checked></label>
       </div>
-      <p class="tip">Not sure of the numbers? Send a photo or description to Claude and it will estimate and log it for you.</p>
+      <p class="tip">Saving needs the weight, so the app can scale it next time. Not sure of the numbers? Send a photo, label or description to Claude: it looks the food up (IFCT, USDA, Open Food Facts) and logs it here.</p>
     </div>
   </form>
 </dialog>
@@ -468,6 +505,7 @@ import {
   daysBetween, shortDate, routines, partOf, leadOf, graceOf, cycleAt, nextCycle, cyclesBetween,
   kind, isGoal, isCycle, active, scheduled, repeatLabel, onInterval, partOn, laterParts, isBonus, bonusOn, bonusPoints
 } from './core.js';
+import * as F from './food.js';
 
 /* ---------- utils ---------- */
 const $ = s => document.querySelector(s);
@@ -546,7 +584,7 @@ const Store = {
       this.file = LS.get('ht.fileCache', {categories:[], habits:[], settings:{}});
     }
     await this.pullChecks();
-    await Log.pull();
+    await Promise.all([Log.pull(), FoodLog.pull(), Weight.pull(), Foods.pull()]);
   },
   saveLocalState(){ LS.set('ht.local', this.local); },
 
@@ -731,11 +769,12 @@ const Store = {
   }
 };
 
-/* ---------- daily log: food & calories, workout sets, work, weight → log.json in the private repo ---------- */
-// log.json: { goals:{kcal,protein}, workTypes:[…], foods:[{id,name,kcal,protein,unit}], days:{ "YYYY-MM-DD": {
-//   food:[{name,kcal,protein,qty,unit}], workout:[{name,sets:[{reps,kg}]}], work:{type,hours,focus,notes}, weight } } }
+/* ---------- daily log: workout sets, work → log.json in the private repo ---------- */
+// log.json: { workTypes:[…], days:{ "YYYY-MM-DD": { workout:[{name,sets:[{reps,kg}]}], work:{type,hours,focus,notes}, health } } }
+// Food and weight used to live here too (days[k].food / .weight, goals, foods). They now have their own files
+// (food-log.json, weight.json, foods.json; see food.js). Old values are still read, never written.
 const WORK_TYPES = ['Office', 'WFH', 'Travel', 'Leave', 'Weekend'];
-const APP_FIELDS = ['food', 'workout', 'work', 'weight'];
+const APP_FIELDS = ['workout', 'work'];
 const Log = {
   data: LS.get('ht.log', {}),
   ops: LS.get('ht.logOps', []),            // changes not yet uploaded
@@ -788,19 +827,6 @@ const Log = {
     } catch (e) { this.syncErr = e.message; toast('Log saved on this device; sync failed: ' + e.message); }
     finally { this._busy = false; if (this.ops.length && !this.syncErr) setTimeout(() => this.flush(), 1200); }
   },
-  // foods you log most often (library + history), newest use first on ties
-  recentFoods(){
-    const n = new Map(), last = new Map();
-    for (const [k, d] of Object.entries(this.norm(this.data).days)) for (const f of d.food || []){
-      const key = f.name.toLowerCase(); n.set(key, (n.get(key) || 0) + 1); if ((last.get(key) || '') < k) last.set(key, k);
-    }
-    const seen = new Set(), out = [];
-    const all = [...this.foods()];
-    for (const [k, d] of Object.entries(this.norm(this.data).days).sort((a, b) => b[0].localeCompare(a[0])))
-      for (const f of d.food || []) if (!all.some(x => x.name.toLowerCase() === f.name.toLowerCase())) all.push({name: f.name, kcal: f.kcal, protein: f.protein, unit: f.unit});
-    for (const f of all){ const key = f.name.toLowerCase(); if (seen.has(key)) continue; seen.add(key); out.push({...f, uses: n.get(key) || 0, last: last.get(key) || ''}); }
-    return out.sort((a, b) => b.uses - a.uses || b.last.localeCompare(a.last));   // ties keep library order
-  },
   exercises(){
     const n = new Map();
     for (const d of Object.values(this.norm(this.data).days)) for (const e of d.workout || []) n.set(e.name, (n.get(e.name) || 0) + 1);
@@ -813,9 +839,78 @@ const Log = {
     return days.find(([d]) => parseKey(d).getDay() === wd) || days[0] || null;
   }
 };
-const totals = day => (day.food || []).reduce((t, f) => ({kcal: t.kcal + (+f.kcal || 0) * (f.qty ?? 1), protein: t.protein + (+f.protein || 0) * (f.qty ?? 1)}), {kcal: 0, protein: 0});
 const num = v => { const x = parseFloat(String(v).replace(',', '.')); return Number.isFinite(x) ? x : null; };
 const r1 = x => Math.round(x * 10) / 10;
+
+/* ---------- food & weight: one synced JSON file each in the private repo ---------- */
+// Same pattern as Log: every change is an op, applied here at once and replayed on top of the latest remote file
+// when uploading, so edits made meanwhile by an agent (or another phone) are kept. Ops queue offline and before sync is on.
+function syncDoc(path, key, norm, applyOp, label){
+  return {
+    path, data: norm(LS.get(key, null)), ops: LS.get(key + 'Ops', []), syncErr: null,
+    _apply(d, ops){ d = norm(structuredClone(d ?? null)); for (const o of ops) applyOp(d, o); return d; },
+    change(op, msg){
+      if (msg) op = {...op, msg};
+      this.data = this._apply(this.data, [op]); LS.set(key, this.data);
+      this.ops.push(op); LS.set(key + 'Ops', this.ops);
+      clearTimeout(this._t); this._t = setTimeout(() => this.flush(), 1200);
+    },
+    async pull(){
+      if (!GH.on()) return;
+      try { const {data} = await GH.get(path, GH.dataRepo()); this.data = this._apply(data, this.ops); LS.set(key, this.data); this.syncErr = null; }
+      catch (e) { this.syncErr = e.message; }
+      if (this.ops.length) this.flush();
+    },
+    async flush(){
+      if (!GH.on() || !this.ops.length || this._busy) return;
+      this._busy = true;
+      const ops = this.ops.slice(), msg = ops.length === 1 && ops[0].msg ? ops[0].msg : `${label}: ${ops.length} change(s) from the app`;
+      try {
+        const remote = await GH.apply(path, d => this._apply(d, ops), msg, GH.dataRepo());
+        this.ops = this.ops.slice(ops.length); LS.set(key + 'Ops', this.ops);
+        this.data = this._apply(remote, this.ops); LS.set(key, this.data); this.syncErr = null;
+      } catch (e) { this.syncErr = e.message; toast(`${label} saved on this device; sync failed: ${e.message}`); }
+      finally { this._busy = false; if (this.ops.length && !this.syncErr) setTimeout(() => this.flush(), 1200); }
+    }
+  };
+}
+const byId = (arr, x) => { const i = arr.findIndex(y => y.id === x.id); i >= 0 ? arr[i] = x : arr.push(x); };
+// food-log.json ops: {put: entry} add/replace by id · {del: id} · {targets: {kcal: 2200, fat: null}}
+const FoodLog = syncDoc('food-log.json', 'ht.foodLog', F.normFoodLog, (d, o) => {
+  if (o.put) byId(d.entries, o.put);
+  if (o.del) d.entries = d.entries.filter(e => e.id !== o.del);
+  if (o.targets) d.targets = {...d.targets, ...o.targets};
+}, 'Food');
+// weight.json ops: {date, kg} (kg null removes that day)
+const Weight = syncDoc('weight.json', 'ht.weight', F.normWeight, (d, o) => {
+  d.entries = d.entries.filter(e => e.date !== o.date);
+  if (o.kg != null) { d.entries.push(Object.fromEntries(Object.entries({date: o.date, kg: o.kg, time: o.time, source: o.source}).filter(([, v]) => v != null))); d.entries.sort((a, b) => a.date.localeCompare(b.date)); }
+}, 'Weight');
+// foods.json ops: {food} add/replace by id (reference values per 100 g)
+const Foods = syncDoc('foods.json', 'ht.foods', F.normFoods, (d, o) => { if (o.food) byId(d.foods, o.food); }, 'Foods');
+
+const nowHM = () => new Date().toTimeString().slice(0, 5);
+const foodEntries = k => F.entriesOn(FoodLog.data, Log.data, k);
+const foodTargets = () => F.targets(FoodLog.data, Log.data);
+const allWeights = () => F.weights(Weight.data, Log.data);
+function addFoodEntry(items, {meal, method = 'app', confidence, note} = {}){
+  const time = sel === TODAY ? nowHM() : null;
+  const e = {id: `${sel}-${(time || '0000').replace(':', '')}-${Math.random().toString(36).slice(2, 6)}`, date: sel, ...(time ? {time} : {}),
+    meal: meal || F.mealAt(time || '13:00'), method, items, confidence: confidence || 'medium: entered in the app', by: 'app', ...(note ? {note} : {})};
+  const {err} = F.checkEntry(e);
+  if (err.length) { toast(err[0]); return false; }
+  const t = F.sum(items);
+  FoodLog.change({put: e}, `Food: ${e.meal} ${e.date}, ${items.map(i => i.name).join(', ')} (${t.kcal} kcal)`);
+  return e;
+}
+// foods eaten before, newest first, deduped by name: tap one to log the same portion again
+function recentItems(){
+  const seen = new Set(), out = [];
+  for (const e of F.allEntries(FoodLog.data, null).slice().reverse()) for (const i of e.items || []){
+    const n = i.name.toLowerCase(); if (seen.has(n)) continue; seen.add(n); out.push({...i, from: e.date});
+  }
+  return out;
+}
 
 /* ---------- app-side stats (need ticks) ---------- */
 function goalProgress(h, k){
@@ -1145,26 +1240,68 @@ function renderStats(){
       <p class="note">Goals met in the last 8 weeks (or months). The current period counts once it's met.</p></div>` : ''}`;
 }
 
-/* ---------- log tab ---------- */
-function meter(label, val, goal, unit, color){
-  const p = goal ? Math.min(1, val / goal) : 0, left = goal ? goal - val : null;
-  return `<div class="meter"><div class="top"><span>${label}</span><span><b>${Math.round(val).toLocaleString()}</b><small>${goal ? ` / ${goal.toLocaleString()} ${unit}` : ' ' + unit}</small></span></div>
-    <div class="track"><i style="width:${Math.round(p*100)}%;background:${color}"></i></div>
-    <div class="left${left != null && left < 0 && unit === 'kcal' ? ' over' : ''}">${goal == null ? `<a href="#" data-act="goals">Set a daily goal</a>`
-      : left >= 0 ? `${Math.round(left).toLocaleString()} ${unit} ${unit === 'kcal' ? 'left' : 'to go'}` : unit === 'kcal' ? `${Math.round(-left).toLocaleString()} kcal over` : 'Goal met ✓'}</div></div>`;
+/* ---------- log tab: Food (meals, totals vs targets, trend, weight) and Training (workout, work) ---------- */
+const MACRO_COLOR = {kcal: '#ff9f0a', protein: '#30d158', carbs: '#0a84ff', fat: '#bf5af2'};
+const WEIGHT_COLOR = '#0a84ff';
+let logSeg = LS.get('ht.logSeg', 'food'), trendMetric = 'kcal', wRange = 90;
+const fmt = (x, unit) => x == null ? '–' : unit === 'kcal' ? Math.round(x).toLocaleString() : r1(x).toLocaleString();
+const whole = x => x == null ? '–' : Math.round(x).toLocaleString();
+function meter(m, val, goal){
+  const unit = m.unit, v = val ?? 0, p = goal ? Math.min(1, v / goal) : 0, left = goal ? goal - v : null;
+  return `<div class="meter"><div class="mtop"><span>${m.icon} ${m.name}</span><span><b>${whole(v)}</b><small>${goal ? ` / ${goal.toLocaleString()} ${unit}` : ' ' + unit}</small></span></div>
+    <div class="track"><i style="width:${Math.round(p*100)}%;background:${MACRO_COLOR[m.id]}"></i></div>
+    <div class="left${left != null && left < 0 && m.id !== 'protein' ? ' over' : ''}">${goal == null ? `<a href="#" data-goto="settings#foodTargets">Set a target</a>`
+      : left >= 0 ? `${whole(left)} ${unit} ${m.id === 'protein' ? 'to go' : 'left'}` : m.id === 'protein' ? 'Target met ✓' : `${whole(-left)} ${unit} over`}</div></div>`;
 }
-function renderLog(){
-  renderHeader();
-  const day = Log.day(sel), t = totals(day), g = Log.goals(), future = sel > TODAY;
-  const types = Log.norm(Log.data).workTypes || WORK_TYPES;
-  const w = day.work || {};
-  const prevW = Object.entries(Log.norm(Log.data).days).filter(([k, d]) => k < sel && d.weight).sort((a, b) => b[0].localeCompare(a[0]))[0];
-  const quick = Log.recentFoods().slice(0, 10);
-  const last = Log.lastWorkoutBefore(sel);
-  let html = GH.on() ? '' : `<a class="syncbanner" href="#" data-goto="settings#ghRepo"><span>🔒</span><span><b>Log is on this device only</b><small>Turn on Sync to keep it in your private repo.</small></span><span class="go">Turn on ›</span></a>`;
-
-  html += `<section class="card" style="margin-top:8px">${meter('🍽️ Eaten', t.kcal, g.kcal ?? null, 'kcal', '#ff9f0a')}${meter('💪 Protein', t.protein, g.protein ?? null, 'g', '#30d158')}</section>`;
-  const hh = day.health;
+const roundTop = (x, y, w, h, r) => { r = Math.min(r, w / 2, h); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; };
+const niceMax = v => { const p = Math.pow(10, Math.floor(Math.log10(v || 1))), n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
+// one metric per chart (no second y-axis): bars per day, a dashed target line, tap a bar to open that day
+function trendChart(end, days = 14){
+  const m = F.MACROS.find(x => x.id === trendMetric), tg = foodTargets()[m.id], tot = F.dailyTotals(FoodLog.data, Log.data);
+  const ks = Array.from({length: days}, (_, i) => addDays(end, i - days + 1));
+  const vals = ks.map(k => tot[k]?.[m.id] ?? null);
+  const W = 340, H = 150, L = 34, R = 8, T = 14, B = 20, pw = W - L - R, ph = H - T - B;
+  const top = niceMax(Math.max(tg || 0, ...vals.map(v => v || 0)) * 1.08), y = v => T + ph - v / top * ph, band = pw / days, bw = Math.max(4, band - 6);
+  let g = `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}"/><line class="grid" x1="${L}" x2="${W - R}" y1="${y(top / 2)}" y2="${y(top / 2)}"/>
+    <text x="${L - 6}" y="${y(top / 2) + 4}" text-anchor="end">${fmt(top / 2, m.unit)}</text><text x="${L - 6}" y="${y(top) + 4}" text-anchor="end">${fmt(top, m.unit)}</text>`;
+  ks.forEach((k, i) => {
+    const x = L + i * band + (band - bw) / 2, v = vals[i], on = k === sel;
+    if (v) g += `<path d="${roundTop(x, y(v), bw, y(0) - y(v), 4)}" fill="${MACRO_COLOR[m.id]}" opacity="${on ? 1 : .75}"/>`;
+    g += `<text x="${x + bw / 2}" y="${H - 4}" text-anchor="middle" class="${on ? 'on' : ''}">${'SMTWTFS'[parseKey(k).getDay()]}</text>`;
+    g += `<rect class="hit" data-day="${k}" x="${L + i * band}" y="${T}" width="${band}" height="${ph + B}"><title>${shortDate(k)}: ${v == null ? 'nothing logged' : fmt(v, m.unit) + ' ' + m.unit}</title></rect>`;
+  });
+  if (tg) g += `<line class="ref" x1="${L}" x2="${W - R}" y1="${y(tg)}" y2="${y(tg)}"/><text x="${W - R}" y="${y(tg) - 4}" text-anchor="end">Target ${fmt(tg, m.unit)}</text>`;
+  // calories count as on target within ±10% (eating far under is not a win); protein at 90% or more; carbs and fat at or under
+  const hit = m.id === 'kcal' ? {label: 'within 10%', ok: v => Math.abs(v - tg) <= tg * 0.1} : m.id === 'protein' ? {label: '≥ 90% of target', ok: v => v >= tg * 0.9} : {label: 'at or under', ok: v => v <= tg};
+  const got = vals.filter((v, i) => v != null && ks[i] < TODAY), avg = got.length ? got.reduce((a, b) => a + b, 0) / got.length : null;
+  return `<div class="seg flat" style="margin:0 0 6px">${F.MACROS.map(x => `<button data-act="metric" data-v="${x.id}" class="${x.id === m.id ? 'on' : ''}">${x.name}</button>`).join('')}</div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${m.name} per day, last ${days} days">${g}</svg>
+    <div class="cap"><span>Avg <b>${fmt(avg, m.unit)} ${m.unit}</b> on ${got.length} full day${got.length === 1 ? '' : 's'}</span><span>${tg && got.length ? `${hit.label} ${got.filter(hit.ok).length}/${got.length}` : ''}</span></div>`;
+}
+// weigh-ins as dots, the smoothed trend as a line (see F.weightTrend)
+function weightChart(){
+  const all = F.weightTrend(allWeights()), from = addDays(TODAY, -wRange + 1), pts = all.filter(w => w.date >= from && w.date <= TODAY);
+  const ranges = `<div class="seg flat" style="margin:0 0 6px">${[[30, '30 days'], [90, '90 days'], [365, 'Year']].map(([n, t]) => `<button data-act="wrange" data-v="${n}" class="${wRange === n ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  if (pts.length < 2) return ranges + `<div class="empty" style="padding:18px 6px">${pts.length ? 'One weigh-in so far. The chart starts with the second.' : 'No weigh-ins in this range yet.'}</div>`;
+  const W = 340, H = 160, L = 34, R = 40, T = 10, B = 20, pw = W - L - R, ph = H - T - B;
+  const ys = pts.flatMap(p => [p.kg, p.trend]), lo = Math.floor(Math.min(...ys) - .5), hi = Math.ceil(Math.max(...ys) + .5);
+  const t0 = Date.parse(from), t1 = Date.parse(TODAY), x = k => L + (Date.parse(k) - t0) / Math.max(1, t1 - t0) * pw, y = v => T + ph - (v - lo) / (hi - lo) * ph;
+  const step = hi - lo > 8 ? 2 : 1;
+  let g = '';
+  for (let v = lo; v <= hi; v += step) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  g += `<text x="${L}" y="${H - 4}">${shortDate(from)}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${shortDate(TODAY)}</text>`;
+  g += `<path d="${pts.map((p, i) => (i ? 'L' : 'M') + x(p.date).toFixed(1) + ',' + y(p.trend).toFixed(1)).join('')}" fill="none" stroke="${WEIGHT_COLOR}" stroke-width="2" stroke-linejoin="round"/>`;
+  for (const p of pts) g += `<circle cx="${x(p.date)}" cy="${y(p.kg)}" r="4" fill="${WEIGHT_COLOR}" fill-opacity=".35" stroke="var(--card)" stroke-width="2"/><circle class="hit" data-day="${p.date}" cx="${x(p.date)}" cy="${y(p.kg)}" r="11"><title>${shortDate(p.date)}: ${p.kg} kg (trend ${r1(p.trend)})</title></circle>`;
+  const last = pts.at(-1), first = pts[0], d = r1(last.trend - first.trend);
+  g += `<text x="${x(last.date) + 6}" y="${y(last.trend) + 4}" class="on">${r1(last.trend)}</text>`;
+  return ranges + `<div class="key"><span><i style="background:${WEIGHT_COLOR};opacity:.45"></i>weigh-in</span><span><i class="ln" style="background:${WEIGHT_COLOR}"></i>trend</span></div>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Body weight, last ${wRange} days">${g}</svg>
+    <div class="cap"><span>Trend <b>${r1(last.trend)} kg</b></span><span><b>${d > 0 ? '+' : ''}${d} kg</b> since ${shortDate(first.date)}</span></div>`;
+}
+function foodSection(){
+  const es = foodEntries(sel), t = F.sum(es.flatMap(e => e.items || [])), tg = foodTargets();
+  let html = `<section class="card" style="margin-top:8px">${F.MACROS.map(m => meter(m, t[m.id], tg[m.id])).join('')}</section>`;
+  const hh = Log.day(sel).health;
   if (hh){
     const burn = (hh.activeKcal || 0) + (hh.restingKcal || 0);
     html += `<section class="group"><div class="ghead"><h2>⌚ Apple Health</h2><small>${hh.updated ? 'updated ' + esc(hh.updated) : ''}</small></div>
@@ -1173,18 +1310,28 @@ function renderLog(){
         ${burn ? `<div class="card stat"><span>🔥 Burned</span><b>${burn.toLocaleString()}</b><small style="color:var(--muted);font-size:12px">${hh.activeKcal ?? 0} active</small></div>` : ''}
         ${hh.exerciseMin != null ? `<div class="card stat"><span>⏱️ Exercise</span><b>${hh.exerciseMin} min</b></div>` : ''}
         ${hh.restingHR != null ? `<div class="card stat"><span>❤️ Resting HR</span><b>${hh.restingHR}</b></div>` : ''}
-      </div>${burn && t.kcal && hh.restingKcal ? `<p class="tip">Eaten ${Math.round(t.kcal).toLocaleString()} − burned ${burn.toLocaleString()} = <b>${(Math.round(t.kcal) - burn).toLocaleString()} kcal</b> today. Your goal already counts your usual activity, so don’t eat this back.</p>` : ''}</section>`;
+      </div>${burn && t.kcal && hh.restingKcal ? `<p class="tip">Eaten ${Math.round(t.kcal).toLocaleString()} − burned ${burn.toLocaleString()} = <b>${(Math.round(t.kcal) - burn).toLocaleString()} kcal</b> today. Your target already counts your usual activity, so don’t eat this back.</p>` : ''}</section>`;
   }
-
-  html += `<section class="group"><div class="ghead"><h2>🍽️ Food</h2><small>${(day.food || []).length ? `${(day.food || []).length} item${day.food.length > 1 ? 's' : ''}` : ''}</small></div>
-    ${quick.length ? `<div class="quick">${quick.map((f, i) => `<button data-act="quick" data-i="${i}">＋ ${esc(f.name)}</button>`).join('')}</div>` : ''}
-    <div class="card">${(day.food || []).map((f, i) => `<div class="lrow"><span class="grow"><b>${esc(f.name)}</b>
-      <small>${Math.round(f.kcal * (f.qty ?? 1))} kcal · ${r1(f.protein * (f.qty ?? 1))} g protein${f.unit ? ' · ' + esc(f.unit) : ''}</small></span>
-      <span class="qty"><button data-act="fq" data-i="${i}" data-d="-0.5" aria-label="Less">−</button><b>×${f.qty ?? 1}</b><button data-act="fq" data-i="${i}" data-d="0.5" aria-label="More">＋</button></span></div>`).join('')}
+  const meals = [...F.MEALS, {id: null, name: 'Earlier log', icon: '🗂️'}].map(m => ({m, es: es.filter(e => (e.meal || null) === m.id)})).filter(x => x.es.length);
+  html += `<section class="group"><div class="ghead"><h2>🍽️ Meals</h2><small>${es.length ? `${t.kcal.toLocaleString()} kcal` : ''}</small></div>
+    <div class="card">${meals.map(({m, es}) => { const mt = F.sum(es.flatMap(e => e.items || []));
+      return `<div class="meal"><div class="mhead"><b>${m.icon} ${m.name}</b><small>${mt.kcal.toLocaleString()} kcal · ${fmt(mt.protein)} g protein</small></div>
+      ${es.map(e => `<div class="entry">${(e.items || []).map((i, n) => `<div class="lrow"><span class="grow"><b>${esc(i.name)}</b>
+        <small>${i.grams != null ? i.grams + ' g · ' : ''}${Math.round(i.kcal)} kcal · P ${fmt(i.protein)}${i.carbs != null ? ' · C ' + fmt(i.carbs) : ''}${i.fat != null ? ' · F ' + fmt(i.fat) : ''} · ${esc(i.source || '')}</small></span>
+        ${e.legacy ? '' : `<button class="x" data-act="delitem" data-id="${esc(e.id)}" data-n="${n}" aria-label="Remove ${esc(i.name)}">✕</button>`}</div>`).join('')}
+        <div class="src">${[F.METHODS[e.method] || e.method, e.time, e.confidence, e.note].filter(Boolean).map(esc).join(' · ')}</div></div>`).join('')}</div>`; }).join('')}
       <button class="addrow" data-act="addfood">＋ Add food</button></div>
-    <p class="tip">📷 Snap your plate and send it to Claude: it estimates calories and protein, asks if unsure, and logs it here.</p></section>`;
-
-  html += `<section class="group"><div class="ghead"><h2>🏋️ Workout</h2><small>${day.session ? esc([day.session.name, day.session.minutes && day.session.minutes + ' min', day.session.rpe && 'RPE ' + day.session.rpe].filter(Boolean).join(' · ')) + ' · ' : ''}${(day.workout || []).reduce((n, e) => n + e.sets.length, 0) || ''}${day.workout?.length ? ' sets' : ''}</small></div>
+    <p class="tip">📷 Send Claude a photo of your plate or a nutrition label, or just say what you ate. It looks the food up, asks if a guess would move the total a lot, and logs it here.</p></section>`;
+  html += `<section class="group"><div class="ghead"><h2>📈 Last 14 days</h2></div><div class="card chart">${trendChart(sel <= TODAY ? sel : TODAY)}</div></section>`;
+  const ws = allWeights(), today = ws.find(w => w.date === sel), prev = ws.filter(w => w.date < sel).at(-1);
+  html += `<section class="group"><div class="ghead"><h2>⚖️ Body weight</h2><small>${prev ? `last ${prev.kg} kg on ${shortDate(prev.date)}` : ''}</small></div>
+    <div class="card"><div class="lfield"><span class="k">Morning weight</span><input type="number" inputmode="decimal" step="0.1" min="0" data-field="weight" value="${today?.kg ?? ''}" placeholder="kg"></div>
+      <div class="chart" style="border-top:.5px solid var(--line)">${weightChart()}</div></div></section>`;
+  return html;
+}
+function trainingSection(){
+  const day = Log.day(sel), types = Log.norm(Log.data).workTypes || WORK_TYPES, w = day.work || {}, last = Log.lastWorkoutBefore(sel);
+  let html = `<section class="group"><div class="ghead"><h2>🏋️ Workout</h2><small>${day.session ? esc([day.session.name, day.session.minutes && day.session.minutes + ' min', day.session.rpe && 'RPE ' + day.session.rpe].filter(Boolean).join(' · ')) + ' · ' : ''}${(day.workout || []).reduce((n, e) => n + e.sets.length, 0) || ''}${day.workout?.length ? ' sets' : ''}</small></div>
     <div class="card">${(day.workout || []).map((e, i) => `<div class="ex"><div class="exhead"><b>${esc(e.name)}</b><button data-act="exdel" data-i="${i}" aria-label="Remove">✕</button></div>
       ${e.sets.map((s, j) => `<div class="set"><span class="n">Set ${j + 1}</span>
         <input type="number" inputmode="numeric" min="0" value="${s.reps ?? ''}" placeholder="reps" data-set="${i}.${j}.reps"><span class="u">reps</span>
@@ -1193,42 +1340,51 @@ function renderLog(){
       <button class="addset" data-act="addset" data-i="${i}">＋ Set</button></div>`).join('')}
       ${!day.workout?.length && last ? `<button class="addrow" data-act="repeat">↻ Repeat ${esc(parseKey(last[0]).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'}))}’s workout</button>` : ''}
       <button class="addrow" data-act="addex">＋ Add exercise</button></div></section>`;
-
   html += `<section class="group"><div class="ghead"><h2>💼 Work</h2><small>${w.hours ? w.hours + ' h' : ''}</small></div>
     <div class="card"><div class="chips" style="padding:12px 14px 6px">${types.map(x => `<button data-act="wtype" data-v="${esc(x)}" class="${w.type === x ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>
       <div class="lfield"><span class="k">Hours worked</span><span class="qty"><button data-act="hours" data-d="-0.5">−</button><b>${w.hours ?? 0}</b><button data-act="hours" data-d="0.5">＋</button></span></div>
       <div class="lfield"><span class="k">Focus</span><span class="score">${[1,2,3,4,5].map(n => `<button data-act="focus" data-v="${n}" class="${w.focus === n ? 'on' : ''}">${n}</button>`).join('')}</span></div>
       <div class="lfield"><textarea data-field="notes" placeholder="What did you work on?">${esc(w.notes || '')}</textarea></div></div></section>`;
-
-  html += `<section class="group"><div class="ghead"><h2>⚖️ Weight</h2><small>${prevW ? `last ${prevW[1].weight} kg on ${shortDate(prevW[0])}` : ''}</small></div>
-    <div class="card"><div class="lfield"><span class="k">Morning weight</span><input type="number" inputmode="decimal" step="0.1" min="0" data-field="weight" value="${day.weight ?? ''}" placeholder="kg"></div></div></section>`;
-
-  html += `<section class="group"><details class="ended" ${g.kcal == null ? 'open' : ''} id="goalsBox"><summary>Daily goals ›</summary>
-    <div class="card" style="margin-top:8px">
-      <div class="lfield"><span class="k">Calories (kcal)</span><input type="number" inputmode="numeric" min="0" data-goal="kcal" value="${g.kcal ?? ''}" placeholder="e.g. 1800"></div>
-      <div class="lfield"><span class="k">Protein (g)</span><input type="number" inputmode="numeric" min="0" data-goal="protein" value="${g.protein ?? ''}" placeholder="e.g. 120"></div>
-    </div></details></section>`;
-  if (future) html = `<div class="card empty" style="margin-top:8px">This day hasn’t happened yet.</div>` + html;
+  return html;
+}
+function renderLog(){
+  renderHeader();
+  let html = GH.on() ? '' : `<a class="syncbanner" href="#" data-goto="settings#ghRepo"><span>🔒</span><span><b>Log is on this device only</b><small>Turn on Sync to keep it in your private repo.</small></span><span class="go">Turn on ›</span></a>`;
+  html += `<div class="seg flat">${[['food', '🍽️ Food & weight'], ['training', '🏋️ Training & work']].map(([v, t]) => `<button data-act="seg" data-v="${v}" class="${logSeg === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  if (sel > TODAY) html += `<div class="card empty" style="margin-top:8px">This day hasn’t happened yet.</div>`;
+  html += logSeg === 'training' ? trainingSection() : foodSection();
   $('#view-log').innerHTML = html;
 }
-// food sheet
-let foodPick = [];
+// food sheet: pick a saved reference food (then grams), a food eaten before (same portion again), or type a new one
+let foodPick = [], picked = null, sheetMeal = 'lunch';
 function paintFoodList(){
   const f = $('#foodForm'), q = f.q.value.trim().toLowerCase();
-  foodPick = Log.recentFoods().filter(x => !q || x.name.toLowerCase().includes(q)).slice(0, 40);
-  const exact = foodPick.some(x => x.name.toLowerCase() === q);
-  $('#foodList').innerHTML = foodPick.map((x, i) => `<div class="lrow" data-pick="${i}"><span class="grow"><b>${esc(x.name)}</b>
-    <small>${Math.round(x.kcal)} kcal · ${r1(x.protein)} g protein${x.unit ? ' · ' + esc(x.unit) : ''}</small></span><span class="chev">＋</span></div>`).join('')
-    || `<div class="empty" style="padding:14px">No saved food matches. Add it below.</div>`;
-  $('#foodList').hidden = !foodPick.length && !q;
-  $('#newFood').hidden = !q || exact;
+  const match = x => !q || [x.name, ...(x.aliases || [])].some(n => n.toLowerCase().includes(q));
+  const refs = F.normFoods(Foods.data).foods.filter(match).map(x => ({ref: x}));
+  const recent = recentItems().filter(match).filter(i => !refs.some(r => r.ref.name.toLowerCase() === i.name.toLowerCase())).map(i => ({item: i}));
+  foodPick = [...recent.slice(0, 15), ...refs].slice(0, 40);
+  $('#foodList').innerHTML = foodPick.map((x, i) => `<div class="lrow" data-pick="${i}"><span class="grow"><b>${esc(x.ref?.name || x.item.name)}</b>
+    <small>${x.ref ? `per 100 g: ${Math.round(x.ref.per100g?.kcal || 0)} kcal · P ${fmt(x.ref.per100g?.protein)} · ${esc(x.ref.source?.db || '')}`
+      : `${x.item.grams != null ? x.item.grams + ' g · ' : ''}${Math.round(x.item.kcal)} kcal · P ${fmt(x.item.protein)} · last ${shortDate(x.item.from)}`}</small></span><span class="chev">＋</span></div>`).join('')
+    || `<div class="empty" style="padding:14px">${q ? 'No saved food matches. Add it below.' : 'Foods you log, and foods Claude looks up, show here.'}</div>`;
+  $('#foodList').hidden = !!picked;
+  $('#newFood').hidden = !!picked || !q || foodPick.some(x => (x.ref?.name || x.item.name).toLowerCase() === q);
+  $('#pickBox').hidden = !picked;
+  $('#mealSeg').innerHTML = F.MEALS.map(m => `<button type="button" data-meal="${m.id}" class="${m.id === sheetMeal ? 'on' : ''}">${m.icon} ${m.name}</button>`).join('');
 }
-function addFood(x, qty = 1){
-  Log.editDay(sel, d => { (d.food ??= []).push(clean({name: x.name, kcal: +x.kcal || 0, protein: +x.protein || 0, qty, unit: x.unit || null})); });
-  toast(`Added ${x.name} · ${Math.round(x.kcal * qty)} kcal`);
-  renderLog();
+function paintPick(){
+  const f = $('#foodForm'), g = num(f.grams.value);
+  $('#pickName').textContent = picked.name + (picked.source?.db ? ' · ' + picked.source.db : '');
+  $('#portions').innerHTML = (picked.portions || []).map(p => `<button type="button" data-g="${p.g}">${esc(p.label)} (${p.g} g)</button>`).join('');
+  const v = g ? F.fromPer100g(picked, g) : null;
+  $('#pickPreview').textContent = v ? `${v.kcal} kcal · protein ${v.protein} g · carbs ${v.carbs} g · fat ${v.fat} g` : 'Enter the grams you ate.';
 }
-function openFood(){ const f = $('#foodForm'); f.reset(); f.keep.checked = true; paintFoodList(); $('#foodSheet').showModal(); setTimeout(() => f.q.focus(), 50); }
+function openFood(){
+  const f = $('#foodForm'); f.reset(); f.keep.checked = true; picked = null;
+  sheetMeal = F.mealAt(sel === TODAY ? nowHM() : '13:00');
+  paintFoodList(); $('#foodSheet').showModal(); setTimeout(() => f.q.focus(), 50);
+}
+function logged(e){ if (!e) return; $('#foodSheet').close(); toast(`Added to ${e.meal} · ${F.sum(e.items).kcal} kcal`); renderLog(); }
 // exercise sheet
 let exPick = [];
 function paintExList(){
@@ -1298,6 +1454,7 @@ async function renderSettings(){
   const pending = Store.pendingCount();
   const pushOn = !!(LS.get('ht.push', null) && await currentSub());
   const CHAT_MODELS = [['claude-opus-5-5', 'Claude Opus 5.5 (best)'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (cheaper)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (cheapest)']];
+  const ft = foodTargets(), lastKg = allWeights().at(-1)?.kg;
   const ck = localStorage.getItem('ht.claudeKey'), cm = localStorage.getItem('ht.claudeModel') || CHAT_MODELS[0][0];
   $('#view-settings').innerHTML = `
     <div class="section" style="margin-top:6px"><h3>✨ Ask Claude</h3>
@@ -1306,6 +1463,9 @@ async function renderSettings(){
         <label><span class="k">Model</span><select id="claudeModel">${CHAT_MODELS.map(([id, n]) => `<option value="${id}"${id === cm ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>
       <p class="note">${ck ? 'Key saved on this device only. Tap ✨ at the top to chat. ' + '<a href="#" data-act="forgetKey">Remove key</a>' : 'Without a key, ✨ opens <b>Claude Code</b> in the Claude app on your subscription: pick the <b>habit-rings-data</b> repo and type what to change. An API key (platform.claude.com, billed per use) adds the chat inside this app instead.'}</p></div>
+    <div class="section" id="foodTargets"><h3>🍽️ Daily food targets</h3>
+      <div class="card">${F.MACROS.map(m => `<div class="lfield"><span class="k">${m.icon} ${m.name} (${m.unit})</span><input type="number" inputmode="numeric" min="0" data-target="${m.id}" value="${ft[m.id] ?? ''}" placeholder="none"></div>`).join('')}</div>
+      <p class="note">Shown against what you eat on the Log tab and in the stats export. Leave one empty for no target.${lastKg ? ` Protein: about 1.6 g per kg of body weight is where extra protein stops adding muscle for most people lifting weights, so ${Math.round(lastKg * 1.6)} g at your ${lastKg} kg.` : ''}</p></div>
     <div class="section"><h3>Routines & reminders</h3>
       <div class="card">${routines(s).map(r => `<div class="inline"><span class="grow">${r.icon} ${esc(r.name)}</span>
           <input type="time" value="${r.time || ''}" data-rtime="${r.id}" aria-label="${esc(r.name)} time">
@@ -1354,7 +1514,7 @@ async function renderSettings(){
           <div class="row"><span class="grow"><b>${Store.syncErr ? '⚠️ Not syncing' : '✅ Habits & ticks syncing'}</b><small>${Store.syncErr ? esc(Store.syncErr) + ' — edit your token on GitHub and add that repo' : esc(GH.dataRepo()) + ' (private)' + (Store.ops.length ? ` · ${Store.ops.length} waiting` : '')}</small></span></div>
           ${pending ? `<button class="row blue" id="pushPending">Upload ${pending} change(s) made on this device</button>` : ''}
           <button class="row" id="disconnect" style="color:var(--danger)">Turn off sync on this device</button></div>
-        <p class="note">Everything is stored privately in <code>${esc(GH.dataRepo())}</code>: habits (<code>habits.json</code>, the file your AI agents edit), ticks and reminder devices.</p>`
+        <p class="note">Everything is stored privately in <code>${esc(GH.dataRepo())}</code>: habits (<code>habits.json</code>, the file your AI agents edit), ticks, food (<code>food-log.json</code>, <code>foods.json</code>), weight (<code>weight.json</code>) and reminder devices.</p>`
       : `<div class="card">
           <label class="inrow"><span>Repository</span><input id="ghRepo" value="${esc(GH.guessRepo())}" placeholder="owner/habit-rings" autocapitalize="off" autocorrect="off"></label>
           <label class="inrow"><span>Access token</span><input id="ghToken" type="password" placeholder="github_pat_…" autocomplete="off"></label>
@@ -1605,7 +1765,7 @@ $('#chatBtn').addEventListener('click', async () => {
   if (!localStorage.getItem('ht.claudeKey')){ window.open('https://claude.ai/code', '_blank'); return; }
   try {
     const m = await import('./chat.js');
-    const ctx = {Store, Log, addDays, repeatLabel, CYCLES, cycleAt, routines, totals, today: () => TODAY, render: () => render(),
+    const ctx = {Store, Log, FoodLog, Weight, Foods, F, allWeights, addDays, repeatLabel, CYCLES, cycleAt, routines, today: () => TODAY, render: () => render(),
       kebab: s => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item'};
     if (location.hostname === 'localhost') window.__chatCtx = ctx;      // local testing only
     m.openChat(ctx);
@@ -1652,6 +1812,11 @@ $('#view-settings').addEventListener('change', async e => {
   const t = e.target;
   if (t.id === 'claudeKey'){ const v = t.value.trim(); if (v){ localStorage.setItem('ht.claudeKey', v); toast('Claude key saved on this device'); renderSettings(); } return; }
   if (t.id === 'claudeModel'){ localStorage.setItem('ht.claudeModel', t.value); toast('Model saved'); return; }
+  if (t.dataset.target){
+    const v = num(t.value), k = t.dataset.target, m = F.MACROS.find(x => x.id === k);
+    FoodLog.change({targets: {[k]: v > 0 ? Math.round(v) : null}}, v > 0 ? `Food targets: ${m.name.toLowerCase()} ${Math.round(v)} ${m.unit}` : `Food targets: no ${m.name.toLowerCase()} target`);
+    toast(v > 0 ? `${m.name} target saved` : `${m.name} target removed`); return;
+  }
   if (t.dataset.rtime){ await Store.saveSettings({routines: {[t.dataset.rtime]: {...(Store.settings().routines?.[t.dataset.rtime] || {}), time: t.value || null}}}, `Set ${t.dataset.rtime} routine time: ${t.value}`); toast('Routine time saved'); }
   else if (t.dataset.rremind){ await Store.saveSettings({routines: {[t.dataset.rremind]: {...(Store.settings().routines?.[t.dataset.rremind] || {}), remind: t.checked ? null : false}}}, `${t.checked ? 'Enable' : 'Disable'} ${t.dataset.rremind} reminder`); toast(t.checked ? 'Reminder on' : 'Reminder off'); }
 });
@@ -1714,11 +1879,22 @@ $('#importFile').addEventListener('change', async e => {
 /* ---------- log events ---------- */
 $('#view-log').addEventListener('click', e => {
   const g = e.target.closest('[data-goto]'); if (g){ e.preventDefault(); goto(g.dataset.goto); return; }
+  const day = e.target.closest('[data-day]');
+  if (day){ if (day.dataset.day !== sel){ sel = day.dataset.day; renderLog(); renderStrip(true); } return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, i = +b.dataset.i;
-  if (a === 'goals'){ e.preventDefault(); $('#goalsBox').open = true; $('#goalsBox input').focus(); return; }
+  if (a === 'seg'){ logSeg = b.dataset.v; LS.set('ht.logSeg', logSeg); return renderLog(); }
+  if (a === 'metric'){ trendMetric = b.dataset.v; return renderLog(); }
+  if (a === 'wrange'){ wRange = +b.dataset.v; return renderLog(); }
   if (a === 'addfood') return openFood();
-  if (a === 'quick') return addFood(Log.recentFoods()[i]);
+  if (a === 'delitem'){
+    const en = F.normFoodLog(FoodLog.data).entries.find(x => x.id === b.dataset.id); if (!en) return;
+    const item = en.items[+b.dataset.n];
+    if (!confirm(`Remove ${item.name} (${Math.round(item.kcal)} kcal)?`)) return;
+    const items = en.items.filter((_, n) => n !== +b.dataset.n);
+    FoodLog.change(items.length ? {put: {...en, items}} : {del: en.id}, `Food: remove ${item.name} from ${en.meal} ${en.date}`);
+    return renderLog();
+  }
   if (a === 'addex'){ $('#exForm').reset(); paintExList(); $('#exSheet').showModal(); setTimeout(() => $('#exForm').q.focus(), 50); return; }
   if (a === 'repeat'){
     const last = Log.lastWorkoutBefore(sel); if (!last) return;
@@ -1726,7 +1902,6 @@ $('#view-log').addEventListener('click', e => {
     toast('Copied. Adjust reps and kg as you go'); return renderLog();
   }
   Log.editDay(sel, d => {
-    if (a === 'fq'){ const f = d.food[i]; f.qty = r1((f.qty ?? 1) + +b.dataset.d); if (f.qty <= 0) d.food.splice(i, 1); else if (f.qty === 1) delete f.qty; }
     if (a === 'exdel') d.workout.splice(i, 1);
     if (a === 'addset'){ const s = d.workout[i].sets; s.push({...(s.at(-1) || {reps: null, kg: null})}); }
     if (a === 'setdel'){ d.workout[i].sets.splice(+b.dataset.j, 1); if (!d.workout[i].sets.length) d.workout.splice(i, 1); }
@@ -1744,22 +1919,50 @@ $('#view-log').addEventListener('change', e => {
     Log.editDay(sel, d => { const s = d.workout[+i].sets[+j]; s[key] = num(t.value); });
     return;
   }
-  if (t.dataset.field === 'weight'){ Log.editDay(sel, d => { d.weight = num(t.value); }); return renderLog(); }
+  if (t.dataset.field === 'weight'){
+    const kg = num(t.value);
+    if (kg != null && !(kg > 20 && kg < 400)){ toast('That weight looks wrong'); return renderLog(); }
+    Weight.change({date: sel, kg: kg == null ? null : r1(kg), source: 'app', time: sel === TODAY ? nowHM() : null}, kg == null ? `Weight: remove ${sel}` : `Weight: ${r1(kg)} kg on ${sel}`);
+    return renderLog();
+  }
   if (t.dataset.field === 'notes'){ Log.editDay(sel, d => { d.work = clean({...(d.work || {}), notes: t.value.trim()}); }); return; }
-  if (t.dataset.goal){ const v = num(t.value); Log.change({goals: {[t.dataset.goal]: v && v > 0 ? v : null}}); return renderLog(); }
 });
-$('#foodForm').q.addEventListener('input', paintFoodList);
-$('#foodList').addEventListener('click', e => { const r = e.target.closest('[data-pick]'); if (r){ $('#foodSheet').close(); addFood(foodPick[+r.dataset.pick]); } });
+$('#foodForm').q.addEventListener('input', () => { picked = null; paintFoodList(); });
+$('#foodForm').grams.addEventListener('input', paintPick);
+$('#mealSeg').addEventListener('click', e => { const b = e.target.closest('[data-meal]'); if (b){ sheetMeal = b.dataset.meal; paintFoodList(); } });
+$('#portions').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b){ $('#foodForm').grams.value = b.dataset.g; paintPick(); } });
+$('#foodList').addEventListener('click', e => {
+  const r = e.target.closest('[data-pick]'); if (!r) return;
+  const x = foodPick[+r.dataset.pick];
+  if (x.item){   // eaten before: same portion again
+    const {from, ...item} = x.item;
+    return logged(addFoodEntry([item], {meal: sheetMeal, confidence: `medium: same portion as ${shortDate(from)}`}));
+  }
+  picked = x.ref; const f = $('#foodForm');
+  f.grams.value = picked.portions?.[0]?.g ?? 100;
+  paintFoodList(); paintPick(); setTimeout(() => f.grams.focus(), 50);
+});
 $('#foodForm').addEventListener('submit', e => {
   e.preventDefault();
   const f = e.target, name = f.q.value.trim();
+  if (picked){
+    const g = num(f.grams.value); if (!(g > 0)){ toast('Enter the grams'); return; }
+    return logged(addFoodEntry([F.fromPer100g(picked, g)], {meal: sheetMeal, confidence: 'medium: reference values, portion entered in the app'}));
+  }
   if (!name){ $('#foodSheet').close(); return; }
-  const known = Log.recentFoods().find(x => x.name.toLowerCase() === name.toLowerCase());
-  if (known){ $('#foodSheet').close(); return addFood(known); }
-  const x = {name, kcal: num(f.kcal.value) || 0, protein: num(f.protein.value) || 0, unit: f.unit.value.trim() || null};
-  if (!x.kcal && !x.protein){ toast('Add calories (or send Claude a photo to estimate)'); f.kcal.focus(); return; }
-  if (f.keep.checked) Log.change({food: clean({id: slug(name), ...x})});
-  $('#foodSheet').close(); addFood(x);
+  const known = foodPick.find(x => (x.ref?.name || x.item.name).toLowerCase() === name.toLowerCase());
+  if (known) return f.querySelector(`[data-pick="${foodPick.indexOf(known)}"]`).click();
+  const kcal = num(f.kcal.value), protein = num(f.protein.value), carbs = num(f.carbs.value), fat = num(f.fat.value), grams = num(f.ngrams.value);
+  if (!kcal && !protein){ toast('Add calories (or send Claude a photo to look it up)'); f.kcal.focus(); return; }
+  const item = clean({name, grams: grams > 0 ? Math.round(grams) : null, kcal: Math.round(kcal || 0), protein: r1(protein || 0),
+    carbs: carbs == null ? null : r1(carbs), fat: fat == null ? null : r1(fat), source: 'entered by hand'});
+  const en = addFoodEntry([item], {meal: sheetMeal, confidence: 'medium: entered by hand'});
+  if (en && f.keep.checked && grams > 0 && carbs != null && fat != null){
+    const per = v => r1(v / grams * 100);
+    Foods.change({food: {id: slug(name), name, per100g: {kcal: Math.round(kcal / grams * 100), protein: per(protein || 0), carbs: per(carbs), fat: per(fat)},
+      portions: [{label: '1 serving', g: Math.round(grams)}], source: {db: 'entered by hand'}, added: TODAY, by: 'app'}}, `Foods: add ${name}`);
+    logged(en);    logged(en);
+  } else { logged(en); if (en && f.keep.checked) toast('Logged. To save it to My foods, also enter weight, carbs and fat'); }
 });
 $('#exForm').q.addEventListener('input', paintExList);
 $('#exList').addEventListener('click', e => { const r = e.target.closest('[data-pick]'); if (r) addExercise(exPick[+r.dataset.pick]); });
