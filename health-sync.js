@@ -37,7 +37,12 @@ if (!Object.keys(health).length) {
 health.updated = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
 const weight = num(p.weight);
 // today's workout(s) as Apple Health knows them: summary only (sets and reps never go through Health)
-const wMin = num(p.workoutMin), wKcal = num(p.workoutKcal), wCount = num(p.workouts);
+const wKcal = num(p.workoutKcal), wCount = num(p.workouts);
+// Shortcuts may hand over Duration in seconds or as text ("58 min", "1:12:00"): normalise to minutes
+const toMin = v => { if (v == null) return null; const t = String(v);
+  const hms = t.match(/^(\d+):(\d{2})(?::(\d{2}))?$/); if (hms) return hms[3] != null ? +hms[1] * 60 + +hms[2] + +hms[3] / 60 : +hms[1] + +hms[2] / 60;
+  const x = num(t); if (x == null) return null; return /h(ou)?r/i.test(t) ? x * 60 : /sec|\bs\b/i.test(t) || x > 600 ? x / 60 : x; };
+const wMin = toMin(p.workoutMin);
 const wName = typeof p.workoutName === 'string' ? p.workoutName.split('\n')[0].trim().slice(0, 60) : '';
 const session = wMin > 0 ? {name: wName || 'Workout', minutes: Math.round(wMin), ...(wKcal > 0 ? {kcal: Math.round(wKcal)} : {}),
   ...(wCount > 1 ? {count: Math.round(wCount)} : {}), source: 'apple-health'} : null;

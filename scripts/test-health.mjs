@@ -34,4 +34,11 @@ repo = {'log.json': {days: {}}, 'habits.json': {habits: []}};
 await run(JSON.stringify({date: d, steps: 3000, workoutMin: 0}), repo);
 assert.equal(repo['log.json'].days[d].session, undefined);
 console.log('3 ✓ no workout → no session');
+// 4. Duration handed over in seconds / as h:mm:ss / as text
+for (const [v, want] of [[3480, 58], ['1:12:00', 72], ['45 min', 45], ['1.5 hr', 90]]){
+  repo = {'log.json': {days: {}}, 'habits.json': {habits: []}};
+  await run({date: d, steps: 1000, workoutMin: v}, repo);
+  assert.equal(repo['log.json'].days[d].session.minutes, want, String(v));
+}
+console.log('4 ✓ duration in seconds / h:mm:ss / text');
 console.log('health sync tests passed');
