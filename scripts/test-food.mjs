@@ -151,3 +151,19 @@ console.log('food tests passed');
   assert.match(F.aiPrompt('2 dosas', {kcalLeft: 600}), /"2 dosas"[\s\S]*600 kcal left[\s\S]*"items"/);
   console.log('sheet-tracker + AI relay tests passed');
 }
+
+// ---- workout screenshot relay
+{
+  const w = F.parseWorkoutReply('Sure!\n```json\n{"name":"Leg Day","start":"6:27","minutes":"73","rpe":5,"exercises":[{"name":"Leg Press","sets":[{"reps":12,"kg":"60"},{"reps":10,"kg":70}]},{"name":"Plank","sets":[{"reps":45,"kg":null}]},]}\n```');
+  assert.deepEqual(w.errors, []);
+  assert.deepEqual(w.session, {source: 'trainerize', name: 'Leg Day', start: '06:27', minutes: 73, rpe: 5});
+  assert.deepEqual(w.exercises[0].sets, [{reps: 12, kg: 60}, {reps: 10, kg: 70}]);
+  assert.equal(w.exercises[1].sets[0].kg, null);                                     // bodyweight / timed set
+  assert.match(F.parseWorkoutReply('{"exercises":[{"name":"Squat","sets":[{"reps":5,"kg":900}]}]}').errors[0], /lb not converted/);
+  assert.match(F.parseWorkoutReply('{"exercises":[{"name":"Squat","sets":[]}]}').errors[0], /no sets/);
+  assert.match(F.parseWorkoutReply('{"name":"x"}').errors[0], /no exercises/);
+  assert.match(F.parseWorkoutReply('nothing').errors[0], /no JSON/);
+  assert.equal(F.parseWorkoutReply('[{"name":"Row","sets":[{"reps":10,"kg":30}]}]').exercises.length, 1);   // bare array
+  assert.match(F.workoutPrompt(), /lb × 0\.4536[\s\S]*"exercises"/);
+  console.log('workout relay tests passed');
+}

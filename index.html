@@ -303,8 +303,10 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .aibtns{display:flex;gap:6px;flex-wrap:wrap;padding:0 2px}
 .aibtns button{flex:1 1 0;min-width:70px;padding:9px 6px;border-radius:12px;border:0;background:var(--card);color:var(--text);font:600 14px/1.2 inherit;cursor:pointer}
 .pastebtn{width:100%;border-radius:14px;background:var(--card)}
-#aiReply{width:100%;box-sizing:border-box;margin-top:8px;border-radius:12px;border:.5px solid var(--line);background:var(--card);color:var(--text);padding:10px;font:13px/1.35 ui-monospace,monospace}
-#aiPreview .err{color:#ff453a;font-size:13px;padding:8px 4px}
+#aiReply,#woReply{width:100%;box-sizing:border-box;margin-top:8px;border-radius:12px;border:.5px solid var(--line);background:var(--card);color:var(--text);padding:10px;font:13px/1.35 ui-monospace,monospace}
+#aiPreview .err,#woPreview .err{color:#ff453a;font-size:13px;padding:8px 4px}
+.howto{padding:12px 14px}.howto summary{font-weight:600;cursor:pointer;color:var(--accent)}.howto ol{padding-left:20px;margin:10px 0 0;line-height:1.45;font-size:14px}.howto li{margin-bottom:8px}.howto code{font-size:12px;white-space:nowrap}
+.healthcta{margin-top:8px}
 .themes .sw{display:flex;gap:3px;flex:0 0 auto}.themes .sw i{width:14px;height:14px;border-radius:50%;display:block}
 .themes .row.on b{color:var(--accent)}
 .cutbar{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-top:8px}
@@ -494,6 +496,16 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
     </div>
   </form>
 </dialog>
+<dialog id="woSheet">
+  <form class="sheet" method="dialog" id="woForm">
+    <div class="sheethead"><button type="button" data-close>Cancel</button><h3>Import workout</h3><span style="width:60px"></span></div>
+    <p class="tip" style="margin:4px 4px 10px">1 · In Trainerize, open the finished workout and screenshot it (two if it’s long). 2 · Tap an AI below: the prompt is copied, attach the screenshots there. 3 · Copy its JSON reply and paste it here.</p>
+    <div class="aibtns"><button type="button" data-wai="claude">Claude</button><button type="button" data-wai="chatgpt">ChatGPT</button><button type="button" data-wai="gemini">Gemini</button></div>
+    <button type="button" class="addrow pastebtn" data-act="wopaste" style="margin-top:10px">📋 Paste AI reply</button>
+    <textarea id="woReply" rows="4" placeholder="…or paste the AI's reply here" hidden></textarea>
+    <div id="woPreview"></div>
+  </form>
+</dialog>
 <dialog id="exSheet">
   <form class="sheet" method="dialog" id="exForm">
     <div class="sheethead"><button type="button" data-close>Cancel</button><h3>Add exercise</h3><button type="submit" class="save">Add</button></div>
@@ -539,6 +551,7 @@ import * as F from './food.js';
 /* ---------- utils ---------- */
 const $ = s => document.querySelector(s);
 const PALETTE = ['#ff375f','#ff9f0a','#ffd60a','#30d158','#64d2ff','#0a84ff','#5e5ce6','#bf5af2','#ff6482','#ac8e68'];
+const lastHealthDay = () => Object.entries(Log.data?.days || {}).filter(([k, d]) => d.health && k <= TODAY).map(([k]) => k).sort().at(-1) || null;
 const OTHER = {id:'other', name:'Other', icon:'•', color:'#8e8e93'};
 // ring theme: categories are drawn from a curated palette (habits.json colours stay as they are; 'classic' uses them)
 const ringTheme = () => RING_THEMES[Store.settings().ringTheme] ? Store.settings().ringTheme : DEFAULT_RING_THEME;
@@ -831,6 +844,11 @@ const Log = {
         const kept = Object.fromEntries(Object.entries(d.days[o.k] || {}).filter(([f]) => !APP_FIELDS.includes(f)));
         const next = {...kept, ...Object.fromEntries(Object.entries(o.day || {}).filter(([f]) => APP_FIELDS.includes(f)))};
         if (Object.keys(next).length) d.days[o.k] = next; else delete d.days[o.k];
+      }
+      if ('session' in o){                 // workout session details (Trainerize import); null removes
+        const day = d.days[o.k] ||= {};
+        if (o.session) day.session = o.session; else delete day.session;
+        if (!Object.keys(day).length) delete d.days[o.k];
       }
       if (o.food) upsert(d.foods, o.food);
       if (o.foodDel) d.foods = d.foods.filter(f => f.id !== o.foodDel);
@@ -1289,7 +1307,9 @@ function renderLog(){
   html += `<section class="card" style="margin-top:8px">
     <a class="row" href="#" data-goto="food"><span class="grow"><b>🍽️ Food</b><small>${t.entries ? `${Math.round(t.kcal).toLocaleString()}${g.kcal ? ' of ' + g.kcal.toLocaleString() : ''} kcal · ${Math.round(t.protein)} g protein` : 'Nothing logged'}</small></span><span class="chev">›</span></a>
     <a class="row" href="#" data-goto="food#weightBox"><span class="grow"><b>⚖️ Weight</b><small>${wNow ? `${wNow.kg} kg${wNow.date === sel ? '' : ' on ' + shortDate(wNow.date)}` : 'No weigh-in yet'}</small></span><span class="chev">›</span></a></section>`;
-  const hh = day.health;
+  const hh = day.health, hLast = lastHealthDay();
+  if (!hh && sel <= TODAY) html += `<a class="card row healthcta" href="#" data-goto="settings#healthSetup"><span class="grow"><b>⌚ Apple Health ${hLast ? '· nothing for this day' : '· not connected'}</b>
+    <small>${hLast ? `Last synced ${esc(shortDate(hLast))}. Check the 21:30 Shortcut automation is on.` : 'Steps and calories burned will show here once the iPhone Shortcut runs. Set it up ›'}</small></span><span class="chev">›</span></a>`;
   if (hh){
     const burn = (hh.activeKcal || 0) + (hh.restingKcal || 0);
     html += `<section class="group"><div class="ghead"><h2>⌚ Apple Health</h2><small>${hh.updated ? 'updated ' + esc(hh.updated) : ''}</small></div>
@@ -1309,7 +1329,8 @@ function renderLog(){
         <button class="x" data-act="setdel" data-i="${i}" data-j="${j}" aria-label="Remove set">✕</button></div>`).join('')}
       <button class="addset" data-act="addset" data-i="${i}">＋ Set</button></div>`).join('')}
       ${!day.workout?.length && last ? `<button class="addrow" data-act="repeat">↻ Repeat ${esc(parseKey(last[0]).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'}))}’s workout</button>` : ''}
-      <button class="addrow" data-act="addex">＋ Add exercise</button></div></section>`;
+      <button class="addrow" data-act="addex">＋ Add exercise</button>
+      <button class="addrow" data-act="woimport">📸 Import from Trainerize screenshot</button></div></section>`;
 
   html += `<section class="group"><div class="ghead"><h2>💼 Work</h2><small>${w.hours ? w.hours + ' h' : ''}</small></div>
     <div class="card"><div class="chips" style="padding:12px 14px 6px">${types.map(x => `<button data-act="wtype" data-v="${esc(x)}" class="${w.type === x ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>
@@ -1623,6 +1644,19 @@ async function renderSettings(){
         <button class="row blue" id="copyIcs">Copy calendar link</button></div>`}
       <p class="note">The link is private: anyone who has it can see your habit names, so don't share it. Shows your routines, timed habits and recurring task due dates as repeating events. Apple Calendar can alert you too
         (keep “Remove alerts” off when subscribing). Google refreshes subscribed calendars slowly, up to a day.</p></div>
+
+    <div class="section" id="healthSetup"><h3>⌚ Apple Health &amp; Trainerize</h3>
+      ${(() => { const hl = lastHealthDay(), n = Object.values(Log.data?.days || {}).filter(d => d.health).length;
+        return `<div class="card"><div class="lrow"><span class="grow"><b>${hl ? '✅ Connected' : '⚪ Not connected yet'}</b>
+          <small>${hl ? `${n} day${n === 1 ? '' : 's'} synced · last ${esc(shortDate(hl))}${hl < addDays(TODAY, -1) ? ' — the nightly automation may be off' : ''}` : 'No Apple Health data has reached your private repo yet.'}</small></span></div></div>`; })()}
+      <details class="card howto"><summary>Set up the iPhone Shortcut (10 min, once)</summary><ol>
+        <li>In <b>Scriptable</b>, make a script named <b>Habit Rings Health</b> and paste <a href="health-loader.js" target="_blank">health-loader.js</a>. It uses the same token as the widget.</li>
+        <li>In <b>Shortcuts</b>, make a new shortcut <b>Habit Rings Health</b>:
+          <b>Find Health Samples</b> → Steps, start date is today → <b>Calculate Statistics</b> Sum. Do the same for <b>Active Energy</b>, <b>Resting Energy</b> and <b>Exercise Minutes</b>. For <b>Resting Heart Rate</b> and <b>Weight</b> (kg) take the latest 1 sample.</li>
+        <li>Add a <b>Dictionary</b> with keys <code>steps</code>, <code>activeKcal</code>, <code>restingKcal</code>, <code>exerciseMin</code>, <code>restingHR</code>, <code>weight</code> set to those results.</li>
+        <li>Add <b>Scriptable → Run Script</b> → Habit Rings Health, parameter: the Dictionary. Run it once; you should see “Saved …”.</li>
+        <li>Shortcuts → <b>Automation</b> → Time of Day <b>21:30</b>, Daily → <b>Run Immediately</b>, notify off.</li>
+      </ol><p class="note"><b>Trainerize:</b> in Trainerize settings connect Apple Health (workouts, weight, steps) so its sessions count in the totals above. Sets and reps don’t go through Apple Health: use <b>Log → 📸 Import from Trainerize screenshot</b>.</p></details></div>
 
     <div class="section"><h3>Ring style</h3>
       <div class="card themes">${Object.entries(RING_THEMES).map(([id, t]) => `<button class="row${id === ringTheme() ? ' on' : ''}" data-ringtheme="${id}">
@@ -2008,6 +2042,7 @@ $('#view-log').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, i = +b.dataset.i;
   if (a === 'addex'){ $('#exForm').reset(); paintExList(); $('#exSheet').showModal(); setTimeout(() => $('#exForm').q.focus(), 50); return; }
+  if (a === 'woimport'){ woPending = null; $('#woReply').value = ''; $('#woReply').hidden = true; $('#woPreview').innerHTML = ''; $('#woSheet').showModal(); return; }
   if (a === 'repeat'){
     const last = Log.lastWorkoutBefore(sel); if (!last) return;
     Log.editDay(sel, d => { d.workout = structuredClone(last[1].workout); });
@@ -2155,6 +2190,37 @@ function showAI(t){
     <small>${i.kcal} kcal · ${r1(i.protein)} g protein${i.grams ? ` · ${i.grams} g` : ''}${i.portion ? ' · ' + esc(i.portion) : ''}</small></span></div>`).join('')}
     <div class="lrow"><span class="grow"><b>Total ${Math.round(tot.kcal)} kcal · ${Math.round(tot.protein)} g protein</b><small>${r.confidence} confidence${r.note ? ' · ' + esc(r.note) : ''}${r.warnings.length ? ' · ⚠ ' + r.warnings.map(esc).join('; ') : ''}</small></span></div>
     <button type="button" class="addrow" data-act="aiadd">＋ Add to ${esc(F.MEALS.find(m => m.id === sheetMeal)?.name.toLowerCase() || 'meal')}</button></div>`;
+}
+// workout screenshot relay: same pattern as food, writes days[sel].workout + session
+let woPending = null;
+$('#woSheet').addEventListener('click', async e => {
+  const b = e.target.closest('[data-wai]');
+  if (b){ try { await navigator.clipboard.writeText(F.workoutPrompt()); toast('Prompt copied: attach your Trainerize screenshots there'); } catch {}
+    window.open(AI_URL[b.dataset.wai](F.workoutPrompt()), '_blank'); return; }
+  if (e.target.closest('[data-act="wopaste"]')){
+    let t = $('#woReply').value;
+    if (!t.trim()) try { t = await navigator.clipboard.readText(); } catch {}
+    if (!t.trim()){ $('#woReply').hidden = false; $('#woReply').focus(); toast('Paste the AI reply into the box'); return; }
+    $('#woReply').value = t; showWO(t); return;
+  }
+  if (e.target.closest('[data-act="wosave"]') && woPending){
+    const {exercises, session} = woPending, had = Log.day(sel).workout?.length;
+    if (had && !confirm(`Replace the ${had} exercise(s) already logged on this day?`)) return;
+    Log.editDay(sel, d => { d.workout = structuredClone(exercises); });
+    Log.change({k: sel, session});
+    toast(`Imported ${exercises.length} exercises · ${exercises.reduce((n, x) => n + x.sets.length, 0)} sets`);
+    woPending = null; $('#woSheet').close(); renderLog();
+  }
+});
+$('#woReply').addEventListener('input', e => e.target.value.trim() ? showWO(e.target.value) : ($('#woPreview').innerHTML = ''));
+function showWO(t){
+  const r = F.parseWorkoutReply(t); woPending = r.errors.length ? null : r;
+  if (r.errors.length){ $('#woReply').hidden = false; $('#woPreview').innerHTML = `<div class="err">✗ ${r.errors.map(esc).join('<br>✗ ')}</div>`; return; }
+  const sv = r.session, vol = r.exercises.reduce((n, x) => n + x.sets.reduce((m, st) => m + (st.reps || 0) * (st.kg || 0), 0), 0);
+  $('#woPreview').innerHTML = `<div class="card picklist" style="margin-top:8px">
+    <div class="lrow"><span class="grow"><b>${esc(sv.name || 'Workout')}</b><small>${[sv.start, sv.minutes && sv.minutes + ' min', sv.rpe && 'RPE ' + sv.rpe, vol && Math.round(vol).toLocaleString() + ' kg volume'].filter(Boolean).map(esc).join(' · ')}</small></span></div>
+    ${r.exercises.map(x => `<div class="lrow"><span class="grow"><b>${esc(x.name)}</b><small>${x.sets.map(st => `${st.reps ?? '–'}${st.kg != null ? ' × ' + st.kg + ' kg' : ''}`).join(' · ')}</small></span></div>`).join('')}
+    <button type="button" class="addrow" data-act="wosave">＋ Save to ${esc(fmtDay(sel))}</button></div>`;
 }
 $('#exForm').q.addEventListener('input', paintExList);
 $('#exList').addEventListener('click', e => { const r = e.target.closest('[data-pick]'); if (r) addExercise(exPick[+r.dataset.pick]); });
