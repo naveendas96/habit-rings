@@ -1652,11 +1652,11 @@ async function renderSettings(){
       <details class="card howto"><summary>Set up the iPhone Shortcut (10 min, once)</summary><ol>
         <li>In <b>Scriptable</b>, make a script named <b>Habit Rings Health</b> and paste <a href="health-loader.js" target="_blank">health-loader.js</a>. It uses the same token as the widget.</li>
         <li>In <b>Shortcuts</b>, make a new shortcut <b>Habit Rings Health</b>:
-          <b>Find Health Samples</b> → Steps, start date is today → <b>Calculate Statistics</b> Sum. Do the same for <b>Active Energy</b>, <b>Resting Energy</b> and <b>Exercise Minutes</b>. For <b>Resting Heart Rate</b> and <b>Weight</b> (kg) take the latest 1 sample.</li>
-        <li>Add a <b>Dictionary</b> with keys <code>steps</code>, <code>activeKcal</code>, <code>restingKcal</code>, <code>exerciseMin</code>, <code>restingHR</code>, <code>weight</code> set to those results.</li>
+          <b>Find Health Samples</b> → Steps, start date is today → <b>Calculate Statistics</b> Sum. Do the same for <b>Active Energy</b>, <b>Resting Energy</b> and <b>Exercise Minutes</b>. For <b>Resting Heart Rate</b> and <b>Weight</b> (kg) take the latest 1 sample. For <b>Workouts</b> (start date is today): <b>Count</b>, the <b>Sum</b> of Duration in minutes, the Sum of Active Energy, and the first one’s <b>Type</b>.</li>
+        <li>Add a <b>Dictionary</b> with keys <code>steps</code>, <code>activeKcal</code>, <code>restingKcal</code>, <code>exerciseMin</code>, <code>restingHR</code>, <code>weight</code>, <code>workouts</code>, <code>workoutMin</code>, <code>workoutKcal</code>, <code>workoutName</code> set to those results.</li>
         <li>Add <b>Scriptable → Run Script</b> → Habit Rings Health, parameter: the Dictionary. Run it once; you should see “Saved …”.</li>
         <li>Shortcuts → <b>Automation</b> → Time of Day <b>21:30</b>, Daily → <b>Run Immediately</b>, notify off.</li>
-      </ol><p class="note"><b>Trainerize:</b> in Trainerize settings connect Apple Health (workouts, weight, steps) so its sessions count in the totals above. Sets and reps don’t go through Apple Health: use <b>Log → 📸 Import from Trainerize screenshot</b>.</p></details></div>
+      </ol><p class="note"><b>Trainerize:</b> in Trainerize settings connect Apple Health (workouts, weight, steps) so its sessions arrive here nightly (name, minutes, calories). Sets and reps don’t go through Apple Health: use <b>Log → 📸 Import from Trainerize screenshot</b>.</p></details></div>
 
     <div class="section"><h3>Ring style</h3>
       <div class="card themes">${Object.entries(RING_THEMES).map(([id, t]) => `<button class="row${id === ringTheme() ? ' on' : ''}" data-ringtheme="${id}">

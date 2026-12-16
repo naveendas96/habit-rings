@@ -1,6 +1,7 @@
 // Habit Rings Health for Scriptable (iOS). Don't paste this file: paste health-loader.js.
 // An iPhone Shortcut passes a Dictionary of today's Apple Health totals, e.g.
 //   { steps: 10234, activeKcal: 620, restingKcal: 1850, exerciseMin: 48, restingHR: 61, weight: 87.2, date: "2026-12-09" }
+//   optional workout from Apple Health (Trainerize, Apple Watch… write it there): workoutName, workoutMin, workoutKcal, workouts (count)
 // It saves them to days[date].health in log.json and the weight to weight.json (private repo), and ticks habits that have a "health" goal
 // in habits.json (e.g. "health": {"steps": 10000}) once the numbers reach it. Uses the widget's token (Keychain).
 const DATA_REPO = 'naveendas96/habit-rings-data';
@@ -35,6 +36,11 @@ if (!Object.keys(health).length) {
 }
 health.updated = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
 const weight = num(p.weight);
+// today's workout(s) as Apple Health knows them: summary only (sets and reps never go through Health)
+const wMin = num(p.workoutMin), wKcal = num(p.workoutKcal), wCount = num(p.workouts);
+const wName = typeof p.workoutName === 'string' ? p.workoutName.split('\n')[0].trim().slice(0, 60) : '';
+const session = wMin > 0 ? {name: wName || 'Workout', minutes: Math.round(wMin), ...(wKcal > 0 ? {kcal: Math.round(wKcal)} : {}),
+  ...(wCount > 1 ? {count: Math.round(wCount)} : {}), source: 'apple-health'} : null;
 
 const api = path => `https://api.github.com/repos/${DATA_REPO}/contents/${path}`;
 const headers = {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json'};
@@ -66,6 +72,8 @@ try {
     d = d || {}; d.days = d.days || {};
     const day = d.days[k] = d.days[k] || {};
     day.health = {...(day.health || {}), ...health};
+    // a session imported from Trainerize (screenshot or browser) has the sets: never replace it with the Health summary
+    if (session && (!day.session || day.session.source === 'apple-health')) day.session = session;
     return d;
   }, `Health: ${k}`);
   // body weight goes to weight.json (one per day); a weigh-in you typed or told Claude is never overwritten
@@ -92,6 +100,7 @@ try {
   if (health.steps != null) parts.push(`${health.steps.toLocaleString()} steps`);
   if (health.activeKcal != null) parts.push(`${health.activeKcal} active kcal`);
   if (health.exerciseMin != null) parts.push(`${health.exerciseMin} exercise min`);
+  if (session) parts.push(`${session.name} ${session.minutes} min`);
   await out(`Saved ${k}: ${parts.join(' · ') || 'health data'}${ticked.length ? ` · ticked ${ticked.length} habit${ticked.length > 1 ? 's' : ''} ✓` : ''}`);
 } catch (e) {
   await out('Habit Rings Health failed: ' + e.message);
