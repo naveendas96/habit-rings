@@ -288,12 +288,12 @@ export function aiPrompt(desc = '', ctx = {}){
   ].filter(Boolean).join('\n');
 }
 // pull the first JSON object/array out of an AI reply (code fences, smart quotes, trailing commas tolerated)
-export function parseAIReply(text){
+export function extractJSON(text){
   const s = String(text || '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
   const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  let body = fence ? fence[1] : s;
+  const body = fence ? fence[1] : s;
   const a = body.search(/[{[]/);
-  if (a < 0) return {errors: ['no JSON found in the reply — ask the AI to "reply with only the JSON block"']};
+  if (a < 0) return {error: 'no JSON found in the reply — ask the AI to "reply with only the JSON block"'};
   const open = body[a], close = open === '{' ? '}' : ']';
   let depth = 0, end = -1, inStr = false;
   for (let i = a; i < body.length; i++){
@@ -301,11 +301,16 @@ export function parseAIReply(text){
     if (inStr){ if (ch === '\\') i++; else if (ch === '"') inStr = false; continue; }
     if (ch === '"') inStr = true; else if (ch === open) depth++; else if (ch === close && !--depth){ end = i; break; }
   }
-  if (end < 0) return {errors: ['the JSON in the reply is cut off — copy the whole block']};
-  let v;
-  try { v = JSON.parse(body.slice(a, end + 1).replace(/,\s*([}\]])/g, '$1')); }
-  catch (e) { return {errors: ['the reply’s JSON is not valid: ' + e.message]}; }
+  if (end < 0) return {error: 'the JSON in the reply is cut off — copy the whole block'};
+  try { return {value: JSON.parse(body.slice(a, end + 1).replace(/,\s*([}\]])/g, '$1'))}; }
+  catch (e) { return {error: 'the reply’s JSON is not valid: ' + e.message}; }
+}
+export function parseAIReply(text){
+  const {value, error} = extractJSON(text);
+  if (error) return {errors: [error]};
+  let v = value;
   if (Array.isArray(v)) v = {items: v};
+  if (!v || typeof v !== 'object') return {errors: ['the reply has no items']};
   const num = x => typeof x === 'string' ? parseFloat(x) : x;
   const items = (Array.isArray(v.items) ? v.items : []).map(i => {
     const o = {name: String(i?.name || '').trim()};
@@ -318,4 +323,39 @@ export function parseAIReply(text){
   if (!items.length) return {...out, errors: ['the reply has no items']};
   const c = checkFoodEntry({id: 'ai-check', date: '2026-01-01', time: '12:00', meal: 'lunch', ...out});
   return {...out, errors: c.errors, warnings: c.warnings};
+}
+
+// ---- workout screenshot relay (Trainerize or any fitness app): same idea as food, no API key
+export function workoutPrompt(){
+  return [
+    'Read the workout in the attached screenshot(s) (Trainerize or another fitness app) and list exactly what was done. Do not invent sets that are not shown.',
+    'Use kg (convert lb × 0.4536). For bodyweight or timed sets, leave kg null and put the reps (or seconds) in reps.',
+    'Reply with ONLY one JSON code block:',
+    '{"name":"Leg Day","start":"06:27","minutes":73,"rpe":5,"exercises":[{"name":"Smith Machine Back Squat","sets":[{"reps":10,"kg":40},{"reps":8,"kg":45}]}]}'
+  ].join('\n');
+}
+export function parseWorkoutReply(text){
+  const {value, error} = extractJSON(text);
+  if (error) return {errors: [error]};
+  const v = Array.isArray(value) ? {exercises: value} : value || {};
+  const errors = [], n = x => { const y = typeof x === 'string' ? parseFloat(x) : x; return isNum(y) ? y : null; };
+  const exercises = (Array.isArray(v.exercises) ? v.exercises : []).map((e, i) => {
+    const name = String(e?.name || '').trim(), label = name || `exercise ${i + 1}`;
+    if (!name) errors.push(`${label}: needs a name`);
+    const sets = (Array.isArray(e?.sets) ? e.sets : []).map((st, j) => {
+      const reps = n(st?.reps), kg = n(st?.kg);
+      if (reps != null && !(reps >= 0 && reps <= 1000)) errors.push(`${label} set ${j + 1}: reps look wrong`);
+      if (kg != null && !(kg >= 0 && kg <= 500)) errors.push(`${label} set ${j + 1}: ${kg} kg looks wrong (lb not converted?)`);
+      return {reps: reps == null ? null : Math.round(reps), kg: kg == null ? null : r1(kg)};
+    });
+    if (!sets.length) errors.push(`${label}: no sets`);
+    return {name, sets};
+  });
+  if (!exercises.length) errors.push('no exercises in the reply');
+  const session = {source: 'trainerize'};
+  if (v.name) session.name = String(v.name).slice(0, 80);
+  if (/^\d{1,2}:\d{2}$/.test(v.start || '')) session.start = String(v.start).padStart(5, '0');
+  const m = n(v.minutes); if (m != null && m > 0 && m < 600) session.minutes = Math.round(m);
+  const rpe = n(v.rpe); if (rpe != null && rpe >= 1 && rpe <= 10) session.rpe = r1(rpe);
+  return {exercises, session, errors};
 }

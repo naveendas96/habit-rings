@@ -188,6 +188,8 @@ Food and weight **no longer go here** (see above); the old `goals`, `foods`, `fo
 }
 ```
 
+**Trainerize without a browser:** the app's Log tab has "📸 Import from Trainerize screenshot" (copy a prompt, the user's AI app reads the screenshot, paste the JSON back; `parseWorkoutReply` in `food.js` validates it and writes `workout` + `session`). If the user sends you a Trainerize screenshot directly, write the same shape to `days[<date>]` in `log.json`.
+
 **Trainerize sync** (user says "sync Trainerize"): the coach's app is the source of truth for workouts and weigh-ins. The user stays signed in in the side browser (never type their password). Read completed workouts from the dashboard (open the "Completed" workout: exercises with sets as reps × kg) and weigh-ins from Progress → Biometrics → Body Weight. Write them to `days[<date>].workout` plus `"session": {"name", "source": "trainerize", "start", "minutes", "rpe"}`, and weigh-ins to `data/weight.json` with `scripts/log-entry.mjs weight` and `"source": "trainerize"` (commit `Weight: <date> <kg> kg`). Replace a day's workout only if it came from Trainerize or is empty.
 
 ## Rules
