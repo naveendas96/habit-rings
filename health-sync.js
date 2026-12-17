@@ -5,7 +5,7 @@
 // in habits.json (e.g. "health": {"steps": 10000}) once the numbers reach it. Uses the widget's token (Keychain).
 const DATA_REPO = 'naveendas96/habit-rings-data';
 const TOKEN_KEY = 'habit-rings-token';
-const FIELDS = ['steps', 'activeKcal', 'restingKcal', 'exerciseMin', 'restingHR', 'distanceKm'];
+const FIELDS = ['steps', 'activeKcal', 'restingKcal', 'exerciseMin', 'restingHR', 'distanceKm', 'cyclingKm'];
 
 const out = msg => { Script.setShortcutOutput(msg); if (config.runsInApp) { const a = new Alert(); a.title = 'Habit Rings Health'; a.message = msg; a.addAction('OK'); return a.present(); } };
 const num = v => { if (v == null) return null; const x = parseFloat(String(v).replace(/[^0-9.\-]/g, '')); return Number.isFinite(x) ? x : null; };
@@ -27,7 +27,7 @@ p = p && typeof p === 'object' ? p : {};
 const k = /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : today;
 const health = {};
 for (const f of FIELDS) { const v = num(p[f]); if (v != null) health[f] = f === 'restingHR' || f === 'steps' || /Kcal|Min$/.test(f) ? Math.round(v) : Math.round(v * 100) / 100; }
-if (!Object.keys(health).length) {
+if (!Object.keys(health).length && !num(p.weight)) {
   const got = JSON.stringify(args.shortcutParameter ?? args.plainTexts ?? null);
   await out(config.runsInApp && got === 'null' ? 'Run this from the Habit Rings Health shortcut: it sends today’s Apple Health numbers here.'
     : `No numbers found. The shortcut sent: ${String(got).slice(0, 200)}`);
@@ -35,6 +35,13 @@ if (!Object.keys(health).length) {
 }
 health.updated = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
 const weight = num(p.weight);
+// body composition from a smart scale (Renpho → Apple Health): body fat %, lean body mass (kg), BMI.
+// Health can send body fat as 0.215 or 21.5: both mean 21.5 %.
+const body = {};
+{ let bf = num(p.bodyFat); if (bf != null && bf > 0 && bf <= 1) bf *= 100;
+  if (bf != null && bf >= 2 && bf <= 70) body.bodyFat = Math.round(bf * 10) / 10;
+  const lean = num(p.leanKg); if (lean != null && lean >= 20 && lean <= 200) body.leanKg = Math.round(lean * 10) / 10;
+  const bmi = num(p.bmi); if (bmi != null && bmi >= 10 && bmi <= 70) body.bmi = Math.round(bmi * 10) / 10; }
 
 const api = path => `https://api.github.com/repos/${DATA_REPO}/contents/${path}`;
 const headers = {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json'};
@@ -62,23 +69,31 @@ async function apply(path, fn, message){             // read → change → comm
 }
 
 try {
+  let dayHealth = health;
   await apply('log.json', d => {
     d = d || {}; d.days = d.days || {};
     const day = d.days[k] = d.days[k] || {};
-    day.health = {...(day.health || {}), ...health};
+    day.health = dayHealth = {...(day.health || {}), ...health};
     return d;
   }, `Health: ${k}`);
-  // body weight goes to weight.json (one per day); a weigh-in you typed or told Claude is never overwritten
+  // body weight goes to weight.json (one per day). A weigh-in you typed or told Claude keeps its kg, but gets the
+  // scale's body fat / lean mass / BMI added; an earlier Apple Health one that day is updated to the latest.
   if (weight) await apply('weight.json', w => {
     w = w && Array.isArray(w.entries) ? w : {version: 1, entries: []};
-    if (w.entries.some(e => e.date === k)) return false;
-    w.entries.push({date: k, kg: Math.round(weight * 10) / 10, source: 'apple-health'});
+    const kg = Math.round(weight * 10) / 10, old = w.entries.find(e => e.date === k);
+    if (old){
+      const next = {...old, ...body, ...(old.source === 'apple-health' ? {kg} : {})};
+      if (JSON.stringify(next) === JSON.stringify(old)) return false;
+      Object.assign(old, next); return w;
+    }
+    w.entries.push({date: k, kg, ...body, source: 'apple-health'});
     w.entries.sort((a, b) => a.date.localeCompare(b.date));
     return w;
   }, `Weight: ${k} ${Math.round(weight * 10) / 10} kg (Apple Health)`);
 
   // tick habits whose health goals are met
-  const habits = (await read('habits.json')).data?.habits || [];
+  const habitsFile = (await read('habits.json')).data || {};
+  const habits = habitsFile.habits || [];
   const met = habits.filter(h => h.health && !(h.end && k > h.end) && !(h.start && k < h.start) &&
     Object.entries(h.health).every(([f, goal]) => (health[f] ?? -1) >= goal)).map(h => h.id);
   let ticked = [];
@@ -92,6 +107,14 @@ try {
   if (health.steps != null) parts.push(`${health.steps.toLocaleString()} steps`);
   if (health.activeKcal != null) parts.push(`${health.activeKcal} active kcal`);
   if (health.exerciseMin != null) parts.push(`${health.exerciseMin} exercise min`);
+  if (health.cyclingKm) parts.push(`${health.cyclingKm} km cycling`);
+  if (weight) parts.push(`${Math.round(weight * 10) / 10} kg${body.bodyFat ? ` · ${body.bodyFat}% fat` : ''}`);
+  // streak restore earned today? (same rules as core.js restoreRules: settings.streakRestore.earn)
+  const rules = habitsFile.settings?.streakRestore?.earn?.length ? habitsFile.settings.streakRestore.earn
+    : [{name: '15k steps', steps: 15000}, {name: '5 km cycling', cyclingKm: 5}];
+  const nums = r => Object.entries(r).filter(([f, v]) => FIELDS.includes(f) && typeof v === 'number');
+  const won = rules.find(r => nums(r).length && nums(r).every(([f, v]) => (dayHealth[f] ?? -1) >= v));
+  if (won) parts.push(`♻️ streak restore earned (${won.name || 'extra effort'})`);
   await out(`Saved ${k}: ${parts.join(' · ') || 'health data'}${ticked.length ? ` · ticked ${ticked.length} habit${ticked.length > 1 ? 's' : ''} ✓` : ''}`);
 } catch (e) {
   await out('Habit Rings Health failed: ' + e.message);

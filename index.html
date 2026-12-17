@@ -544,7 +544,7 @@ import {
   VAPID_PUBLIC_KEY, WEEK, PARTS, ANYTIME, CYCLES, keyOf, parseKey, addDays, weekStart, monthStart, monthEnd,
   daysBetween, shortDate, routines, partOf, leadOf, graceOf, cycleAt, nextCycle, cyclesBetween,
   kind, isGoal, isCycle, active, scheduled, repeatLabel, onInterval, partOn, laterParts, isBonus, bonusOn, bonusPoints,
-  RING_THEMES, DEFAULT_RING_THEME, ringColor
+  currentStreak, bestStreak as bestStreakOf, restoreRules, restoreLedger, ruleLabel, lastMissed, restDay, RING_THEMES, DEFAULT_RING_THEME, ringColor
 } from './core.js';
 import * as F from './food.js';
 
@@ -624,6 +624,7 @@ const Store = {
   file: {categories:[], habits:[], settings:{}},
   local: {categories:[], habits:[], hidden:[], settings:{}, cdone:{}, ...LS.get('ht.local', {})},
   checks: LS.get('ht.checks', {}),
+  restores: LS.get('ht.restores', {}),                // restores.json: { "2026-12-10": ["creatine"] } missed days kept by a streak restore
   snoozes: LS.get('ht.snoozes', {}),                   // { "2026-12-07": { meditate: "evening" } }                     // { "2026-12-03": ["water-3l", ...] } on this device
 
   setFile(f){ this.file = f; LS.set('ht.fileCache', f); },
@@ -668,9 +669,22 @@ const Store = {
     try { const {data} = await GH.get('checks.json', GH.dataRepo()); this._adoptRemote(data); this.syncErr = null; }
     catch (e) { this.syncErr = e.message; }
     try { const {data} = await GH.get('snoozes.json', GH.dataRepo()); this.snoozes = data || {}; LS.set('ht.snoozes', this.snoozes); } catch {}
+    try { const {data} = await GH.get('restores.json', GH.dataRepo()); this.restores = data || {}; LS.set('ht.restores', this.restores); } catch {}
     if (this.ops.length) this.flush();
   },
   partOn(h, k){ return partOn(h, k, this.snoozes); },
+  isRestored(k, id){ return (this.restores[k] || []).includes(id); },
+  kept(k, id){ return this.isDone(k, id) || this.isRestored(k, id); },          // for streaks only
+  restoreLedger(){ return restoreLedger(Log.norm(Log.data).days, this.restores, restoreRules(this.settings())); },
+  // spend a restore on habit id's missed day k (on = false gives it back)
+  async restore(k, id, on = true){
+    const set = d => { d = d || {}; const ids = new Set(d[k] || []); on ? ids.add(id) : ids.delete(id);
+      if (ids.size) d[k] = [...ids]; else delete d[k]; return d; };
+    this.restores = set(this.restores); LS.set('ht.restores', this.restores);
+    if (!GH.on()) return;
+    try { this.restores = await GH.apply('restores.json', set, `${on ? 'Streak restore' : 'Undo streak restore'}: ${id} on ${k}`, GH.dataRepo()); LS.set('ht.restores', this.restores); }
+    catch (e) { toast('Saved on this device; sync failed: ' + e.message); }
+  },
   // move a habit to a later routine on day k (part = null puts it back)
   async snooze(k, id, part){
     const set = d => { d = d || {};
@@ -850,6 +864,11 @@ const Log = {
         if (o.session) day.session = o.session; else delete day.session;
         if (!Object.keys(day).length) delete d.days[o.k];
       }
+      if (o.health){                       // numbers typed in the app (e.g. a ride); merged into the Shortcut's health
+        const day = d.days[o.k] ||= {};
+        day.health = {...(day.health || {}), ...o.health};
+        for (const [f, v] of Object.entries(day.health)) if (v == null) delete day.health[f];
+      }
       if (o.food) upsert(d.foods, o.food);
       if (o.foodDel) d.foods = d.foods.filter(f => f.id !== o.foodDel);
       if (o.goals) d.goals = {...d.goals, ...o.goals};
@@ -947,7 +966,9 @@ const Weight = fileStore('weight.json', 'ht.weight', F.normWeight, (d, op) => {
   if (op.del) d.entries = d.entries.filter(e => e.date !== op.del);
   return d;
 }, ops => ops.length === 1 && ops[0].set ? `Weight: ${ops[0].set.date} ${ops[0].set.kg} kg (app)` : `Weight: ${ops.length} change(s) (app)`);
-const foodEntries = () => F.allFoodEntries(Food.data, Log.data);
+// food from ticked habits (protein shakes, supplements: habit.food / category.food in habits.json)
+const habitFood = () => F.habitFoodEntries({habits: Store.habits(), categories: Store.categories()}, Store.checks, scheduled, TODAY);
+const foodEntries = () => F.allFoodEntries(Food.data, Log.data, habitFood());
 const foodTargets = (k = sel > TODAY ? TODAY : sel) => F.targetsOf(Food.data, Log.data, F.weightOn(weightSeries(), k));
 const money = n => (Food.data.currency || '₹') + Math.round(n).toLocaleString();
 const dayFood = k => F.sumTotals(foodEntries().filter(e => e.date === k));
@@ -1007,25 +1028,9 @@ function rangeStats(endKey, n, filter = () => true){
   }
   return {done, total, pct: total ? done/total : null};
 }
-function streak(h, k){
-  let s = 0, d = k;
-  if (scheduled(h, d) && !Store.isDone(d, h.id)) d = addDays(d, -1);
-  for (let i = 0; i < 730; i++){
-    if (h.start && d < h.start) break;
-    if (scheduled(h, d)){ if (Store.isDone(d, h.id)) s++; else break; }
-    d = addDays(d, -1);
-  }
-  return s;
-}
-function bestStreak(h){
-  let best = 0, cur = 0, d = h.start || addDays(TODAY, -365);
-  if (d < addDays(TODAY, -730)) d = addDays(TODAY, -730);
-  while (d <= TODAY){
-    if (scheduled(h, d)){ if (Store.isDone(d, h.id)){ cur++; best = Math.max(best, cur); } else if (d < TODAY) cur = 0; }
-    d = addDays(d, 1);
-  }
-  return best;
-}
+const kept = (k, id) => Store.kept(k, id);
+const streak = (h, k) => currentStreak(h, k, kept, TODAY);   // Sundays skipped, restored days count (core.js)
+const bestStreak = h => bestStreakOf(h, TODAY, kept);
 function firstDay(){
   const starts = Store.habits().map(h => h.start).filter(Boolean).sort();
   let f = starts[0] || TODAY;
@@ -1162,7 +1167,7 @@ function renderToday(center){
       const sk = future ? 0 : streak(h, sel);
       const cat = Store.cat(h.category);
       const moved = Store.partOn(h, sel) !== partOf(h) ? `<span class="snz">💤 from ${esc(routines(Store.settings()).find(p => p.id === partOf(h)).name)}</span> · ` : '';
-      return habitRow(h, `${moved}${esc(cat.name)}${kind(h) !== 'daily' ? ' · ' + esc(repeatLabel(h)) : h.time ? ' · ' + h.time : ''}${sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''}`, future, Store.isDone(sel, h.id))
+      return habitRow(h, `${moved}${esc(cat.name)}${kind(h) !== 'daily' ? ' · ' + esc(repeatLabel(h)) : h.time ? ' · ' + h.time : ''}${Store.isRestored(sel, h.id) ? ' · <span class="streak">♻️ restored</span>' : ''}${sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''}`, future, Store.isDone(sel, h.id))
         .replace('data-edit=', 'data-more=').replace('aria-label="Edit ', 'aria-label="Options for ');
     }).join(''));
   }
@@ -1183,7 +1188,8 @@ function renderToday(center){
   if (extras.length){
     const wk = bonusPointsBetween(weekStart(sel), sel);
     html += group('⭐ Nice to have', `${wk} ⭐ this week`, extras.map(h =>
-      habitRow(h, `<span class="met">+${bonusPoints(h)} ⭐</span> · ${esc(Store.cat(h.category).name)}${partLabel(h)}`, future, Store.isDone(sel, h.id))).join(''));
+      { const sk = future ? 0 : streak(h, sel);
+      return habitRow(h, `<span class="met">+${bonusPoints(h)} ⭐</span> · ${esc(Store.cat(h.category).name)}${partLabel(h)}${sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''}`, future, Store.isDone(sel, h.id)); }).join(''));
   }
   const todayPts = bonusPointsBetween(sel, sel);
   if (todayPts) $('#pctSub').textContent += ` · +${todayPts} ⭐`;
@@ -1263,6 +1269,7 @@ function renderStats(){
       <div class="card stat"><span>This month</span><b>${bonusPointsBetween(monthStart(TODAY), TODAY)}</b></div>
       <div class="card stat"><span>All time</span><b>${bonusPointsBetween(Store.habits().filter(isBonus).map(h => h.start || TODAY).sort()[0], TODAY)}</b></div>
     </div></div>` : ''}
+    ${restoreCard()}
     <div class="section"><h3>Last 16 weeks</h3>
       <div class="card heat"><div class="heatgrid">${cells}</div>
       <div class="heatlegend"><span>Each square is a day · Mon at top</span><span>darker = more done</span></div></div></div>
@@ -1404,13 +1411,13 @@ function openFood(){
 /* ---------- food tab ---------- */
 const MACRO_UI = {kcal: ['🔥 Calories', 'kcal', '#ff9f0a', true], protein: ['💪 Protein', 'g', '#30d158', false],
   carbs: ['🍚 Carbs', 'g', '#64d2ff', true], fat: ['🧈 Fat', 'g', '#ffd60a', true]};
-const SRC = {photo: '📷 photo', text: '✍️ text', app: '📱 app', legacy: 'older log'};
+const SRC = {photo: '📷 photo', text: '✍️ text', app: '📱 app', legacy: 'older log', habit: '✅ from ticked habits'};
 const fmtDay = k => parseKey(k).toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
 function entryHTML(e){
   const t = F.entryTotals(e);
   return `<div class="entry"><div class="eh"><span>${e.time ? esc(e.time) : ''}</span><span class="tag">${SRC[e.source] || esc(e.source)}</span>
       ${e.confidence ? `<span class="tag${e.confidence === 'low' ? ' low' : ''}">${e.confidence === 'low' ? '⚠︎ ' : ''}${esc(e.confidence)} confidence</span>` : ''}
-      <span class="grow"></span><span>${t.price ? money(t.price) + ' · ' : ''}${Math.round(t.kcal)} kcal</span>${e.legacy ? '' : `<button data-act="fsave" data-id="${esc(e.id)}" aria-label="Save as a meal" title="Save as a meal">☆</button>`}<button data-act="fdel" data-id="${esc(e.id)}" aria-label="Delete entry">✕</button></div>
+      <span class="grow"></span><span>${t.price ? money(t.price) + ' · ' : ''}${Math.round(t.kcal)} kcal</span>${e.legacy ? '' : `<button data-act="fsave" data-id="${esc(e.id)}" aria-label="Save as a meal" title="Save as a meal">☆</button>`}${e.fromHabit ? '' : `<button data-act="fdel" data-id="${esc(e.id)}" aria-label="Delete entry">✕</button>`}</div>
     ${e.items.map(it => `<div class="it"><span class="grow">${esc(it.name)}<small>${[portionText(it), `P ${r1(it.protein || 0)}`, it.carbs != null ? `C ${r1(it.carbs)}` : '', it.fat != null ? `F ${r1(it.fat)}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
       <span class="kc">${Math.round(it.kcal || 0)}</span></div>`).join('')}
     ${e.note ? `<div class="en">${esc(e.note)}</div>` : ''}</div>`;
@@ -1453,10 +1460,10 @@ function weightChart(){
   const grid = [lo, (lo + hi) / 2, hi].map(v => `<line x1="${l}" x2="${W - r}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--line)"/><text x="${l - 6}" y="${y(v) + 3.5}" text-anchor="end" style="fill:var(--muted);font-size:10px">${r1(v)}</text>`).join('');
   const dots = pts.map(p => `<circle cx="${x(p.date).toFixed(1)}" cy="${y(p.kg).toFixed(1)}" r="4" style="fill:var(--accent);opacity:.5;stroke:var(--card);stroke-width:2"/>`).join('');
   const hits = pts.map((p, i) => { const x0 = i ? (x(pts[i - 1].date) + x(p.date)) / 2 : l, x1 = i < pts.length - 1 ? (x(p.date) + x(pts[i + 1].date)) / 2 : W - r;
-    return `<rect x="${x0}" y="0" width="${Math.max(1, x1 - x0)}" height="${H}" fill="transparent" data-tip="${esc(`${fmtDay(p.date)}: ${p.kg} kg · 7-day avg ${r1(p.avg)} kg${p.source ? ' · ' + p.source : ''}`)}"/>`; }).join('');
+    return `<rect x="${x0}" y="0" width="${Math.max(1, x1 - x0)}" height="${H}" fill="transparent" data-tip="${esc(`${fmtDay(p.date)}: ${p.kg} kg · 7-day avg ${r1(p.avg)} kg${p.bodyFat != null ? ` · ${p.bodyFat}% fat` : ''}${p.source ? ' · ' + p.source : ''}`)}"/>`; }).join('');
   const last = pts.at(-1), ago = all.filter(p => p.date <= addDays(last.date, -28)).at(-1);
   const delta = ago ? r1(last.avg - ago.avg) : null;
-  const table = pts.slice().reverse().slice(0, 30).map(p => `<tr><td>${fmtDay(p.date)}</td><td>${p.kg} kg</td><td>avg ${r1(p.avg)}</td></tr>`).join('');
+  const table = pts.slice().reverse().slice(0, 30).map(p => `<tr><td>${fmtDay(p.date)}</td><td>${p.kg} kg</td><td>avg ${r1(p.avg)}</td><td>${p.bodyFat != null ? p.bodyFat + '% fat' : ''}</td></tr>`).join('');
   return `<div class="card chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Body weight, last 90 days">${grid}
     <path d="${line}" fill="none" style="stroke:var(--accent);stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>${dots}
     <text x="${l}" y="${H - 4}" style="fill:var(--muted);font-size:10px">${esc(shortDate(pts[0].date))}</text><text x="${W - r}" y="${H - 4}" text-anchor="end" style="fill:var(--muted);font-size:10px">${esc(shortDate(last.date))}</text>${hits}</svg>
@@ -1466,7 +1473,7 @@ function weightChart(){
 }
 // the weekly table of a cut: week, weight, change, average kcal and protein, protein target, notes
 function cutWeeksHTML(){
-  const rows = F.cutWeeks(Food.data, Log.data, Weight.data, TODAY).slice().reverse(), anyPrice = rows.some(r => r.spend);
+  const rows = F.cutWeeks(Food.data, Log.data, Weight.data, TODAY, habitFood()).slice().reverse(), anyPrice = rows.some(r => r.spend);
   return `<section class="group" id="cutWeeks"><div class="ghead"><h2>🗓️ Week by week</h2><small>${esc(F.cutDay(Food.data, TODAY)?.name || '')}</small></div>
     <div class="card" style="overflow-x:auto"><table class="weeks"><tr><th>Week</th><th>kg</th><th>Change</th><th>Avg kcal</th><th>Protein</th>${anyPrice ? '<th>Spent</th>' : ''}</tr>
     ${rows.map(r => `<tr><td>${r.week === 0 ? 'Start' : 'Week ' + r.week}${r.partial ? ' <small style="color:var(--muted)">so far</small>' : ''}${r.notes?.length ? `<div class="n" style="color:var(--muted);font-size:12px;white-space:normal">${esc(r.notes.join(' · '))}</div>` : ''}</td>
@@ -1483,7 +1490,7 @@ function renderFood(){
   let html = GH.on() ? '' : `<a class="syncbanner" href="#" data-goto="settings#ghRepo"><span>🔒</span><span><b>Food is on this device only</b><small>Turn on Sync to keep it in your private repo.</small></span><span class="go">Turn on ›</span></a>`;
   if (future) html += `<div class="card empty" style="margin-top:8px">This day hasn’t happened yet.</div>`;
   if (cd){
-    const rows = F.cutWeeks(Food.data, Log.data, Weight.data, TODAY), last = [...rows].reverse().find(r => r.kg != null);
+    const rows = F.cutWeeks(Food.data, Log.data, Weight.data, TODAY, habitFood()), last = [...rows].reverse().find(r => r.kg != null);
     html += `<a class="card cutbar" href="#" data-goto="food#cutWeeks"><span class="grow"><b>✂️ ${esc(cd.name)}</b>
       <small>${rows[0].kg != null && last && last.week ? `${rows[0].kg} → ${last.kg} kg (${last.total >= 0 ? '−' : '+'}${Math.abs(last.total)} kg in ${plural(last.week, 'week')})` : 'Weigh in to see your progress'}</small></span>
       <span class="big">${cd.done ? 'Done ✓' : `Day ${cd.n}<small style="font-weight:600"> / ${cd.of}</small>`}</span></a>`;
@@ -1497,19 +1504,19 @@ function renderFood(){
   if (!future && (saved.length || quick.length)) html += `<div class="quick" style="margin-top:12px">${saved.map(m => `<button data-act="saved" data-id="${esc(m.id)}">＋ ${m.staple ? '💊' : '🍱'} ${esc(m.name)}</button>`).join('')}${quick.map((f, i) => `<button data-act="quick" data-i="${i}">＋ ${esc(f.name)}</button>`).join('')}</div>`;
   const prevDay = !future && !list.length ? Object.keys(F.dailyTotals(foodEntries().filter(e => !e.legacy && e.date < sel))).sort().at(-1) : null;
   if (prevDay) html += `<button class="card addrow" style="margin-top:8px;border-radius:14px" data-act="copyday" data-k="${prevDay}">↻ Copy ${esc(fmtDay(prevDay))}’s food (${Math.round(dayFood(prevDay).kcal).toLocaleString()} kcal)</button>`;
-  const groups = [...F.MEALS.map(m => ({...m, list: list.filter(e => e.meal === m.id)})), {id: 'legacy', name: 'Logged earlier', icon: '🗂️', list: list.filter(e => !e.meal)}];
+  const groups = [...F.MEALS.map(m => ({...m, list: list.filter(e => e.meal === m.id)})), {id: 'habits', name: 'From ticked habits', icon: '✅', list: list.filter(e => e.fromHabit)}, {id: 'legacy', name: 'Logged earlier', icon: '🗂️', list: list.filter(e => !e.meal && !e.fromHabit)}];
   for (const m of groups){
-    if (!m.list.length && (m.id === 'legacy' || future)) continue;
+    if (!m.list.length && (m.id === 'legacy' || m.id === 'habits' || future)) continue;
     const mt = F.sumTotals(m.list);
     html += `<section class="group"><div class="ghead"><h2>${m.icon} ${m.name}</h2><small>${m.list.length ? `${Math.round(mt.kcal).toLocaleString()} kcal · ${Math.round(mt.protein)} g P` : ''}</small></div>
-      <div class="card">${m.list.map(entryHTML).join('')}${m.id === 'legacy' ? '' : `<button class="addrow" data-act="addfood" data-meal="${m.id}">＋ Add to ${m.name.toLowerCase()}</button>`}</div></section>`;
+      <div class="card">${m.list.map(entryHTML).join('')}${m.id === 'legacy' || m.id === 'habits' ? '' : `<button class="addrow" data-act="addfood" data-meal="${m.id}">＋ Add to ${m.name.toLowerCase()}</button>`}</div></section>`;
   }
   html += `<p class="tip">📷 Not sure of the numbers? In “Add food”, tap ✨ Claude, ChatGPT or Gemini: attach a photo there, then paste its reply back. No API key needed.</p>`;
   html += `<section class="group"><div class="ghead"><h2>📈 Last 14 days</h2></div>${kcalChart(sel > TODAY ? TODAY : sel, g.kcal)}</section>`;
   if (cd) html += cutWeeksHTML();
   const w = (Weight.data.entries.find(e => e.date === sel) || weightSeries().find(p => p.date === sel));
   html += `<section class="group" id="weightBox"><div class="ghead"><h2>⚖️ Body weight</h2><small>${w?.source && w.source !== 'app' ? esc(w.source) : ''}</small></div>
-    ${future ? '' : `<div class="card" style="margin-bottom:10px"><div class="lfield"><span class="k">Weight on ${esc(sel === TODAY ? 'today' : fmtDay(sel))}</span><input type="number" inputmode="decimal" step="0.1" min="20" max="400" data-act="weight" value="${w?.kg ?? ''}" placeholder="kg"></div></div>`}
+    ${future ? '' : `<div class="card" style="margin-bottom:10px"><div class="lfield"><span class="k">Weight on ${esc(sel === TODAY ? 'today' : fmtDay(sel))}</span><input type="number" inputmode="decimal" step="0.1" min="20" max="400" data-act="weight" value="${w?.kg ?? ''}" placeholder="kg"></div>${w?.bodyFat != null ? `<div class="sub" style="padding:6px 2px 0">Body fat <b>${w.bodyFat}%</b> (${F.fatKg(w)} kg fat)${w.leanKg != null ? ` · lean mass <b>${w.leanKg} kg</b>` : ''}${w.bmi != null ? ` · BMI ${w.bmi}` : ''}</div>` : ''}</div>`}
     ${weightChart()}</section>`;
   $('#view-food').innerHTML = html;
 }
@@ -1850,6 +1857,53 @@ $('#deleteHabit').addEventListener('click', async () => {
 
 /* ---------- category sheet ---------- */
 let editingCat = null, pickedColor = PALETTE[0], catFromHabit = false;
+/* ---------- streak restores (rules + ledger in core.js; used days in restores.json) ---------- */
+// the missed day a restore would fix: the day open in Today if it was missed, else the last miss before it
+function restoreTarget(h){
+  if (sel < TODAY && !restDay(sel) && scheduled(h, sel) && !Store.kept(sel, h.id)) return sel;
+  if (sel > TODAY) return null;
+  return lastMissed(h, sel, kept, TODAY);
+}
+function restoreButtons(h){
+  if (Store.isRestored(sel, h.id)) return `<button class="row blue" data-rst="${sel}" data-on="0">↩︎ Undo restore for ${shortDate(sel)}</button>`;
+  const k = restoreTarget(h), L = Store.restoreLedger();
+  if (!k) return '';
+  const after = currentStreak(h, sel >= TODAY ? TODAY : sel, (d, id) => d === k || kept(d, id), TODAY);
+  return L.left > 0
+    ? `<button class="row blue" data-rst="${k}" data-on="1">♻️ Restore streak: keep ${shortDate(k)} → 🔥 ${after}</button>`
+    : `<button class="row" disabled>♻️ Missed ${shortDate(k)}: no restores left</button>`;
+}
+$('#view-stats').addEventListener('click', e => {
+  if (!e.target.closest('#logRide')) return;
+  const cur = Log.day(TODAY).health?.cyclingKm;
+  const v = prompt('Cycling today, in km (0 to clear):', cur ?? '');
+  if (v == null) return;
+  const km = Math.round(parseFloat(String(v).replace(',', '.')) * 10) / 10;
+  if (!(km >= 0)) return toast('Enter a number of km');
+  Log.change({k: TODAY, health: {cyclingKm: km > 0 ? km : null}});
+  const L = Store.restoreLedger();
+  toast(L.earned.some(x => x.date === TODAY) ? `🚴 ${km} km · ♻️ restore earned` : `🚴 ${km} km saved`);
+  render();
+});
+function restoreCard(){
+  const L = Store.restoreLedger(), rules = restoreRules(Store.settings());
+  const h = Log.day(TODAY).health || {};
+  const today = L.earned.find(e => e.date === TODAY);
+  const hist = [...L.earned.map(e => ({date: e.date, t: `+1 · ${esc(e.rule)}`})),
+                ...L.spent.map(x => ({date: x.date, t: `−1 · kept ${esc(Store.habits().find(y => y.id === x.habit)?.name || x.habit)}`}))]
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 6);
+  return `<div class="section"><h3>♻️ Streak restores</h3><div class="card" style="padding:14px 16px">
+    <div class="stats-row" style="margin:0 0 10px">
+      <div class="card stat"><span>Left</span><b>${L.left}</b></div>
+      <div class="card stat"><span>Earned</span><b>${L.earned.length}</b></div>
+      <div class="card stat"><span>Used</span><b>${L.spent.length}</b></div></div>
+    <div class="sub" style="line-height:1.5">Earn 1 a day with <b>${rules.map(r => esc(ruleLabel(r))).join('</b> or <b>')}</b>.
+      Today: ${today ? `<span class="met">earned ✓ (${esc(today.rule)})</span>` : `${(h.steps || 0).toLocaleString('en-US')} steps${h.cyclingKm ? ` · ${h.cyclingKm} km cycling` : ''}`}.
+      Sundays never break a streak. Spend one from a habit's ⋯ menu to keep a missed day (streak only; the daily % stays as it was).</div>
+    ${hist.length ? `<div class="sub" style="margin-top:8px">${hist.map(x => `${shortDate(x.date)}: ${x.t}`).join('<br>')}</div>` : ''}
+    <button class="row blue" id="logRide" style="margin-top:8px">🚴 Log a ride for today${h.cyclingKm ? ` (${h.cyclingKm} km)` : ''}</button>
+  </div></div>`;
+}
 /* ---------- ⋯ menu on a routine habit: snooze to a later routine for this day, or edit ---------- */
 function openMore(id){
   const h = Store.habits().find(x => x.id === id); if (!h) return;
@@ -1861,8 +1915,11 @@ function openMore(id){
   $('#moreList').innerHTML =
     opts.map(p => { const r = rs.find(x => x.id === p); return `<button class="row blue" data-snz="${p}">💤 Snooze to ${r.icon} ${esc(r.name)}${r.time ? ` · ${r.time}` : ''}</button>`; }).join('')
     + (now !== home && sel >= TODAY ? `<button class="row blue" data-snz="">↩︎ Back to ${rs.find(x => x.id === home).icon} ${esc(rs.find(x => x.id === home).name)}</button>` : '')
+    + restoreButtons(h)
     + `<button class="row blue" data-snz-edit>✏️ Edit habit</button>`;
   $('#moreNote').textContent = opts.length || now !== home ? `Snoozing moves it for ${day} only. That routine's reminder will include it; tomorrow it's back in ${rs.find(x => x.id === home)?.name || 'its routine'}.` : '';
+  const L = Store.restoreLedger();
+  if (L.left > 0 || restoreTarget(h)) $('#moreNote').textContent += ` ♻️ ${plural(L.left, 'streak restore')} left (earn one with ${restoreRules(Store.settings()).map(ruleLabel).join(' or ')} in a day).`;
   $('#moreSheet').dataset.id = id;
   $('#moreSheet').showModal();
 }
@@ -1871,6 +1928,13 @@ $('#moreList').addEventListener('click', async e => {
   const id = $('#moreSheet').dataset.id;
   $('#moreSheet').close();
   if (b.hasAttribute('data-snz-edit')) return openHabit(id);
+  if (b.dataset.rst){
+    const on = b.dataset.on === '1', k = b.dataset.rst;
+    await Store.restore(k, id, on);
+    const h = Store.habits().find(x => x.id === id);
+    toast(on ? `♻️ ${shortDate(k)} kept · 🔥 ${streak(h, sel >= TODAY ? TODAY : sel)}` : 'Restore given back');
+    return render();
+  }
   const part = b.dataset.snz || null;
   await Store.snooze(sel, id, part);
   const r = routines(Store.settings()).find(x => x.id === part);
@@ -2134,7 +2198,8 @@ $('#view-food').addEventListener('change', e => {
     if (Log.day(sel).weight != null) Log.editDay(sel, d => { d.weight = null; });      // older weigh-in in log.json
     toast('Weight removed'); return renderFood();
   }
-  try { Weight.change({set: {date: sel, kg: r1(kg), ...(sel === TODAY ? {time: nowHM()} : {}), source: 'app'}}); toast(`Weight ${r1(kg)} kg saved`); }
+  try { const prev = Weight.data.entries.find(x => x.date === sel) || {}, body = Object.fromEntries(['bodyFat', 'leanKg', 'bmi'].filter(f => prev[f] != null).map(f => [f, prev[f]]));
+    Weight.change({set: {date: sel, kg: r1(kg), ...body, ...(sel === TODAY ? {time: nowHM()} : {}), source: 'app'}}); toast(`Weight ${r1(kg)} kg saved`); }
   catch (err) { toast('Not saved: weight must be 20–400 kg'); }
   renderFood();
 });

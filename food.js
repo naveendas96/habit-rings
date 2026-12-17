@@ -109,6 +109,10 @@ export function checkWeightEntry(e){
   if (e.time != null && !TIME.test(e.time)) errors.push('time: HH:MM (24 h)');
   if (e.source != null && typeof e.source !== 'string') errors.push('source: text');
   if (e.note != null && typeof e.note !== 'string') errors.push('note: text');
+  // optional, from a smart scale: body fat %, lean body mass kg, BMI
+  if (e.bodyFat != null && !(isNum(e.bodyFat) && e.bodyFat >= 2 && e.bodyFat <= 70)) errors.push('bodyFat: % 2–70');
+  if (e.leanKg != null && !(isNum(e.leanKg) && e.leanKg >= 20 && e.leanKg <= 200)) errors.push('leanKg: number 20–200');
+  if (e.bmi != null && !(isNum(e.bmi) && e.bmi >= 10 && e.bmi <= 70)) errors.push('bmi: number 10–70');
   return {errors, warnings};
 }
 export function checkFoodFile(d){
@@ -180,8 +184,32 @@ export function legacyFoodEntries(log){
   });
   return out;
 }
-export function allFoodEntries(food, log){
-  return sortEntries([...normFood(food).entries, ...legacyFoodEntries(log)]);
+// extra: entries made elsewhere, e.g. habitFoodEntries() below
+export function allFoodEntries(food, log, extra = []){
+  return sortEntries([...normFood(food).entries, ...legacyFoodEntries(log), ...extra]);
+}
+// Food that comes from ticking habits (habits.json):
+//   habit.food    = {kcal, protein, carbs?, fat?} added for each tick, e.g. a protein shake: {"kcal": 130, "protein": 23}
+//   category.food = the same for the WHOLE category on a day every habit due in it is ticked; when only some are,
+//                   a share (3 of 6 ticked = half). Habits with their own food, and weekly/monthly goals, don't count.
+// dueOn(h, k): is habit h due on day k (core.js scheduled). One read-only entry per day, source 'habit'.
+export function habitFoodEntries(file, checks, dueOn, upTo){
+  const habits = file?.habits || [], cats = (file?.categories || []).filter(c => c.food), out = [];
+  if (!habits.some(h => h.food) && !cats.length) return out;
+  const amount = (f, share = 1) => Object.fromEntries(MACROS.filter(m => isNum(f?.[m]))
+    .map(m => [m, m === 'kcal' ? Math.round(f[m] * share) : r1(f[m] * share)]));
+  for (const [date, ids] of Object.entries(checks || {})){
+    if (!validDate(date) || (upTo && date > upTo)) continue;
+    const on = new Set(ids || []), items = [];
+    for (const h of habits) if (h.food && on.has(h.id)) items.push({name: h.name, portion: 'ticked ✓', ...amount(h.food)});
+    for (const c of cats){
+      const due = habits.filter(h => h.category === c.id && !h.food && dueOn(h, date));
+      const done = due.filter(h => on.has(h.id)).length;
+      if (done) items.push({name: c.name, portion: `${done}/${due.length} ticked`, ...amount(c.food, done / due.length)});
+    }
+    if (items.length) out.push({id: `habit-${date}`, date, time: null, meal: null, source: 'habit', legacy: true, fromHabit: true, items});
+  }
+  return out;
 }
 // kg: current body weight (7-day average). With targets.proteinPerKg the protein target follows it,
 // like a cut sheet's ">128 g" goal that steps down as you lose weight.
@@ -211,6 +239,8 @@ export function dailyTotals(entries){
   for (const e of entries) (by[e.date] ??= []).push(e);
   return Object.fromEntries(Object.entries(by).map(([k, list]) => [k, sumTotals(list)]));
 }
+// fat mass in kg from a weigh-in with body fat % (null without one)
+export const fatKg = w => isNum(w?.bodyFat) && isNum(w?.kg) ? r1(w.kg * w.bodyFat / 100) : null;
 export function weightSeries(weight, log){
   const m = new Map();
   for (const [date, day] of Object.entries(log?.days || {}))
@@ -245,10 +275,10 @@ export function cutDay(food, k){
 // one row per week of the cut: week 0 = the start, then each 7 days. Weight is the mean of that week's
 // weigh-ins (= the weigh-in if you weigh weekly); loss compares it with the last week that had one, and is
 // negative for a gain. Averages only count days with food logged.
-export function cutWeeks(food, log, weight, today){
+export function cutWeeks(food, log, weight, today, extra = []){
   food = normFood(food);
   const c = food.cut; if (!c || !validDate(c.start)) return [];
-  const series = weightSeries(weight, log), byDay = dailyTotals(allFoodEntries(food, log));
+  const series = weightSeries(weight, log), byDay = dailyTotals(allFoodEntries(food, log, extra));
   const startKg = isNum(c.startKg) ? c.startKg : (series.filter(p => p.date <= c.start).at(-1) || series.find(p => p.date >= c.start && p.date < addDaysKey(c.start, 7)))?.kg ?? null;
   const rows = [{week: 0, from: c.start, to: c.start, kg: startKg, loss: null, total: 0, notes: [],
     proteinTarget: targetsOf(food, log, startKg).protein ?? null}];

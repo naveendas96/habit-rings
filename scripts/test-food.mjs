@@ -167,3 +167,31 @@ console.log('food tests passed');
   assert.match(F.workoutPrompt(), /lb × 0\.4536[\s\S]*"exercises"/);
   console.log('workout relay tests passed');
 }
+
+/* ---------- food from ticked habits ---------- */
+{
+  const file = {categories: [{id: 'sup', name: 'Supplements', food: {kcal: 60}}],
+    habits: [{id: 'shake-am', name: 'Shake AM', category: 'sup', food: {kcal: 130, protein: 23}},
+             {id: 'shake-pm', name: 'Shake PM', category: 'sup', food: {kcal: 130, protein: 23}},
+             {id: 'a', category: 'sup'}, {id: 'b', category: 'sup'}, {id: 'c', category: 'sup'}, {id: 'off', category: 'sup'}]};
+  const due = h => h.id !== 'off';
+  const [e] = F.habitFoodEntries(file, {'2026-12-16': ['shake-am', 'shake-pm', 'a', 'b', 'c']}, due);
+  const t = F.sumTotals([e]);
+  assert.equal(t.kcal, 320, '2 shakes + all supplements = 130*2 + 60');
+  assert.equal(t.protein, 46);
+  const [p] = F.habitFoodEntries(file, {'2026-12-17': ['shake-am', 'a']}, due);
+  assert.equal(F.sumTotals([p]).kcal, 150, '1 shake + 1/3 of supplements');
+  assert.equal(F.habitFoodEntries(file, {'2026-12-18': ['off']}, due).length, 0, 'not-due ticks add nothing');
+  assert.equal(F.habitFoodEntries(file, {'2026-12-19': ['a']}, due, '2026-12-18').length, 0, 'upTo');
+  assert.equal(F.dailyTotals(F.allFoodEntries(null, {}, [e]))['2026-12-16'].protein, 46);
+  console.log('ok habit food');
+}
+
+/* ---------- smart-scale body composition on a weigh-in ---------- */
+{
+  assert.deepEqual(F.checkWeightEntry({date: '2026-12-17', kg: 87.2, bodyFat: 24.1, leanKg: 66.2, bmi: 27.5}).errors, []);
+  assert.ok(F.checkWeightEntry({date: '2026-12-17', kg: 87.2, bodyFat: 0.24}).errors.length, 'body fat must be a %');
+  assert.equal(F.fatKg({kg: 87.2, bodyFat: 24.1}), 21);
+  assert.equal(F.fatKg({kg: 87.2}), null);
+  console.log('ok body composition');
+}
