@@ -299,6 +299,94 @@ export function cutWeeks(food, log, weight, today, extra = []){
   }
   return rows;
 }
+/* ---------- daily tracker + progress: ONE engine for the app, the Excel export and push alerts ---------- */
+const WD = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const avgOf = xs => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+// One row per day, newest first, like the cut sheet: weight, calories vs target, protein met, burn, deficit,
+// steps, workout. A day only counts as "logged" when it has food besides ticked habits (shakes, supplements):
+// shakes alone would show a fake 2,000 kcal deficit. extra = habitFoodEntries(); from = first day to show.
+export function dailyTracker({food, log, weight, extra = [], today, from, max = 400}){
+  const fd = normFood(food), series = weightSeries(weight, log);
+  const entries = allFoodEntries(fd, log, extra).filter(e => e.legacy || !checkFoodEntry(e).errors.length);
+  const byDay = dailyTotals(entries), real = new Set(entries.filter(e => !e.fromHabit).map(e => e.date));
+  const days = log?.days || {};
+  from ??= [fd.cut?.start, ...Object.keys(byDay), ...series.map(w => w.date), ...Object.keys(days)].filter(k => k && validDate(k) && k <= today).sort()[0];
+  const rows = [];
+  if (!from) return rows;
+  for (let k = today; k >= from && rows.length < max; k = addDaysKey(k, -1)){
+    const t = byDay[k], kg7 = weightOn(series, k), g = targetsOf(fd, log, kg7), w = series.find(x => x.date === k), d = days[k] || {};
+    const h = d.health, burn = h && h.restingKcal ? Math.round((h.activeKcal || 0) + h.restingKcal) : null, cd = cutDay(fd, k), di = fd.days[k] || {};
+    const logged = real.has(k), kcal = t ? Math.round(t.kcal) : null, protein = t ? r1(t.protein) : null;
+    rows.push({date: k, weekday: WD[new Date(ms(k)).getUTCDay()], cut_day: cd && !cd.done ? cd.n : null, logged,
+      kg: w?.kg ?? null, kg7: w || t ? kg7 : null, body_fat: w?.bodyFat ?? null, lean_kg: w?.leanKg ?? null,
+      kcal, kcal_goal: g.kcal ?? null, kcal_left: logged && g.kcal ? g.kcal - kcal : null,
+      protein, protein_goal: g.protein ?? null, protein_ok: protein == null || !g.protein ? null : protein >= g.protein,
+      protein_met: protein == null || !g.protein ? null : protein >= g.protein ? '✅ Met' : `❌ ${Math.round(g.protein - protein)} g short`,
+      carbs: t && !t.partial ? r1(t.carbs) : null, fat: t && !t.partial ? r1(t.fat) : null,
+      burn, deficit: burn && logged ? burn - kcal : null, steps: h?.steps ?? null,
+      workout: d.session?.name || (d.workout?.length ? 'Workout' : null), label: di.label || null,
+      note: [di.note, t && !logged ? 'only shakes/supplements logged' : null].filter(Boolean).join(' · ') || null,
+      spend: t?.price ? r1(t.price) : null});
+  }
+  return rows;
+}
+// Weight trend and plateau. A plateau = the 7-day average hasn't dropped at least 0.2 kg in 14 days, with
+// enough weigh-ins to trust it (4+ in the last 14 days, and data going back 14+ days). Water and salt move the
+// scale ±1 kg day to day, so single weigh-ins are never compared.
+export function weightTrend(weight, log, today){
+  const pts = withMovingAvg(weightSeries(weight, log).filter(p => p.date <= today));
+  const out = {last: pts.at(-1) || null, avg: null, change14: null, ratePerWeek: null, plateau: false, gaining: false, enough: false,
+    weighIns14: pts.filter(p => p.date > addDaysKey(today, -14)).length, fatChange28: null, leanChange28: null};
+  if (!pts.length) return out;
+  const avgAt = k => { const w = pts.filter(p => p.date <= k && p.date > addDaysKey(k, -7)); return w.length ? avgOf(w.map(p => p.kg)) : null; };
+  out.avg = r1(avgAt(today) ?? pts.at(-1).avg);
+  const then = avgAt(addDaysKey(today, -14));
+  out.enough = then != null && out.weighIns14 >= 4 && avgAt(today) != null;
+  if (then != null && avgAt(today) != null){
+    out.change14 = r1(avgAt(today) - then);
+    out.ratePerWeek = r1(out.change14 / 2);
+  }
+  if (out.enough){ out.plateau = out.change14 > -0.2 && out.change14 <= 0.3; out.gaining = out.change14 > 0.3; }
+  // body composition over ~4 weeks (smart scale): fat kg and lean kg change
+  const bc = pts.filter(p => isNum(p.bodyFat));
+  const old = bc.filter(p => p.date <= addDaysKey(today, -21)).at(-1), now = bc.at(-1);
+  if (old && now && now.date > old.date){
+    out.fatChange28 = r1(now.kg * now.bodyFat / 100 - old.kg * old.bodyFat / 100);
+    if (isNum(now.leanKg) && isNum(old.leanKg)) out.leanChange28 = r1(now.leanKg - old.leanKg);
+  }
+  return out;
+}
+// What matters this week, in order: plateau or too-fast loss first, then the habits that drive it
+// (logging, calories, protein, steps, training). Returns {trend, week, tips:[{level, text}]}.
+export function progressReport({food, log, weight, extra = [], today}){
+  const rows = dailyTracker({food, log, weight, extra, today, from: addDaysKey(today, -6)});
+  const done = rows.filter(r => r.date < today || r.logged);          // today counts once food is logged
+  const logged = done.filter(r => r.logged), trend = weightTrend(weight, log, today);
+  const g = targetsOf(food, log, trend.avg);
+  const week = {logged: logged.length, of: rows.length, kcal: logged.length ? Math.round(avgOf(logged.map(r => r.kcal))) : null, kcalGoal: g.kcal ?? null,
+    proteinDays: logged.filter(r => r.protein_ok).length, proteinGoal: g.protein ?? null,
+    protein: logged.length ? Math.round(avgOf(logged.map(r => r.protein))) : null,
+    steps: rows.some(r => r.steps != null) ? Math.round(avgOf(rows.filter(r => r.steps != null).map(r => r.steps))) : null,
+    workouts: rows.filter(r => r.workout).length,
+    deficit: logged.some(r => r.deficit != null) ? Math.round(avgOf(logged.filter(r => r.deficit != null).map(r => r.deficit))) : null};
+  const tips = [], kg = trend.avg;
+  if (trend.plateau){
+    if (week.logged < 5) tips.push({level: 'warn', text: `Weight has been flat for 2 weeks, but only ${week.logged}/7 days have food logged. Log every meal for a week first: most plateaus are untracked calories.`});
+    else if (week.kcalGoal && week.kcal > week.kcalGoal + 100) tips.push({level: 'warn', text: `Weight flat for 2 weeks: you're averaging ${week.kcal} kcal vs a ${week.kcalGoal} target. Getting back to target is the fix, not a lower target.`});
+    else tips.push({level: 'warn', text: `Plateau: the 7-day average moved ${trend.change14 > 0 ? '+' : ''}${trend.change14} kg in 14 days while you hit your targets. Drop ${week.kcalGoal ? `to ${week.kcalGoal - 150} kcal` : '150 kcal a day'} or add ~2,500 steps a day for 2 weeks, then check again.`});
+  } else if (trend.gaining) tips.push({level: 'warn', text: `The 7-day average is up ${trend.change14} kg in 14 days. Check the logged days against the target, and weekends.`});
+  else if (trend.enough && kg && trend.ratePerWeek != null && -trend.ratePerWeek > kg * 0.01)
+    tips.push({level: 'warn', text: `Losing ${-trend.ratePerWeek} kg a week: faster than 1% of body weight risks muscle. Add 100–200 kcal, mostly protein or carbs around training.`});
+  else if (trend.enough && trend.ratePerWeek != null && trend.ratePerWeek <= -0.2) tips.push({level: 'good', text: `On track: ${-trend.ratePerWeek} kg a week. Keep everything the same.`});
+  if (!trend.plateau && week.logged < 5) tips.push({level: 'info', text: `Food logged on ${week.logged}/7 days. Calories and protein below are only as good as the logging: aim for every day, even rough.`});
+  if (!trend.enough) tips.push({level: 'info', text: `Weigh in daily, same time, after the bathroom (${trend.weighIns14}/14 days so far). The 7-day average needs 2 weeks of weigh-ins to spot a plateau.`});
+  if (trend.leanChange28 != null && trend.leanChange28 < -1) tips.push({level: 'warn', text: `Lean mass is down ${-trend.leanChange28} kg in 4 weeks (scale estimate). Keep protein at target and keep lifting heavy.`});
+  if (week.proteinGoal && week.logged && week.proteinDays < Math.min(5, week.logged)) tips.push({level: 'warn', text: `Protein hit on ${week.proteinDays}/${week.logged} logged days (avg ${week.protein} g vs ${week.proteinGoal} g). This protects muscle on a cut: add a shake or 150 g chicken/paneer.`});
+  if (week.steps != null && week.steps < 8000) tips.push({level: 'info', text: `Steps average ${week.steps.toLocaleString('en-US')}/day. 8–10k is the cheapest extra deficit.`});
+  if (week.workouts < 3) tips.push({level: 'info', text: `${week.workouts} workout${week.workouts === 1 ? '' : 's'} in 7 days. 3–4 strength sessions keep the weight you lose coming from fat.`});
+  if (!tips.some(t => t.level === 'warn') && week.logged >= 5 && week.proteinDays >= 5) tips.push({level: 'good', text: 'Logging, protein and training are all on point this week.'});
+  return {trend, week, tips};
+}
 // what's left today: kcal remaining (negative = over), protein met or not
 export function dayStatus(totals, targets){
   return {kcalLeft: targets.kcal ? Math.round(targets.kcal - totals.kcal) : null,

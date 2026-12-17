@@ -195,3 +195,41 @@ console.log('food tests passed');
   assert.equal(F.fatKg({kg: 87.2}), null);
   console.log('ok body composition');
 }
+
+/* ---------- daily tracker, weight trend, plateau, progress tips ---------- */
+{
+  const day = (k, n) => F.addDaysKey(k, n), T = '2026-12-31';
+  const series = (f) => ({version: 1, entries: Array.from({length: 22}, (_, i) => ({date: day(T, i - 21), kg: f(i)}))});
+  // flat for 3 weeks with ±0.4 kg water noise → plateau
+  const flat = F.weightTrend(series(i => 86 + (i % 3 - 1) * 0.4), {}, T);
+  assert.ok(flat.enough && flat.plateau && !flat.gaining, 'flat weight = plateau');
+  // losing 0.5 kg/week → not a plateau
+  const down = F.weightTrend(series(i => 88 - i * 0.5 / 7), {}, T);
+  assert.ok(down.enough && !down.plateau && down.ratePerWeek <= -0.4, 'steady loss is not a plateau');
+  // gaining
+  assert.ok(F.weightTrend(series(i => 85 + i * 0.06), {}, T).gaining);
+  // too few weigh-ins: never call a plateau
+  const few = F.weightTrend({version: 1, entries: [{date: day(T, -20), kg: 86}, {date: day(T, -1), kg: 86}, {date: T, kg: 86}]}, {}, T);
+  assert.ok(!few.enough && !few.plateau, 'needs 4+ weigh-ins in 14 days');
+  // body composition change over ~4 weeks
+  const bc = F.weightTrend({version: 1, entries: [{date: day(T, -28), kg: 88, bodyFat: 25, leanKg: 66}, {date: T, kg: 86, bodyFat: 23, leanKg: 66.2}]}, {}, T);
+  assert.equal(bc.fatChange28, -2.2); assert.equal(bc.leanChange28, 0.2);
+
+  // tracker: a shakes-only day is not "logged" (no fake deficit), a real meal day is
+  const habitsFile = {categories: [], habits: [{id: 'shake', name: 'Shake', category: 'x', food: {kcal: 130, protein: 23}}]};
+  const extra = F.habitFoodEntries(habitsFile, {[day(T, -1)]: ['shake'], [T]: ['shake']}, () => true);
+  const food = {version: 1, targets: {kcal: 2000, protein: 150}, entries: [{id: 'm1-x', date: T, time: '13:00', meal: 'lunch', source: 'app', items: [{name: 'Rice', kcal: 600, protein: 20}]}]};
+  const log = {days: {[day(T, -1)]: {health: {steps: 9000, activeKcal: 600, restingKcal: 1800}}, [T]: {health: {steps: 4000, activeKcal: 300, restingKcal: 1700}}}};
+  const rows = F.dailyTracker({food, log, weight: null, extra, today: T, from: day(T, -1)});
+  assert.equal(rows[0].logged, true); assert.equal(rows[0].kcal, 730); assert.equal(rows[0].kcal_left, 1270); assert.equal(rows[0].deficit, 1270);
+  assert.equal(rows[1].logged, false); assert.equal(rows[1].kcal, 130); assert.equal(rows[1].deficit, null, 'no deficit on a shakes-only day');
+  assert.match(rows[1].note, /only shakes/);
+
+  // progress tips: plateau with good adherence → cut calories; plateau with poor logging → log first
+  const meals = Array.from({length: 7}, (_, i) => ({id: `d${i}-meal`, date: day(T, -i), time: '13:00', meal: 'lunch', source: 'app', items: [{name: 'Food', kcal: 1950, protein: 155}]}));
+  const P = F.progressReport({food: {version: 1, targets: {kcal: 2000, protein: 150}, entries: meals}, log: {}, weight: series(i => 86 + (i % 2) * 0.2), today: T});
+  assert.ok(P.trend.plateau); assert.match(P.tips[0].text, /Drop to 1850 kcal/);
+  const P2 = F.progressReport({food: {version: 1, targets: {kcal: 2000}, entries: meals.slice(0, 2)}, log: {}, weight: series(() => 86), today: T});
+  assert.match(P2.tips[0].text, /only 2\/7 days have food logged/);
+  console.log('ok tracker, plateau, progress tips');
+}
