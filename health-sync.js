@@ -78,9 +78,14 @@ try {
   }, `Health: ${k}`);
   // body weight goes to weight.json (one per day). A weigh-in you typed or told Claude keeps its kg, but gets the
   // scale's body fat / lean mass / BMI added; an earlier Apple Health one that day is updated to the latest.
+  // The shortcut looks back 30 days for the latest weigh-in (so a day without one doesn't stop it), so the
+  // reading may be an old one: skip it when it's identical to the last Apple Health weigh-in saved before today.
+  let staleWeight = false;
   if (weight) await apply('weight.json', w => {
     w = w && Array.isArray(w.entries) ? w : {version: 1, entries: []};
     const kg = Math.round(weight * 10) / 10, old = w.entries.find(e => e.date === k);
+    const prev = w.entries.filter(e => e.date < k && e.source === 'apple-health').sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+    if (!old && prev && prev.kg === kg && ['bodyFat', 'leanKg', 'bmi'].every(f => body[f] == null || prev[f] === body[f])) { staleWeight = true; return false; }
     if (old){
       const next = {...old, ...body, ...(old.source === 'apple-health' ? {kg} : {})};
       if (JSON.stringify(next) === JSON.stringify(old)) return false;
@@ -108,7 +113,8 @@ try {
   if (health.activeKcal != null) parts.push(`${health.activeKcal} active kcal`);
   if (health.exerciseMin != null) parts.push(`${health.exerciseMin} exercise min`);
   if (health.cyclingKm) parts.push(`${health.cyclingKm} km cycling`);
-  if (weight) parts.push(`${Math.round(weight * 10) / 10} kg${body.bodyFat ? ` · ${body.bodyFat}% fat` : ''}`);
+  if (weight && staleWeight) parts.push('no new weigh-in today');
+  else if (weight) parts.push(`${Math.round(weight * 10) / 10} kg${body.bodyFat ? ` · ${body.bodyFat}% fat` : ''}`);
   // streak restore earned today? (same rules as core.js restoreRules: settings.streakRestore.earn)
   const rules = habitsFile.settings?.streakRestore?.earn?.length ? habitsFile.settings.streakRestore.earn
     : [{name: '15k steps', steps: 15000}, {name: '5 km cycling', cyclingKm: 5}];

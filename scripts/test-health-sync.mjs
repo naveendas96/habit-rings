@@ -73,4 +73,12 @@ assert.deepEqual(r.files['log.json'], {days: {}});
 r = await run({steps: 3000, cyclingKm: '6.2 km'}, {'habits.json': habits, 'log.json': {days: {}}, 'checks.json': {}});
 assert.equal(r.files['log.json'].days[TODAY].health.cyclingKm, 6.2);
 assert.match(r.output, /5 km cycling/);
+// 6. the shortcut looks back 30 days: yesterday's identical reading is skipped, a new one is saved
+const Y = (() => { const x = new Date(); x.setDate(x.getDate() - 1); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; })();
+const prevW = {version: 1, entries: [{date: Y, kg: 86.8, bodyFat: 24.1, leanKg: 65.9, source: 'apple-health'}]};
+r = await run({steps: 8000, weight: 86.84, bodyFat: 0.241, leanKg: 65.9}, {'habits.json': habits, 'log.json': {days: {}}, 'checks.json': {}, 'weight.json': prevW});
+assert.equal(r.files['weight.json'].entries.length, 1, 'stale reading not copied to today');
+assert.match(r.output, /no new weigh-in today/); assert.equal(r.files['log.json'].days[TODAY].health.steps, 8000);
+r = await run({weight: 86.5, bodyFat: 0.239}, {'habits.json': habits, 'log.json': {}, 'checks.json': {}, 'weight.json': prevW});
+assert.equal(r.files['weight.json'].entries.at(-1).date, TODAY); assert.equal(r.files['weight.json'].entries.at(-1).kg, 86.5);
 console.log('health-sync (Scriptable) tests passed');
