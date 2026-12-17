@@ -15,7 +15,7 @@ git -C data commit -am "Habits: <what changed>" && git -C data push
 ```
 
 The app picks up the change on its next refresh. The calendar feed rebuilds every hour (or run
-`gh workflow run deploy.yml -R naveendas96/habit-rings` to update it now). Food and weigh-ins have their own files and a checked way to add them: see **Food & body weight** below. Ticks live in `checks.json` and one-day snoozes in `snoozes.json` (`{"YYYY-MM-DD": {"habit-id": "evening"}}`) in the same
+`gh workflow run deploy.yml -R naveendas96/habit-rings` to update it now). Food and weigh-ins have their own files and a checked way to add them: see **Food & body weight** below. Ticks live in `checks.json`, streak restores spent in `restores.json` (`{"YYYY-MM-DD": ["habit-id"]}`), one-day snoozes in `snoozes.json` (`{"YYYY-MM-DD": {"habit-id": "evening"}}`) in the same
 private repo: the app writes both, never edit them.
 
 **Stats questions** ("how consistent was I with supplements this month?"): query `data/reports/habit-rings.db`
@@ -58,6 +58,11 @@ Never copy `habits.json` into the public repo, and never print `settings.calenda
       "bonus": true,
       "points": 1,               //   optional, points per tick (default 1)
 
+      // FOOD FROM A TICK (optional): each tick adds this to the day's food totals (Food tab, widget, export)
+      "food": { "kcal": 130, "protein": 23 },   // e.g. a protein shake; also carbs, fat
+      // on a CATEGORY instead: "food": { "kcal": 60 } is added when every habit due in it that day is ticked,
+      // a share when only some are (habits with their own "food" don't count toward it)
+
       // AUTO-TICK FROM APPLE HEALTH (optional): ticked by the Health shortcut once every number is reached
       "health": { "steps": 10000 },     // fields: steps, activeKcal, restingKcal, exerciseMin, restingHR
 
@@ -77,6 +82,10 @@ Never copy `habits.json` into the public repo, and never print `settings.calenda
     "taskNudges": ["morning", "afternoon", "evening"],  // open recurring tasks nudge at these routine times
     "taskTime": "09:00",         // time of recurring-task alerts in the calendar feed
     "routines": { "morning": { "time": "06:30", "remind": true } }  // also afternoon, evening, night
+    // STREAK RESTORES (optional): earn 1 a day by meeting ANY rule (every number in a rule must be reached,
+    // from that day's Apple Health numbers in log.json); default = 15k steps or 5 km cycling. Fields:
+    // steps, cyclingKm, distanceKm, activeKcal, exerciseMin. Add more rules when the user asks.
+    "streakRestore": { "earn": [ { "name": "15k steps", "steps": 15000 }, { "name": "5 km cycling", "cyclingKm": 5 } ] }
   }
 }
 ```

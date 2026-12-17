@@ -96,3 +96,42 @@ console.log('core tests passed ✓', `(${real.habits.length} habits in ${process
   assert.match(C.repeatLabel(d.habits[1]), /^⭐ Bonus/);
   console.log('bonus habits ✓');
 }
+
+/* ---------- streaks: Sundays never count or break ---------- */
+{
+  const h = {id: 's', name: 'S', category: 'c', start: '2026-11-30', days: 'daily'};   // Mon 30 Nov
+  const done = new Set(['2026-11-30','2026-12-01','2026-12-02','2026-12-03','2026-12-04','2026-12-05', /* Sun 6 missed */ '2026-12-07','2026-12-08']);
+  const isDone = (k) => done.has(k);
+  assert.equal(C.restDay('2026-12-06'), true);
+  assert.equal(C.currentStreak(h, '2026-12-08', isDone), 8, 'missed Sunday does not break');
+  assert.equal(C.currentStreak(h, '2026-12-09', isDone, '2026-12-09'), 8, 'today unticked is pending');
+  assert.equal(C.currentStreak(h, '2026-12-10', isDone, '2026-12-10'), 0, 'missed Wednesday breaks');
+  done.add('2026-12-13');                                   // ticking a Sunday adds nothing
+  assert.equal(C.currentStreak(h, '2026-12-08', isDone), 8);
+  assert.equal(C.bestStreak(h, '2026-12-12', isDone), 8);
+  console.log('ok streaks skip Sundays');
+}
+
+/* ---------- streak restores ---------- */
+{
+  const rules = C.restoreRules({});
+  assert.equal(rules.length, 2);
+  assert.equal(C.restoreEarned({steps: 14999}, rules), null);
+  assert.equal(C.ruleLabel(C.restoreEarned({steps: 15000}, rules)), '15k steps');
+  assert.equal(C.ruleLabel(C.restoreEarned({steps: 3000, cyclingKm: 5.2}, rules)), '5 km cycling');
+  const custom = C.restoreRules({streakRestore: {earn: [{name: '45 min', exerciseMin: 45}, {steps: 20000, activeKcal: 900}]}});
+  assert.equal(C.ruleLabel(custom[1]), '20,000 steps + 900 active kcal');
+  assert.equal(C.restoreEarned({steps: 21000, activeKcal: 800}, custom), null, 'every number in a rule must be met');
+  const days = {'2026-12-01': {health: {steps: 16000, cyclingKm: 9}}, '2026-12-02': {health: {steps: 9000}}, '2026-12-03': {health: {cyclingKm: 5}}};
+  const L = C.restoreLedger(days, {'2026-12-02': ['s']}, rules);
+  assert.deepEqual([L.earned.length, L.spent.length, L.left], [2, 1, 1], 'one restore per day at most');
+
+  const h = {id: 's', name: 'S', category: 'c', start: '2026-11-30', days: 'daily'};
+  const done = new Set(['2026-11-30','2026-12-01','2026-12-03','2026-12-04']);   // Wed 2 Dec missed
+  const ticked = k => done.has(k);
+  assert.equal(C.currentStreak(h, '2026-12-04', ticked), 2);
+  assert.equal(C.lastMissed(h, '2026-12-05', ticked, '2026-12-05'), '2026-12-02');
+  const kept = k => done.has(k) || k === '2026-12-02';
+  assert.equal(C.currentStreak(h, '2026-12-04', kept), 5, 'restored day joins the streak');
+  console.log('ok streak restores');
+}

@@ -121,6 +121,73 @@ export const bonusPoints = h => h.points > 0 ? h.points : 1;
 export const scheduled = (h, k) => !isBonus(h) && onDay(h, k);
 // is this bonus habit on offer on day k?
 export const bonusOn = (h, k) => isBonus(h) && onDay(h, k);
+
+/* ---------- streaks ---------- */
+// Sunday is a rest day for every habit: ticked or not, it never adds to a streak and never breaks one.
+export const restDay = k => parseKey(k).getDay() === 0;
+const streakOn = (h, k) => !restDay(k) && onDay(h, k);
+// days in a row done, up to day k (isDone(k, id) → bool). Day k itself (or today and later) unticked
+// doesn't break it: that day isn't over yet.
+export function currentStreak(h, k, isDone, today = k){
+  let s = 0;
+  for (let d = k, i = 0; i < 800; i++, d = addDays(d, -1)){
+    if (h.start && d < h.start) break;
+    if (!streakOn(h, d)) continue;
+    if (isDone(d, h.id)) s++;
+    else if (d === k || d >= today) continue;
+    else break;
+  }
+  return s;
+}
+/* ---------- streak restores ----------
+   Earn one on any day an extra-effort rule is met (from that day's Apple Health numbers in log.json),
+   spend one to mark ONE missed day of ONE habit as kept: it counts for streaks only, never for the daily %.
+   Rules live in habits.json settings.streakRestore.earn; a rule is met when every number in it is reached.
+   More can be added, e.g. {"name": "45 min workout", "exerciseMin": 45}. */
+export const RESTORE_FIELDS = {steps: 'steps', cyclingKm: 'km cycling', distanceKm: 'km walk/run', activeKcal: 'active kcal', exerciseMin: 'exercise min'};
+export const DEFAULT_RESTORE_RULES = [
+  {name: '15k steps', steps: 15000},          // 5k more than the 10k steps habit
+  {name: '5 km cycling', cyclingKm: 5}
+];
+export const restoreRules = settings => {
+  const r = settings?.streakRestore?.earn;
+  return Array.isArray(r) && r.length ? r : DEFAULT_RESTORE_RULES;
+};
+const ruleNums = r => Object.entries(r).filter(([f, v]) => f in RESTORE_FIELDS && typeof v === 'number');
+export const ruleLabel = r => r.name || ruleNums(r).map(([f, v]) => `${v.toLocaleString('en-US')} ${RESTORE_FIELDS[f]}`).join(' + ');
+// the first rule met by one day's health numbers, or null
+export function restoreEarned(health, rules){
+  if (!health) return null;
+  return rules.find(r => { const n = ruleNums(r); return n.length && n.every(([f, v]) => (health[f] ?? -1) >= v); }) || null;
+}
+// days: log.json days; used: restores.json { "YYYY-MM-DD": ["habit-id"] }. One restore per day at most.
+export function restoreLedger(days, used, rules){
+  const earned = Object.entries(days || {}).sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, d]) => ({date, rule: restoreEarned(d?.health, rules)})).filter(x => x.rule)
+    .map(x => ({date: x.date, rule: ruleLabel(x.rule)}));
+  const spent = Object.entries(used || {}).flatMap(([date, ids]) => (ids || []).map(id => ({date, habit: id})))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return {earned, spent, left: earned.length - spent.length};
+}
+// the most recent missed (due, not Sunday, not ticked, not restored) day before k that a restore could fix
+export function lastMissed(h, k, isDone, today = k){
+  for (let d = addDays(k, -1), i = 0; i < 60; i++, d = addDays(d, -1)){
+    if (h.start && d < h.start) return null;
+    if (d >= today || !streakOn(h, d)) continue;
+    if (!isDone(d, h.id)) return d;
+  }
+  return null;
+}
+export function bestStreak(h, today, isDone){
+  const min = addDays(today, -730);
+  let best = 0, run = 0;
+  for (let d = h.start && h.start > min ? h.start : min; d <= today; d = addDays(d, 1)){
+    if (!streakOn(h, d)) continue;
+    if (isDone(d, h.id)) best = Math.max(best, ++run);
+    else if (d < today) run = 0;
+  }
+  return best;
+}
 function onDay(h, k){
   if (!active(h, k) || isGoal(h) || isCycle(h)) return false;
   const t = kind(h), d = parseKey(k);
