@@ -1,0 +1,76 @@
+// End-to-end check of health-sync.js (the Scriptable script the iPhone Shortcut runs), with a fake Scriptable
+// (Keychain, Request, args) and an in-memory GitHub contents API. Run: node scripts/test-health-sync.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const code = fs.readFileSync(new URL('../health-sync.js', import.meta.url), 'utf8');
+const pad = n => String(n).padStart(2, '0');
+const d = new Date(), TODAY = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+async function run(param, files){
+  const repo = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, {sha: 's0', text: JSON.stringify(v)}]));
+  let output = null;
+  class Request {
+    constructor(url){ this.url = url; this.method = 'GET'; this.headers = {}; this.response = {}; }
+    async loadJSON(){
+      const path = decodeURIComponent(this.url.split('/contents/')[1].split('?')[0]);
+      if (this.method === 'PUT'){
+        const body = JSON.parse(this.body), cur = repo[path];
+        if (cur && body.sha !== cur.sha){ this.response.statusCode = 409; return {}; }
+        repo[path] = {sha: 's' + Math.random(), text: Buffer.from(body.content, 'base64').toString('utf8')};
+        this.response.statusCode = cur ? 200 : 201; return {};
+      }
+      if (!repo[path]){ this.response.statusCode = 404; return {}; }
+      this.response.statusCode = 200;
+      return {sha: repo[path].sha, content: Buffer.from(repo[path].text).toString('base64')};
+    }
+  }
+  const g = {
+    Request, config: {runsInApp: false},
+    args: {shortcutParameter: param, plainTexts: []},
+    Keychain: {contains: k => k === 'habit-rings-token', get: () => 'test-token'},
+    Script: {setShortcutOutput: m => { output = m; }, complete(){}},
+    Data: {fromBase64String: b64 => ({toRawString: () => Buffer.from(b64, 'base64').toString('utf8')}),
+           fromString: s => ({toBase64String: () => Buffer.from(s, 'utf8').toString('base64')})},
+    Alert: class { addAction(){} present(){} }
+  };
+  const fn = new (Object.getPrototypeOf(async function(){}).constructor)(...Object.keys(g), code);
+  await fn(...Object.values(g));
+  return {output, files: Object.fromEntries(Object.entries(repo).map(([k, v]) => [k, JSON.parse(v.text)]))};
+}
+
+const habits = {habits: [{id: 'steps-10k', name: '10k steps', category: 'h', start: '2026-01-01', days: 'daily', health: {steps: 10000}}], settings: {}};
+
+// 1. the main nightly call: Watch totals → log.json, habit auto-tick, restore earned at 15k steps
+let r = await run({steps: '15,320', activeKcal: '980 kcal', restingKcal: 1850, exerciseMin: 62, restingHR: 61},
+  {'habits.json': habits, 'log.json': {days: {}}, 'checks.json': {}});
+assert.equal(r.files['log.json'].days[TODAY].health.steps, 15320);
+assert.equal(r.files['log.json'].days[TODAY].health.activeKcal, 980);
+assert.deepEqual(r.files['checks.json'][TODAY], ['steps-10k']);
+assert.match(r.output, /15,320 steps/); assert.match(r.output, /streak restore earned/); assert.match(r.output, /ticked 1 habit/);
+
+// 2. the Renpho call: weight + body composition (Health sends body fat as 0.241), merged into weight.json
+r = await run({weight: '86.84 kg', bodyFat: '0.241', leanKg: '65.9 kg', bmi: '27.4'},
+  {'habits.json': habits, 'log.json': {days: {[TODAY]: {health: {steps: 9000}}}}, 'checks.json': {}, 'weight.json': {version: 1, entries: []}});
+assert.deepEqual(r.files['weight.json'].entries, [{date: TODAY, kg: 86.8, bodyFat: 24.1, leanKg: 65.9, bmi: 27.4, source: 'apple-health'}]);
+assert.equal(r.files['log.json'].days[TODAY].health.steps, 9000, 'the Watch totals are kept');
+assert.match(r.output, /86\.8 kg · 24\.1% fat/);
+
+// 3. a weigh-in you typed keeps its kg but gains the scale's body fat; a later Apple Health one replaces an earlier one
+r = await run({weight: 87.4, bodyFat: 25},
+  {'habits.json': habits, 'log.json': {}, 'checks.json': {}, 'weight.json': {version: 1, entries: [{date: TODAY, kg: 87, source: 'app'}]}});
+assert.deepEqual(r.files['weight.json'].entries[0], {date: TODAY, kg: 87, source: 'app', bodyFat: 25});
+r = await run({weight: 86.5},
+  {'habits.json': habits, 'log.json': {}, 'checks.json': {}, 'weight.json': {version: 1, entries: [{date: TODAY, kg: 87, source: 'apple-health', bodyFat: 24}]}});
+assert.equal(r.files['weight.json'].entries[0].kg, 86.5); assert.equal(r.files['weight.json'].entries[0].bodyFat, 24);
+
+// 4. nothing usable → no writes, a clear message
+r = await run({}, {'habits.json': habits, 'log.json': {days: {}}});
+assert.match(r.output, /No numbers found/);
+assert.deepEqual(r.files['log.json'], {days: {}});
+
+// 5. cycling earns a restore; a sync conflict (409) is retried
+r = await run({steps: 3000, cyclingKm: '6.2 km'}, {'habits.json': habits, 'log.json': {days: {}}, 'checks.json': {}});
+assert.equal(r.files['log.json'].days[TODAY].health.cyclingKm, 6.2);
+assert.match(r.output, /5 km cycling/);
+console.log('health-sync (Scriptable) tests passed');

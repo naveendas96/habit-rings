@@ -325,6 +325,14 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .weeks td{padding:8px;border-top:.5px solid var(--line);text-align:right;white-space:nowrap}
 .weeks td.n{white-space:normal;text-align:left;color:var(--muted);font-size:12px}
 .weeks .gain{color:var(--danger)}
+.weeks .ok{color:#30d158}
+.weeks.track tr.soft td{color:var(--muted)}
+.weeks small{color:var(--muted);font-weight:500}
+.plateau{padding:12px 14px;margin:0 0 10px;border-left:4px solid #ff9f0a;font-size:14px}
+.tips{padding:6px 14px;margin-top:10px}
+.tips .tip{padding:8px 0;font-size:14px;line-height:1.45;border-top:.5px solid var(--line)}
+.tips .tip:first-child{border-top:0}
+.tips .tip.warn{font-weight:600}
 .left .met{color:var(--ok);font-weight:600}
 </style>
 </head>
@@ -1259,6 +1267,7 @@ function renderStats(){
     return {h, last: st.slice(-6), ok: closed.filter(x => x.s === 'ok').length, tot: closed.length};
   });
   $('#view-stats').innerHTML = `
+    ${progressSection()}
     <div class="stats-row">
       <div class="card stat"><span>7 days</span><b>${pctText(r7.pct)}</b></div>
       <div class="card stat"><span>30 days</span><b>${pctText(r30.pct)}</b></div>
@@ -1441,12 +1450,61 @@ function kcalChart(end, target){
   });
   const tl = target ? `<line x1="${left}" x2="${W - right}" y1="${y(target)}" y2="${y(target)}" style="stroke:var(--text);stroke-width:1;stroke-dasharray:4 3;opacity:.55"/>
     <text x="${W - right}" y="${y(target) - 4}" text-anchor="end" style="fill:var(--muted);font-size:10px">target ${target.toLocaleString()}</text>` : '';
-  const logged = days.slice(-7).filter(k => by[k]), avg = f => logged.reduce((s, k) => s + by[k][f], 0) / (logged.length || 1);
+  const real = new Set(foodEntries().filter(e => !e.fromHabit).map(e => e.date));
+  const logged = days.slice(-7).filter(k => by[k] && real.has(k)), avg = f => logged.reduce((s, k) => s + by[k][f], 0) / (logged.length || 1);
   const table = days.slice().reverse().map(k => `<tr><td>${fmtDay(k)}</td><td>${by[k] ? Math.round(by[k].kcal).toLocaleString() + ' kcal' : '–'}</td><td>${by[k] ? Math.round(by[k].protein) + ' g P' : ''}</td></tr>`).join('');
   return `<div class="card chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Calories per day, last 14 days"><line x1="${left}" x2="${W - right}" y1="${base}" y2="${base}" style="stroke:var(--line)"/>${tl}${g}</svg>
     <div class="cap" data-cap>Tap a day for details</div>
     <div class="sum">${logged.length ? `Last 7 days: ${Math.round(avg('kcal')).toLocaleString()} kcal${target ? ` (${Math.round(avg('kcal') / target * 100)}% of target)` : ''} and ${Math.round(avg('protein'))} g protein a day, averaged over the ${plural(logged.length, 'day')} you logged.` : 'Nothing logged in the last 7 days.'} A dashed gap means nothing was logged that day, not zero.</div>
     <details><summary>Show numbers</summary><table>${table}</table></details></div>`;
+}
+/* ---------- progress: the same engine as the Excel "Progress" and "Food" sheets (food.js) ---------- */
+const progress = () => F.progressReport({food: Food.data, log: Log.data, weight: Weight.data, extra: habitFood(), today: TODAY});
+// body fat % from the smart scale, one dot per weigh-in, last 90 days
+function bodyFatChart(){
+  const pts = weightSeries().filter(p => p.bodyFat != null && p.date > addDays(TODAY, -90));
+  if (pts.length < 2) return '';
+  const W = 340, H = 110, l = 34, r = 8, t = 10, b = 88, vs = pts.map(p => p.bodyFat);
+  const lo = Math.floor(Math.min(...vs) - .5), hi = Math.ceil(Math.max(...vs) + .5);
+  const d0 = Date.parse(pts[0].date), d1 = Math.max(Date.parse(pts.at(-1).date), d0 + 7 * 864e5);
+  const x = k => l + (Date.parse(k) - d0) / (d1 - d0) * (W - l - r), y = v => b - (v - lo) / (hi - lo) * (b - t);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.date).toFixed(1)},${y(p.bodyFat).toFixed(1)}`).join(' ');
+  const grid = [lo, hi].map(v => `<line x1="${l}" x2="${W - r}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--line)"/><text x="${l - 6}" y="${y(v) + 3.5}" text-anchor="end" style="fill:var(--muted);font-size:10px">${v}%</text>`).join('');
+  const hits = pts.map((p, i) => { const x0 = i ? (x(pts[i - 1].date) + x(p.date)) / 2 : l, x1 = i < pts.length - 1 ? (x(p.date) + x(pts[i + 1].date)) / 2 : W - r;
+    return `<rect x="${x0}" y="0" width="${Math.max(1, x1 - x0)}" height="${H}" fill="transparent" data-tip="${esc(`${fmtDay(p.date)}: ${p.bodyFat}% fat · ${F.fatKg(p)} kg fat${p.leanKg != null ? ` · ${p.leanKg} kg lean` : ''}`)}"/>`; }).join('');
+  const f = pts[0], z = pts.at(-1);
+  return `<div class="card chart" style="margin-top:10px"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Body fat percentage">${grid}
+    <path d="${line}" fill="none" style="stroke:#bf5af2;stroke-width:2;stroke-linejoin:round"/>${pts.map(p => `<circle cx="${x(p.date).toFixed(1)}" cy="${y(p.bodyFat).toFixed(1)}" r="3" style="fill:#bf5af2"/>`).join('')}${hits}</svg>
+    <div class="cap" data-cap>Body fat ${z.bodyFat}% · ${F.fatKg(z)} kg fat${z.leanKg != null ? ` · lean ${z.leanKg} kg` : ''}</div>
+    <div class="sum">Since ${esc(fmtDay(f.date))}: fat ${r1(F.fatKg(z) - F.fatKg(f)) > 0 ? '+' : ''}${r1(F.fatKg(z) - F.fatKg(f))} kg${z.leanKg != null && f.leanKg != null ? `, lean ${r1(z.leanKg - f.leanKg) > 0 ? '+' : ''}${r1(z.leanKg - f.leanKg)} kg` : ''}. Scale estimates swing with hydration: read the trend over weeks.</div></div>`;
+}
+function progressSection(){
+  const P = progress(), t = P.trend, w = P.week, sg = v => `${v > 0 ? '+' : ''}${v}`;
+  const status = t.plateau ? ['⚠️', 'Plateau'] : t.gaining ? ['⚠️', 'Gaining'] : t.enough ? ['✅', `${sg(t.ratePerWeek)} kg/wk`] : ['⏳', 'Need data'];
+  const rows = F.dailyTracker({food: Food.data, log: Log.data, weight: Weight.data, extra: habitFood(), today: TODAY, max: 14});
+  const icon = {warn: '⚠️', good: '✅', info: '💡'};
+  return `<div class="section"><h3>📉 Progress</h3>
+    ${t.plateau ? `<div class="card plateau">⚠️ <b>Weight plateau</b>: the 7-day average moved ${sg(t.change14)} kg in 14 days.</div>` : ''}
+    <div class="stats-row">
+      <div class="card stat"><span>7-day avg</span><b>${t.avg != null ? t.avg : '–'}<small> kg</small></b></div>
+      <div class="card stat"><span>14 days</span><b>${t.change14 != null ? sg(t.change14) : '–'}<small> kg</small></b></div>
+      <div class="card stat"><span>${status[0]} Trend</span><b style="font-size:17px">${status[1]}</b></div>
+    </div>
+    <div class="stats-row">
+      <div class="card stat"><span>Logged</span><b>${w.logged}<small>/7</small></b></div>
+      <div class="card stat"><span>Protein hit</span><b>${w.proteinDays}<small>/${w.logged || 0}</small></b></div>
+      <div class="card stat"><span>Steps/day</span><b style="font-size:17px">${w.steps != null ? (w.steps / 1000).toFixed(1) + 'k' : '–'}</b></div>
+      <div class="card stat"><span>Workouts</span><b>${w.workouts}</b></div>
+    </div>
+    <div class="card tips">${P.tips.map(x => `<div class="tip ${x.level}">${icon[x.level]} ${esc(x.text)}</div>`).join('')}</div>
+    <div style="margin-top:10px">${weightChart()}</div>${bodyFatChart()}
+    <div style="margin-top:10px">${kcalChart(TODAY, w.kcalGoal)}</div>
+    <div class="card" style="overflow-x:auto;margin-top:10px"><table class="weeks track"><tr><th>Day</th><th>kg</th><th>kcal</th><th>Protein</th><th>Steps</th><th>Workout</th></tr>
+      ${rows.map(r => `<tr${r.logged ? '' : ' class="soft"'}><td>${esc(fmtDay(r.date))}</td><td>${r.kg ?? ''}</td>
+        <td class="${r.kcal_left == null ? '' : r.kcal_left >= 0 ? 'ok' : 'gain'}">${r.logged ? `${r.kcal}<small>/${r.kcal_goal ?? '–'}</small>` : r.kcal != null ? `<small>${r.kcal} (habits only)</small>` : '–'}</td>
+        <td>${r.protein_ok == null ? '' : r.protein_ok ? '✅' : `❌ <small>${Math.round(r.protein_goal - r.protein)} g short</small>`}</td>
+        <td>${r.steps != null ? r.steps.toLocaleString('en-US') : ''}</td><td class="n">${esc(r.workout || '')}</td></tr>`).join('')}
+    </table></div></div>`;
 }
 // body weight: each weigh-in as a dot, the 7-day average as a line
 function weightChart(){
@@ -1517,6 +1575,7 @@ function renderFood(){
   const w = (Weight.data.entries.find(e => e.date === sel) || weightSeries().find(p => p.date === sel));
   html += `<section class="group" id="weightBox"><div class="ghead"><h2>⚖️ Body weight</h2><small>${w?.source && w.source !== 'app' ? esc(w.source) : ''}</small></div>
     ${future ? '' : `<div class="card" style="margin-bottom:10px"><div class="lfield"><span class="k">Weight on ${esc(sel === TODAY ? 'today' : fmtDay(sel))}</span><input type="number" inputmode="decimal" step="0.1" min="20" max="400" data-act="weight" value="${w?.kg ?? ''}" placeholder="kg"></div>${w?.bodyFat != null ? `<div class="sub" style="padding:6px 2px 0">Body fat <b>${w.bodyFat}%</b> (${F.fatKg(w)} kg fat)${w.leanKg != null ? ` · lean mass <b>${w.leanKg} kg</b>` : ''}${w.bmi != null ? ` · BMI ${w.bmi}` : ''}</div>` : ''}</div>`}
+    ${(tr => tr.plateau ? `<a class="card plateau" href="#" data-goto="stats">⚠️ <b>Weight plateau</b>: 7-day average ${tr.change14 > 0 ? '+' : ''}${tr.change14} kg in 14 days. See Stats → Progress for what to change.</a>` : '')(progress().trend)}
     ${weightChart()}</section>`;
   $('#view-food').innerHTML = html;
 }
@@ -2158,6 +2217,8 @@ $('#view-settings').addEventListener('click', e => {
   if (e.target.closest('[data-act="endCut"]')){ e.preventDefault(); if (confirm('Remove the cut? Your food and weight stay.')){ Food.change({cut: null}); renderSettings(); } }
 });
 
+$('#view-stats').addEventListener('click', e => { const tip = e.target.closest('[data-tip]'); if (tip) tip.closest('.chart').querySelector('[data-cap]').textContent = tip.dataset.tip; });
+$('#view-stats').addEventListener('mouseover', e => { const tip = e.target.closest('[data-tip]'); if (tip) tip.closest('.chart').querySelector('[data-cap]').textContent = tip.dataset.tip; });
 /* ---------- food events ---------- */
 $('#view-food').addEventListener('click', e => {
   const g = e.target.closest('[data-goto]'); if (g){ e.preventDefault(); goto(g.dataset.goto); return; }

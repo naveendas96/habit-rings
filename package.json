@@ -5,7 +5,7 @@
   "scripts": {
     "ics": "node scripts/build-ics.mjs habits.json calendar.ics",
     "reminders": "node scripts/send-reminders.mjs",
-    "test": "node scripts/test-deploy.mjs && node scripts/test-core.mjs && node scripts/test-widget.mjs && node scripts/test-food.mjs",
+    "test": "node scripts/test-deploy.mjs && node scripts/test-core.mjs && node scripts/test-widget.mjs && node scripts/test-food.mjs && node scripts/test-health-sync.mjs",
     "log": "node scripts/log-entry.mjs",
     "export": "node --no-warnings scripts/export.mjs data/habits.json data/checks.json data/reports data/log.json",
     "build:sdk": "esbuild scripts/sdk-entry.mjs --bundle --format=esm --platform=browser --minify --outfile=vendor/anthropic-sdk.js"

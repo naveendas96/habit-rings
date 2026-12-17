@@ -11,7 +11,7 @@ import {
   addDays, weekStart, monthStart, DAYS, parseKey,
   currentStreak, bestStreak, restoreRules, restoreLedger,
 } from '../core.js';
-import { fatKg, habitFoodEntries, allFoodEntries, entryTotals, dailyTotals, targetsOf, weightSeries, withMovingAvg, checkFoodEntry, r1, weightOn, cutDay, cutWeeks, dayStatus, normFood } from '../food.js';
+import { dailyTracker, progressReport, weightTrend, fatKg, habitFoodEntries, allFoodEntries, entryTotals, dailyTotals, targetsOf, weightSeries, withMovingAvg, checkFoodEntry, r1, weightOn, cutDay, cutWeeks, dayStatus, normFood } from '../food.js';
 
 const [habitsPath, checksPath, outDir, logArg] = process.argv.slice(2);
 if (!outDir) { console.error('usage: node scripts/export.mjs habits.json checks.json outdir'); process.exit(2); }
@@ -257,33 +257,39 @@ const points = [{k: '⭐ Today', v: pointsOn(TODAY)}, {k: '⭐ This week', v: po
 // ---- Food & fitness first: a cut-sheet-style day per row, then one row per workout
 const FILL = argb => ({type: 'pattern', pattern: 'solid', fgColor: {argb}}), OK = 'FFD4F5DD', BAD = 'FFFADBD8', SOFT = 'FFF2F2F7';
 const cutCfg = normFood(FOOD).cut;
-const trackFrom = [cutCfg?.start, ...Object.keys(byDay), ...wSeries.map(w => w.date), ...healthRows.map(h => h.date), ...workoutDaily.map(w => w.date)]
-  .filter(k => k && k <= TODAY).sort()[0];
-const tracker = [];
-if (trackFrom) for (let k = TODAY; k >= trackFrom && tracker.length < 400; k = addDays(k, -1)) {
-  const t = byDay[k], kg7 = weightOn(wSeries, k), g = targetsOf(FOOD, L, kg7), w = wSeries.find(x => x.date === k), d = (L.days || {})[k] || {};
-  const h = d.health, burn = h && h.restingKcal ? (h.activeKcal || 0) + h.restingKcal : null, cd = cutDay(FOOD, k), di = dayInfo[k] || {};
-  const kcal = t ? Math.round(t.kcal) : null, protein = t ? r1(t.protein) : null;
-  tracker.push({date: k, weekday: DAYS[parseKey(k).getDay()], cut_day: cd && !cd.done ? cd.n : null, kg: w?.kg ?? null, kg7: w || t ? kg7 : null, body_fat: w?.bodyFat ?? null,
-    kcal, kcal_goal: g.kcal ?? null, kcal_left: kcal != null && g.kcal ? g.kcal - kcal : null,
-    protein, protein_goal: g.protein ?? null, protein_met: protein == null || !g.protein ? null : protein >= g.protein ? '✅ Met' : `❌ ${Math.round(g.protein - protein)} g short`,
-    carbs: t && !t.partial ? r1(t.carbs) : null, fat: t && !t.partial ? r1(t.fat) : null,
-    burn, deficit: burn && kcal != null ? burn - kcal : null, steps: h?.steps ?? null,
-    workout: d.session?.name || (d.workout?.length ? 'Workout' : null), label: di.label || null, note: di.note || null, spend: t?.price ? r1(t.price) : null});
-}
-const last7 = tracker.filter(r => r.date > addDays(TODAY, -7) && r.kcal != null);
+// the same day rows the app shows (food.js dailyTracker): calories only count on days with real food logged
+const tracker = dailyTracker({food: FOOD, log: L, weight: WEIGHT, extra: habitFood, today: TODAY});
+const progress = progressReport({food: FOOD, log: L, weight: WEIGHT, extra: habitFood, today: TODAY});
+const last7 = tracker.filter(r => r.date > addDays(TODAY, -7) && r.logged);
 const g0 = targetsOf(FOOD, L, weightOn(wSeries, TODAY));
 const fsum = `Targets: ${g0.kcal ?? '–'} kcal · ${g0.protein ?? '–'} g protein` + (cutCfg?.start ? ` · ${cutDay(FOOD, TODAY)?.name || 'Cut'} from ${cutCfg.start}` : '') +
   ` · last 7 days: ${last7.length} day(s) logged` + (last7.length ? `, avg ${Math.round(last7.reduce((a, r) => a + r.kcal, 0) / last7.length)} kcal, protein met ${last7.filter(r => r.protein_met === '✅ Met').length}/${last7.length}` : '') +
   '. Blank calories = nothing logged that day (not zero). Burned = Apple Watch active + resting; Deficit = burned − eaten.';
-const fws = sheet('Food', tracker, [['date', 'Date'], ['weekday', 'Day'], ['cut_day', 'Cut day'], ['kg', 'Weight (kg)'], ['kg7', '7-day avg'], ['body_fat', 'Body fat %'],
+// first tab: where the cut stands and what matters this week (same text as the app's Progress card)
+{ const t = progress.trend, w = progress.week, sg = v => v == null ? '–' : `${v > 0 ? '+' : ''}${v}`;
+  const rows = [
+    {k: 'Weight, 7-day average', v: t.avg != null ? `${t.avg} kg` : 'no weigh-ins yet'},
+    {k: 'Change in 14 days', v: t.change14 != null ? `${sg(t.change14)} kg (${sg(t.ratePerWeek)} kg/week)` : 'needs 2 weeks of weigh-ins'},
+    {k: 'Status', v: t.plateau ? '⚠️ Plateau' : t.gaining ? '⚠️ Gaining' : t.enough ? '✅ Moving' : 'Not enough weigh-ins yet'},
+    ...(t.last?.bodyFat != null ? [{k: 'Body fat (last weigh-in)', v: `${t.last.bodyFat}%`}] : []),
+    ...(t.fatChange28 != null ? [{k: 'Fat mass, 4 weeks', v: `${sg(t.fatChange28)} kg`}] : []),
+    ...(t.leanChange28 != null ? [{k: 'Lean mass, 4 weeks', v: `${sg(t.leanChange28)} kg`}] : []),
+    {k: 'Food logged, last 7 days', v: `${w.logged}/7 days`},
+    {k: 'Average calories (logged days)', v: w.kcal != null ? `${w.kcal}${w.kcalGoal ? ` / ${w.kcalGoal}` : ''}` : '–'},
+    {k: 'Protein target hit', v: w.proteinGoal ? `${w.proteinDays}/${w.logged} days (avg ${w.protein ?? '–'} g / ${w.proteinGoal} g)` : '–'},
+    {k: 'Average steps', v: w.steps != null ? w.steps.toLocaleString('en-US') : '–'},
+    {k: 'Workouts, last 7 days', v: w.workouts},
+    {k: '', v: ''},
+    ...progress.tips.map(x => ({k: x.level === 'warn' ? '⚠️ Fix' : x.level === 'good' ? '✅ Good' : '💡 Tip', v: x.text}))];
+  sheet('Progress', rows, [['k', 'What'], ['v', 'Now']], {widths: {k: 30, v: 110}, note: `Progress on ${TODAY}: plateau = 7-day average weight down less than 0.2 kg in 14 days.`}); }
+const fws = sheet('Food', tracker, [['date', 'Date'], ['weekday', 'Day'], ['cut_day', 'Cut day'], ['kg', 'Weight (kg)'], ['kg7', '7-day avg'], ['body_fat', 'Body fat %'], ['lean_kg', 'Lean kg'],
   ['kcal', 'Calories'], ['kcal_goal', 'Target'], ['kcal_left', 'Remaining'], ['protein', 'Protein (g)'], ['protein_goal', 'Target (g)'], ['protein_met', 'Protein'],
   ['carbs', 'Carbs (g)'], ['fat', 'Fat (g)'], ['burn', 'Burned'], ['deficit', 'Deficit'], ['steps', 'Steps'], ['workout', 'Workout'], ['label', 'Day type'], ['note', 'Note'], ['spend', 'Spend']],
   {widths: {date: 12, protein_met: 16, workout: 22, note: 30}, note: fsum});
 const fcol = key => fws.getColumn(key).number;
 tracker.forEach((r, i) => {
   const row = fws.getRow(4 + i);
-  if (r.kcal == null) [fcol('kcal'), fcol('protein'), fcol('protein_met')].forEach(c => row.getCell(c).fill = FILL(SOFT));
+  if (!r.logged) [fcol('kcal'), fcol('protein'), fcol('protein_met')].forEach(c => row.getCell(c).fill = FILL(SOFT));
   if (r.kcal_left != null) row.getCell(fcol('kcal_left')).fill = FILL(r.kcal_left >= 0 ? OK : BAD);
   if (r.protein_met) row.getCell(fcol('protein_met')).fill = FILL(r.protein_met.startsWith('✅') ? OK : BAD);
   if (r.deficit != null) row.getCell(fcol('deficit')).fill = FILL(r.deficit > 0 ? OK : BAD);

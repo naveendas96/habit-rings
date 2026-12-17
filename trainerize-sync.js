@@ -10,7 +10,7 @@ const TOKEN_KEY = 'habit-rings-token';                         // GitHub token, 
 const TZ = {email: 'trainerize-email', password: 'trainerize-password', access: 'trainerize-access', user: 'trainerize-user'};
 const GROUP = 'inshapecoachingbyashwin';                       // your coach's Trainerize address: <GROUP>.trainerize.com
 const API = 'https://api.trainerize.com/v03/';
-const DAYS_BACK = Keychain.contains('trainerize-backfilled') ? 3 : 45;   // first run backfills 45 days; then today + 2 days before
+const DAYS_BACK = Keychain.contains('trainerize-backfilled') ? 14 : 45;  // first run backfills 45 days; then 2 weeks, so missed nights catch up
 
 const out = msg => { Script.setShortcutOutput(msg); if (config.runsInApp) { const a = new Alert(); a.title = 'Trainerize Sync'; a.message = msg; a.addAction('OK'); return a.present(); } };
 const pad = n => String(n).padStart(2, '0');
