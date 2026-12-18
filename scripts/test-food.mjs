@@ -238,5 +238,7 @@ console.log('food tests passed');
   assert.deepEqual(F.targetsOf(fd, {}, 86, '2026-12-19'), {kcal: 1750, protein: 175, carbs: 140, fat: 55});   // Saturday
   assert.deepEqual(F.targetsOf(fd, {}, 86, '2026-12-20'), {kcal: 2450, protein: 175, carbs: 270, fat: 75});   // Sunday
   assert.equal(F.targetsOf(fd, {}, 86).kcal, 1750);                                                          // no date = base
+  assert.deepEqual(F.checkFoodFile({...fd, entries: []}).errors, []);
+  assert.equal(F.checkFoodFile({version: 1, entries: [], targets: {byDay: {sunday: {kcal: 1}}}}).errors.length, 1);
   console.log('ok weekday targets');
 }

@@ -119,6 +119,15 @@ export function checkFoodFile(d){
   const errors = [], warnings = [], ids = new Set();
   if (!d || typeof d !== 'object' || !Array.isArray(d.entries)) return {errors: ['food.json needs an "entries" array'], warnings};
   for (const [k, v] of Object.entries(d.targets || {})){
+    if (k === 'byDay'){
+      if (!v || typeof v !== 'object' || Array.isArray(v)) { errors.push('targets.byDay: {"sun": {"kcal": 2450}, …}'); continue; }
+      for (const [wd, o] of Object.entries(v)){
+        if (!WEEKDAYS.includes(wd)) errors.push(`targets.byDay.${wd}: use ${WEEKDAYS.join(', ')}`);
+        else if (!o || typeof o !== 'object') errors.push(`targets.byDay.${wd}: an object like {"kcal": 2450}`);
+        else for (const [m, x] of Object.entries(o)) if (!MACROS.includes(m) || !(isNum(x) && x > 0)) errors.push(`targets.byDay.${wd}.${m}: ${MACROS.join(', ')} with a number > 0`);
+      }
+      continue;
+    }
     if (![...MACROS, 'proteinPerKg'].includes(k)) errors.push(`targets.${k}: unknown (use ${MACROS.join(', ')}, proteinPerKg)`);
     else if (!(isNum(v) && v > 0)) errors.push(`targets.${k}: number > 0`);
     else if (k === 'proteinPerKg' && v > 4) errors.push('targets.proteinPerKg: grams per kg of body weight, usually 1.6–2.2');
