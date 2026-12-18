@@ -48,7 +48,7 @@ if (cmd === 'food'){
   const weight = readJSON(path.join(path.dirname(file), 'weight.json'), null);
   const habitsFile = readJSON(path.join(path.dirname(file), 'habits.json'), {}), checks = readJSON(path.join(path.dirname(file), 'checks.json'), {});
   const day = sumTotals(allFoodEntries(food, log, habitFoodEntries(habitsFile, {[e.date]: checks[e.date] || []}, scheduled, e.date)).filter(x => x.date === e.date));
-  const goal = targetsOf(food, log, weightOn(weightSeries(weight, log), e.date)), st = dayStatus(day, goal), cd = cutDay(food, e.date);
+  const goal = targetsOf(food, log, weightOn(weightSeries(weight, log), e.date), e.date), st = dayStatus(day, goal), cd = cutDay(food, e.date);
   const fmt = m => `${m === 'kcal' ? Math.round(day[m]) : r1(day[m])}${goal[m] ? '/' + goal[m] : ''} ${m === 'kcal' ? 'kcal' : 'g ' + m}`;
   console.log(`✓ added ${e.id} (${e.meal}, ${e.items.length} item${e.items.length > 1 ? 's' : ''}). ${e.date}${cd && !cd.done ? ` (cut day ${cd.n}/${cd.of})` : ''}: ${MACROS.map(fmt).join(' · ')}`);
   if (st.kcalLeft != null) console.log(`  ${st.kcalLeft >= 0 ? `${st.kcalLeft} kcal left` : `${-st.kcalLeft} kcal over`}${st.proteinToGo != null ? ` · ${st.proteinMet ? 'protein met' : st.proteinToGo + ' g protein to go'}` : ''}${day.price ? ` · spent ${r1(day.price)}` : ''}`);

@@ -213,8 +213,13 @@ export function habitFoodEntries(file, checks, dueOn, upTo){
 }
 // kg: current body weight (7-day average). With targets.proteinPerKg the protein target follows it,
 // like a cut sheet's ">128 g" goal that steps down as you lose weight.
-export function targetsOf(food, log, kg){
-  const t = {...(log?.goals || {}), ...normFood(food).targets};
+// targets.byDay overrides some macros on a weekday, e.g. {"sun": {"kcal": 2450, "carbs": 270}} for a higher
+// Sunday. Pass the date to get that day's targets; without a date you get the base (Mon–Sat) targets.
+export const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+export function targetsOf(food, log, kg, date){
+  const base = normFood(food).targets, wd = date && validDate(date) ? WEEKDAYS[new Date(date + 'T00:00:00Z').getUTCDay()] : null;
+  const over = wd && base.byDay && typeof base.byDay[wd] === 'object' ? base.byDay[wd] : {};
+  const t = {...(log?.goals || {}), ...base, ...over};
   const out = Object.fromEntries(MACROS.filter(m => isNum(t[m]) && t[m] > 0).map(m => [m, t[m]]));
   if (isNum(t.proteinPerKg) && t.proteinPerKg > 0 && isNum(kg)) out.protein = Math.round(t.proteinPerKg * kg);
   return out;
@@ -314,7 +319,7 @@ export function dailyTracker({food, log, weight, extra = [], today, from, max = 
   const rows = [];
   if (!from) return rows;
   for (let k = today; k >= from && rows.length < max; k = addDaysKey(k, -1)){
-    const t = byDay[k], kg7 = weightOn(series, k), g = targetsOf(fd, log, kg7), w = series.find(x => x.date === k), d = days[k] || {};
+    const t = byDay[k], kg7 = weightOn(series, k), g = targetsOf(fd, log, kg7, k), w = series.find(x => x.date === k), d = days[k] || {};
     const h = d.health, burn = h && h.restingKcal ? Math.round((h.activeKcal || 0) + h.restingKcal) : null, cd = cutDay(fd, k), di = fd.days[k] || {};
     const logged = real.has(k), kcal = t ? Math.round(t.kcal) : null, protein = t ? r1(t.protein) : null;
     rows.push({date: k, weekday: WD[new Date(ms(k)).getUTCDay()], cut_day: cd && !cd.done ? cd.n : null, logged,
@@ -363,7 +368,10 @@ export function progressReport({food, log, weight, extra = [], today}){
   const done = rows.filter(r => r.date < today || r.logged);          // today counts once food is logged
   const logged = done.filter(r => r.logged), trend = weightTrend(weight, log, today);
   const g = targetsOf(food, log, trend.avg);
-  const week = {logged: logged.length, of: rows.length, kcal: logged.length ? Math.round(avgOf(logged.map(r => r.kcal))) : null, kcalGoal: g.kcal ?? null,
+  // weekly view: the average of each logged day's own target (a higher Sunday counts on Sundays only)
+  const goalKcal = logged.filter(r => r.kcal_goal).length ? Math.round(avgOf(logged.filter(r => r.kcal_goal).map(r => r.kcal_goal)))
+    : (rows.some(r => r.kcal_goal) ? Math.round(avgOf(rows.filter(r => r.kcal_goal).map(r => r.kcal_goal))) : g.kcal ?? null);
+  const week = {logged: logged.length, of: rows.length, kcal: logged.length ? Math.round(avgOf(logged.map(r => r.kcal))) : null, kcalGoal: goalKcal,
     proteinDays: logged.filter(r => r.protein_ok).length, proteinGoal: g.protein ?? null,
     protein: logged.length ? Math.round(avgOf(logged.map(r => r.protein))) : null,
     steps: rows.some(r => r.steps != null) ? Math.round(avgOf(rows.filter(r => r.steps != null).map(r => r.steps))) : null,
@@ -373,7 +381,7 @@ export function progressReport({food, log, weight, extra = [], today}){
   if (trend.plateau){
     if (week.logged < 5) tips.push({level: 'warn', text: `Weight has been flat for 2 weeks, but only ${week.logged}/7 days have food logged. Log every meal for a week first: most plateaus are untracked calories.`});
     else if (week.kcalGoal && week.kcal > week.kcalGoal + 100) tips.push({level: 'warn', text: `Weight flat for 2 weeks: you're averaging ${week.kcal} kcal vs a ${week.kcalGoal} target. Getting back to target is the fix, not a lower target.`});
-    else tips.push({level: 'warn', text: `Plateau: the 7-day average moved ${trend.change14 > 0 ? '+' : ''}${trend.change14} kg in 14 days while you hit your targets. Drop ${week.kcalGoal ? `to ${week.kcalGoal - 150} kcal` : '150 kcal a day'} or add ~2,500 steps a day for 2 weeks, then check again.`});
+    else tips.push({level: 'warn', text: `Plateau: the 7-day average moved ${trend.change14 > 0 ? '+' : ''}${trend.change14} kg in 14 days while you hit your targets. ${week.kcalGoal && week.kcalGoal <= 1900 ? 'Calories are already low: add ~3,000 steps a day (or one cardio session) for 2 weeks rather than eating less, then check again.' : `Drop ${week.kcalGoal ? `to ${week.kcalGoal - 150} kcal` : '150 kcal a day'} or add ~2,500 steps a day for 2 weeks, then check again.`}`});
   } else if (trend.gaining) tips.push({level: 'warn', text: `The 7-day average is up ${trend.change14} kg in 14 days. Check the logged days against the target, and weekends.`});
   else if (trend.enough && kg && trend.ratePerWeek != null && -trend.ratePerWeek > kg * 0.01)
     tips.push({level: 'warn', text: `Losing ${-trend.ratePerWeek} kg a week: faster than 1% of body weight risks muscle. Add 100–200 kcal, mostly protein or carbs around training.`});

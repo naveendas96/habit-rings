@@ -977,7 +977,7 @@ const Weight = fileStore('weight.json', 'ht.weight', F.normWeight, (d, op) => {
 // food from ticked habits (protein shakes, supplements: habit.food / category.food in habits.json)
 const habitFood = () => F.habitFoodEntries({habits: Store.habits(), categories: Store.categories()}, Store.checks, scheduled, TODAY);
 const foodEntries = () => F.allFoodEntries(Food.data, Log.data, habitFood());
-const foodTargets = (k = sel > TODAY ? TODAY : sel) => F.targetsOf(Food.data, Log.data, F.weightOn(weightSeries(), k));
+const foodTargets = (k = sel > TODAY ? TODAY : sel) => F.targetsOf(Food.data, Log.data, F.weightOn(weightSeries(), k), k);
 const money = n => (Food.data.currency || '₹') + Math.round(n).toLocaleString();
 const dayFood = k => F.sumTotals(foodEntries().filter(e => e.date === k));
 const weightSeries = () => F.weightSeries(Weight.data, Log.data);
@@ -1657,7 +1657,8 @@ async function renderSettings(){
       </div>
       <p class="note">${ck ? 'Key saved on this device only. Tap ✨ at the top to chat. ' + '<a href="#" data-act="forgetKey">Remove key</a>' : 'Without a key, ✨ opens <b>Claude Code</b> in the Claude app on your subscription: pick the <b>habit-rings-data</b> repo and type what to change. An API key (platform.claude.com, billed per use) adds the chat inside this app instead.'}</p></div>
     <div class="section" id="foodTargets"><h3>🍽️ Daily food targets</h3>
-      <div class="card">${F.MACROS.map(m => `<div class="lfield"><span class="k">${MACRO_UI[m][0]} (${MACRO_UI[m][1]})</span><input type="number" inputmode="numeric" min="0" data-target="${m}" value="${foodTargets()[m] ?? ''}" placeholder="${{kcal: 'e.g. 2000', protein: 'e.g. 140', carbs: 'e.g. 200', fat: 'e.g. 65'}[m]}"></div>`).join('')}</div>
+      <div class="card">${F.MACROS.map(m => `<div class="lfield"><span class="k">${MACRO_UI[m][0]} (${MACRO_UI[m][1]})</span><input type="number" inputmode="numeric" min="0" data-target="${m}" value="${F.targetsOf(Food.data, Log.data, F.weightOn(weightSeries(), TODAY))[m] ?? ''}" placeholder="${{kcal: 'e.g. 2000', protein: 'e.g. 140', carbs: 'e.g. 200', fat: 'e.g. 65'}[m]}"></div>`).join('')}</div>
+      ${Object.keys(Food.data.targets.byDay || {}).length ? `<p class="note">These are your Mon–Sat targets. Different on ${Object.entries(Food.data.targets.byDay).map(([d, o]) => `<b>${esc(d[0].toUpperCase() + d.slice(1))}</b>: ${Object.entries(o).map(([m, v]) => `${esc(String(v))}${m === 'kcal' ? ' kcal' : ' g ' + esc(m)}`).join(', ')}`).join(' · ')}. Ask Claude to change the day plan.</p>` : ''}
       <div class="card" style="margin-top:10px"><div class="lfield"><span class="k">💪 Protein per kg of body weight <small style="color:var(--muted);display:block">Sets the protein target from your 7-day average weight, so it drops as you lose weight. Overrides the fixed number above.</small></span><input type="number" inputmode="decimal" min="0" max="4" step="0.05" data-target="proteinPerKg" value="${Food.data.targets.proteinPerKg ?? ''}" placeholder="e.g. 1.8"></div>
         <div class="lfield"><span class="k">Currency for prices</span><input data-currency value="${esc(Food.data.currency || '₹')}" maxlength="4" style="width:60px;border:0;background:var(--chip);color:var(--text);font:inherit;font-size:16px;padding:7px 8px;border-radius:8px;text-align:right"></div></div>
       <p class="note">Shown on the Food tab, the widget and in the stats export. Calories, carbs and fat are budgets; protein is a minimum. Leave one empty to not track it. Saved to <code>food.json</code>.</p></div>

@@ -233,3 +233,10 @@ console.log('food tests passed');
   assert.match(P2.tips[0].text, /only 2\/7 days have food logged/);
   console.log('ok tracker, plateau, progress tips');
 }
+{ // weekday targets: a higher Sunday
+  const fd = {version: 1, targets: {kcal: 1750, protein: 175, fat: 55, carbs: 140, byDay: {sun: {kcal: 2450, fat: 75, carbs: 270}}}};
+  assert.deepEqual(F.targetsOf(fd, {}, 86, '2026-12-19'), {kcal: 1750, protein: 175, carbs: 140, fat: 55});   // Saturday
+  assert.deepEqual(F.targetsOf(fd, {}, 86, '2026-12-20'), {kcal: 2450, protein: 175, carbs: 270, fat: 75});   // Sunday
+  assert.equal(F.targetsOf(fd, {}, 86).kcal, 1750);                                                          // no date = base
+  console.log('ok weekday targets');
+}

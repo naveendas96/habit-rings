@@ -106,7 +106,7 @@ const FOOD = (() => {
   if (!FD || !core) return null;
   const extra = FD.habitFoodEntries && data ? FD.habitFoodEntries(data, {[today]: checks[today] || []}, core.scheduled, today) : [];   // shakes & supplements ticked
   const t = FD.sumTotals(FD.allFoodEntries(food, logFile, extra).filter(e => e.date === today));
-  const g = FD.targetsOf(food, logFile, FD.weightOn(FD.weightSeries(weightFile, logFile), today));
+  const g = FD.targetsOf(food, logFile, FD.weightOn(FD.weightSeries(weightFile, logFile), today), today);
   if (!g.kcal && !t.entries) return null;                       // not tracking food: keep the habit-only layout
   return {t, g, ...FD.dayStatus(t, g), cut: FD.cutDay(food, today)};
 })();
