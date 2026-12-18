@@ -42,6 +42,10 @@ const body = {};
   if (bf != null && bf >= 2 && bf <= 70) body.bodyFat = Math.round(bf * 10) / 10;
   const lean = num(p.leanKg); if (lean != null && lean >= 20 && lean <= 200) body.leanKg = Math.round(lean * 10) / 10;
   const bmi = num(p.bmi); if (bmi != null && bmi >= 10 && bmi <= 70) body.bmi = Math.round(bmi * 10) / 10; }
+// what the shortcut sent for body values we couldn't read (saved with the day, shown in the result) so a
+// Health/Shortcuts quirk is easy to spot. Values are short scale readings, nothing sensitive.
+const BODY_KEYS = {bodyFat: 'bodyFat', leanKg: 'leanKg', bmi: 'bmi'};
+const unread = Object.keys(BODY_KEYS).filter(f => f in p && body[f] == null).map(f => `${f}=${JSON.stringify(p[f]).slice(0, 60)}`);
 
 const api = path => `https://api.github.com/repos/${DATA_REPO}/contents/${path}`;
 const headers = {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json'};
@@ -74,6 +78,7 @@ try {
     d = d || {}; d.days = d.days || {};
     const day = d.days[k] = d.days[k] || {};
     day.health = dayHealth = {...(day.health || {}), ...health};
+    if (unread.length) day.scaleUnread = unread.join(' · '); else if (Object.keys(body).length) delete day.scaleUnread;
     return d;
   }, `Health: ${k}`);
   // body weight goes to weight.json (one per day). A weigh-in you typed or told Claude keeps its kg, but gets the
@@ -113,6 +118,8 @@ try {
   if (health.activeKcal != null) parts.push(`${health.activeKcal} active kcal`);
   if (health.exerciseMin != null) parts.push(`${health.exerciseMin} exercise min`);
   if (health.cyclingKm) parts.push(`${health.cyclingKm} km cycling`);
+  if (unread.length) parts.push(`couldn't read ${unread.join(', ')}`);
+  else if (weight && !Object.keys(body).length && !staleWeight) parts.push('no body fat sent');
   if (weight && staleWeight) parts.push('no new weigh-in today');
   else if (weight) parts.push(`${Math.round(weight * 10) / 10} kg${body.bodyFat ? ` · ${body.bodyFat}% fat` : ''}`);
   // streak restore earned today? (same rules as core.js restoreRules: settings.streakRestore.earn)
