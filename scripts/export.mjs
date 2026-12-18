@@ -122,7 +122,7 @@ const byDay = dailyTotals(foodEntries.filter(e => e.legacy || !checkFoodEntry(e)
 const wSeries = weightSeries(WEIGHT, L), dayInfo = normFood(FOOD).days;
 // targets are per day: with targets.proteinPerKg the protein goal follows that day's 7-day average weight
 const nutrition = Object.entries(byDay).sort((a, b) => a[0].localeCompare(b[0])).map(([k, t]) => {
-  const g = targetsOf(FOOD, L, weightOn(wSeries, k)), st = dayStatus(t, g), cd = cutDay(FOOD, k), di = dayInfo[k] || {};
+  const g = targetsOf(FOOD, L, weightOn(wSeries, k), k), st = dayStatus(t, g), cd = cutDay(FOOD, k), di = dayInfo[k] || {};
   return {date: k, weekday: DAYS[parseKey(k).getDay()], cut_day: cd && !cd.done ? cd.n : null, label: di.label || null, note: di.note || null,
     kcal: Math.round(t.kcal), protein: r1(t.protein), carbs: t.partial ? null : r1(t.carbs), fat: t.partial ? null : r1(t.fat),
     kcal_goal: g.kcal ?? null, protein_goal: g.protein ?? null, carbs_goal: g.carbs ?? null, fat_goal: g.fat ?? null,
@@ -261,7 +261,7 @@ const cutCfg = normFood(FOOD).cut;
 const tracker = dailyTracker({food: FOOD, log: L, weight: WEIGHT, extra: habitFood, today: TODAY});
 const progress = progressReport({food: FOOD, log: L, weight: WEIGHT, extra: habitFood, today: TODAY});
 const last7 = tracker.filter(r => r.date > addDays(TODAY, -7) && r.logged);
-const g0 = targetsOf(FOOD, L, weightOn(wSeries, TODAY));
+const g0 = targetsOf(FOOD, L, weightOn(wSeries, TODAY), TODAY);
 const fsum = `Targets: ${g0.kcal ?? '–'} kcal · ${g0.protein ?? '–'} g protein` + (cutCfg?.start ? ` · ${cutDay(FOOD, TODAY)?.name || 'Cut'} from ${cutCfg.start}` : '') +
   ` · last 7 days: ${last7.length} day(s) logged` + (last7.length ? `, avg ${Math.round(last7.reduce((a, r) => a + r.kcal, 0) / last7.length)} kcal, protein met ${last7.filter(r => r.protein_met === '✅ Met').length}/${last7.length}` : '') +
   '. Blank calories = nothing logged that day (not zero). Burned = Apple Watch active + resting; Deficit = burned − eaten.';
