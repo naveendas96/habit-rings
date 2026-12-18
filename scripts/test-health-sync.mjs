@@ -81,4 +81,7 @@ assert.equal(r.files['weight.json'].entries.length, 1, 'stale reading not copied
 assert.match(r.output, /no new weigh-in today/); assert.equal(r.files['log.json'].days[TODAY].health.steps, 8000);
 r = await run({weight: 86.5, bodyFat: 0.239}, {'habits.json': habits, 'log.json': {}, 'checks.json': {}, 'weight.json': prevW});
 assert.equal(r.files['weight.json'].entries.at(-1).date, TODAY); assert.equal(r.files['weight.json'].entries.at(-1).kg, 86.5);
+// 7. a body value we can't read is reported and kept with the day
+r = await run({weight: 86.1, bodyFat: 'abc'}, {'habits.json': habits, 'log.json': {days: {}}, 'checks.json': {}, 'weight.json': {version: 1, entries: []}});
+assert.match(r.output, /couldn't read bodyFat="abc"/); assert.equal(r.files['log.json'].days[TODAY].scaleUnread, 'bodyFat="abc"');
 console.log('health-sync (Scriptable) tests passed');
