@@ -551,7 +551,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 import {
   VAPID_PUBLIC_KEY, WEEK, PARTS, ANYTIME, CYCLES, keyOf, parseKey, addDays, weekStart, monthStart, monthEnd,
   daysBetween, shortDate, routines, partOf, leadOf, graceOf, cycleAt, nextCycle, cyclesBetween,
-  kind, isGoal, isCycle, active, scheduled, repeatLabel, onInterval, partOn, laterParts, isBonus, bonusOn, bonusPoints,
+  kind, isGoal, isCycle, active, scheduled, plannedOn, repeatLabel, onInterval, partOn, laterParts, isBonus, bonusOn, bonusPoints,
   currentStreak, bestStreak as bestStreakOf, restoreRules, restoreLedger, ruleLabel, lastMissed, restDay, RING_THEMES, DEFAULT_RING_THEME, ringColor
 } from './core.js';
 import * as F from './food.js';
@@ -975,7 +975,7 @@ const Weight = fileStore('weight.json', 'ht.weight', F.normWeight, (d, op) => {
   return d;
 }, ops => ops.length === 1 && ops[0].set ? `Weight: ${ops[0].set.date} ${ops[0].set.kg} kg (app)` : `Weight: ${ops.length} change(s) (app)`);
 // food from ticked habits (protein shakes, supplements: habit.food / category.food in habits.json)
-const habitFood = () => F.habitFoodEntries({habits: Store.habits(), categories: Store.categories()}, Store.checks, scheduled, TODAY);
+const habitFood = () => F.habitFoodEntries({habits: Store.habits(), categories: Store.categories()}, Store.checks, plannedOn, TODAY);
 const foodEntries = () => F.allFoodEntries(Food.data, Log.data, habitFood());
 const foodTargets = (k = sel > TODAY ? TODAY : sel) => F.targetsOf(Food.data, Log.data, F.weightOn(weightSeries(), k), k);
 const money = n => (Food.data.currency || '₹') + Math.round(n).toLocaleString();
@@ -1124,7 +1124,7 @@ function renderRings(st){
   requestAnimationFrame(() => requestAnimationFrame(() =>
     document.querySelectorAll('#rings .arc').forEach(a => a.style.strokeDashoffset = a.dataset.to)));
   $('#pct').textContent = st.total ? Math.round(st.pct*100) + '%' : '—';
-  $('#pctSub').textContent = st.total ? `${st.done} of ${st.total} done` : 'nothing scheduled';
+  $('#pctSub').textContent = st.total ? `${st.done} of ${st.total} done` : restDay(sel) ? 'Sunday · rest day, all nice to have' : 'nothing scheduled';
   $('#legend').innerHTML = cats.map(c => {
     const s = st.by[c.id];
     return `<div><i style="background:${col(c)}"></i>${esc(c.name)} <b>${s.done}/${s.total}</b></div>`;
@@ -1959,7 +1959,7 @@ function restoreCard(){
       <div class="card stat"><span>Used</span><b>${L.spent.length}</b></div></div>
     <div class="sub" style="line-height:1.5">Earn 1 a day with <b>${rules.map(r => esc(ruleLabel(r))).join('</b> or <b>')}</b>.
       Today: ${today ? `<span class="met">earned ✓ (${esc(today.rule)})</span>` : `${(h.steps || 0).toLocaleString('en-US')} steps${h.cyclingKm ? ` · ${h.cyclingKm} km cycling` : ''}`}.
-      Sundays never break a streak. Spend one from a habit's ⋯ menu to keep a missed day (streak only; the daily % stays as it was).</div>
+      Sundays are rest days: every habit is nice to have there and never breaks a streak. Spend one from a habit's ⋯ menu to keep a missed day (streak only; the daily % stays as it was).</div>
     ${hist.length ? `<div class="sub" style="margin-top:8px">${hist.map(x => `${shortDate(x.date)}: ${x.t}`).join('<br>')}</div>` : ''}
     <button class="row blue" id="logRide" style="margin-top:8px">🚴 Log a ride for today${h.cyclingKm ? ` (${h.cyclingKm} km)` : ''}</button>
   </div></div>`;

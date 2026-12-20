@@ -117,14 +117,18 @@ export const active = (h, k) => !(h.start && k < h.start) && !(h.end && k > h.en
 // nice-to-have habits (bonus: true): never missed, never in the rings; each tick earns points (default 1 ⭐)
 export const isBonus = h => !!h.bonus;
 export const bonusPoints = h => h.points > 0 ? h.points : 1;
+/* ---------- Sunday ----------
+   Sunday is a rest day: every habit is nice to have. It never counts toward the daily rings, %,
+   stats or reminders, never adds to a streak and never breaks one; a tick earns bonus points. */
+export const restDay = k => parseKey(k).getDay() === 0;
+// is it on the habit's own schedule on day k (Sundays included)? Food from ticked habits uses this.
+export const plannedOn = (h, k) => !isBonus(h) && onDay(h, k);
 // does it count toward the daily rings on day k?
-export const scheduled = (h, k) => !isBonus(h) && onDay(h, k);
-// is this bonus habit on offer on day k?
-export const bonusOn = (h, k) => isBonus(h) && onDay(h, k);
+export const scheduled = (h, k) => plannedOn(h, k) && !restDay(k);
+// is it on offer as nice to have on day k? (bonus habits, and every habit on a Sunday)
+export const bonusOn = (h, k) => onDay(h, k) && (isBonus(h) || restDay(k));
 
 /* ---------- streaks ---------- */
-// Sunday is a rest day for every habit: ticked or not, it never adds to a streak and never breaks one.
-export const restDay = k => parseKey(k).getDay() === 0;
 const streakOn = (h, k) => !restDay(k) && onDay(h, k);
 // days in a row done, up to day k (isDone(k, id) → bool). Day k itself (or today and later) unticked
 // doesn't break it: that day isn't over yet.

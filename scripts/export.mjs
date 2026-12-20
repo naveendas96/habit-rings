@@ -7,7 +7,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import ExcelJS from 'exceljs';
 import {
-  kind, isGoal, isCycle, scheduled, isBonus, bonusOn, bonusPoints, partOf, repeatLabel, cyclesBetween, leadOf, CYCLES,
+  kind, isGoal, isCycle, scheduled, plannedOn, isBonus, bonusOn, bonusPoints, partOf, repeatLabel, cyclesBetween, leadOf, CYCLES,
   addDays, weekStart, monthStart, DAYS, parseKey,
   currentStreak, bestStreak, restoreRules, restoreLedger,
 } from '../core.js';
@@ -105,7 +105,7 @@ const logDays = Object.entries(L.days || {}).filter(([k]) => k <= TODAY).sort((a
 const sets = [], work = [], healthRows = [];
 // food & weight: food.json / weight.json, with older log.json entries underneath (source 'legacy' / 'log')
 const targets = targetsOf(FOOD, L);
-const habitFood = habitFoodEntries(data, checks, scheduled, TODAY);     // protein shakes & supplements ticked
+const habitFood = habitFoodEntries(data, checks, plannedOn, TODAY);     // protein shakes & supplements ticked
 const foodEntries = allFoodEntries(FOOD, L, habitFood).filter(e => e.date <= TODAY), foodItems = [], foodRows = [];
 let skipped = 0;
 for (const e of foodEntries) {
