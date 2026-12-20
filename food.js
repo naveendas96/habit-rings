@@ -201,7 +201,7 @@ export function allFoodEntries(food, log, extra = []){
 //   habit.food    = {kcal, protein, carbs?, fat?} added for each tick, e.g. a protein shake: {"kcal": 130, "protein": 23}
 //   category.food = the same for the WHOLE category on a day every habit due in it is ticked; when only some are,
 //                   a share (3 of 6 ticked = half). Habits with their own food, and weekly/monthly goals, don't count.
-// dueOn(h, k): is habit h due on day k (core.js scheduled). One read-only entry per day, source 'habit'.
+// dueOn(h, k): is habit h on its schedule on day k (core.js plannedOn, Sundays included). One read-only entry per day, source 'habit'.
 export function habitFoodEntries(file, checks, dueOn, upTo){
   const habits = file?.habits || [], cats = (file?.categories || []).filter(c => c.food), out = [];
   if (!habits.some(h => h.food) && !cats.length) return out;

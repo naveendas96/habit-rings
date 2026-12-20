@@ -42,7 +42,7 @@ if (process.env.TEST === 'true') {
   if (data.settings?.progressAlerts !== false)
     for (let k = from.slice(0, 10); k <= to.slice(0, 10); k = addDays(k, 1)) {
       const t = `${k}T${at}`; if (!(t > from && t <= to)) continue;
-      const P = progressReport({food, log, weight, extra: habitFoodEntries(data, checks, scheduled, k), today: k});
+      const P = progressReport({food, log, weight, extra: habitFoodEntries(data, checks, plannedOn, k), today: k});
       const warn = P.tips.find(x => x.level === 'warn') || P.tips[0];
       if (P.trend.plateau && !(state.plateauAt && state.plateauAt > addDays(k, -7))) {
         due.push({title: '⚠️ Weight plateau', body: P.tips[0]?.text || 'Your 7-day average has not dropped in 2 weeks.', tag: 'plateau-' + k});

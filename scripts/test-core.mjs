@@ -72,7 +72,7 @@ assert.ok(!rz.some(r => r.title.startsWith('☀️')) && rz.some(r => r.time ===
 // alternate days
 const alt = {id:'z', name:'Zinc', everyDays:2, anchor:'2026-12-08'};
 assert.equal(C.kind(alt), 'interval');
-assert.deepEqual(['2026-12-06','2026-12-07','2026-12-08','2026-12-09','2026-12-10'].map(k => C.scheduled(alt, k)), [true, false, true, false, true]);
+assert.deepEqual(['2026-12-06','2026-12-07','2026-12-08','2026-12-09','2026-12-10'].map(k => C.plannedOn(alt, k)), [true, false, true, false, true]);
 assert.equal(C.repeatLabel(alt), 'Alternate days');
 assert.equal(C.repeatLabel({...alt, everyDays:3}), 'Every 3 days');
 
@@ -110,6 +110,28 @@ console.log('core tests passed ✓', `(${real.habits.length} habits in ${process
   assert.equal(C.currentStreak(h, '2026-12-08', isDone), 8);
   assert.equal(C.bestStreak(h, '2026-12-12', isDone), 8);
   console.log('ok streaks skip Sundays');
+}
+
+/* ---------- Sunday: every habit is nice to have ---------- */
+{
+  const d = {settings: {}, categories: [{id: 'c', name: 'C', color: '#000', food: {kcal: 60}}], habits: [
+    {id: 'a', name: 'A', category: 'c', days: 'daily', time: '07:00', start: '2026-11-30'},
+    {id: 'sh', name: 'Shake', category: 'p', days: 'daily', food: {kcal: 130, protein: 23}, start: '2026-11-30'},
+    {id: 'g', name: 'Gym', category: 'c', perWeek: 4, start: '2026-11-30'}]};
+  const sun = '2026-12-20', mon = '2026-12-21';
+  assert.equal(C.scheduled(d.habits[0], sun), false, 'not in the rings on Sunday');
+  assert.equal(C.bonusOn(d.habits[0], sun), true, 'nice to have on Sunday');
+  assert.equal(C.plannedOn(d.habits[0], sun), true);
+  assert.equal(C.scheduled(d.habits[0], mon), true);
+  assert.equal(C.bonusOn(d.habits[0], mon), false);
+  assert.equal(C.bonusOn(d.habits[2], sun), false, 'weekly goals stay goals');
+  const s = C.daySummary(d, {[sun]: ['a', 'sh']}, sun);
+  assert.equal(s.total, 0); assert.equal(s.bonus.points, 2);
+  assert.equal(C.remindersFor(d, sun).length, 0, 'no reminders on Sunday');
+  const F = await import('../food.js');
+  const food = F.habitFoodEntries(d, {[sun]: ['a', 'sh']}, C.plannedOn, sun);
+  assert.equal(food[0].items.reduce((n, i) => n + i.kcal, 0), 190, 'Sunday ticks still add food');
+  console.log('ok Sunday is nice to have');
 }
 
 /* ---------- streak restores ---------- */
