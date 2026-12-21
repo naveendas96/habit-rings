@@ -114,11 +114,12 @@ Habit `id`s are permanent. Habits are stopped with `end`, never deleted, so past
   - a warning when kcal is far from 4P + 4C + 9F.
 - **Edits:** `addFoodEntry` does nothing if the id already exists (safe to retry). `setWeightEntry` replaces by date.
 - **Source merging, `allFoodEntries(food, log, extra)`:**
-  1. `healthFoodEntries(log)`: one synthetic entry per date with `days[date].nutrition.kcal > 0`. Its items are, in
-     order of preference, each one used only when it adds up to the day's kcal within 2%:
+  1. `healthFoodEntries(log)`: one synthetic entry per date with `days[date].nutrition.kcal > 0` or diary items. Its items are, in
+     order of preference:
      `days[date].mfp.items` (food names from the MyFitnessPal diary page, `{meal, name, portion, kcal, protein, carbs, fat}`,
      written by health-sync.js, which reads www.myfitnesspal.com/food/diary in a Scriptable WebView that keeps the
-     user's own sign-in; opt-in with Keychain `habit-rings-mfp`), then `nutrition.meals` (one per meal, named by time:
+     user's own sign-in; opt-in with Keychain `habit-rings-mfp`; it wins over Health, which MyFitnessPal updates late),
+     then `nutrition.meals` when they add up to the day's kcal within 2% (one per meal, named by time:
      Breakfast · 08:15), else one "day total" item.
   2. On those dates, habit-food entries (`extra` with `fromHabit`) are dropped. Entries from `food.json` and older
      `log.json` food are kept and add to MyFitnessPal's total.

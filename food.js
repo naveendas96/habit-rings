@@ -204,18 +204,18 @@ export function allFoodEntries(food, log, extra = []){
 export function healthFoodEntries(log){
   const out = [];
   for (const [date, day] of Object.entries(log?.days || {})){
+    // the MyFitnessPal diary page (day.mfp, read by the sync) wins over Apple Health: MyFitnessPal passes edits to
+    // Health late, so Health can hold an older version of a meal
+    const diary = Array.isArray(day?.mfp?.items) ? day.mfp.items.filter(x => x && x.name && isNum(x.kcal)) : [];
     const n = day?.nutrition;
-    if (!validDate(date) || !n || !(n.kcal > 0)) continue;
+    if (!validDate(date) || (!diary.length && !(n?.kcal > 0))) continue;
     const macros = x => Object.fromEntries(MACROS.filter(m => isNum(x[m])).map(m => [m, x[m]]));
     // meal by meal when the sync sent them and they add up to the day's total (Health's total wins otherwise)
-    const meals = Array.isArray(n.meals) ? n.meals.filter(x => x && isNum(x.kcal)) : [];
+    const meals = Array.isArray(n?.meals) ? n.meals.filter(x => x && isNum(x.kcal)) : [];
     const sum = meals.reduce((s, x) => s + x.kcal, 0);
     const byMeal = meals.length && Math.abs(sum - n.kcal) <= Math.max(5, n.kcal * 0.02);
+    const byFood = diary.length > 0;
     const name = x => `${(MEALS.find(m => m.id === mealAt(x.time)) || {}).name || 'Meal'} · ${x.time}`;
-    // best: each food by name, from the MyFitnessPal diary page (day.mfp), when it adds up to Health's total too
-    const diary = Array.isArray(day.mfp?.items) ? day.mfp.items.filter(x => x && x.name && isNum(x.kcal)) : [];
-    const dsum = diary.reduce((s, x) => s + x.kcal, 0);
-    const byFood = diary.length && Math.abs(dsum - n.kcal) <= Math.max(5, n.kcal * 0.02);
     out.push({id: `health-${date}`, date, time: null, meal: null, source: 'apple-health', legacy: true, fromHealth: true,
       items: byFood ? diary.map(x => ({name: String(x.name), portion: [x.meal, x.portion].filter(Boolean).join(' · '), ...macros(x)}))
         : byMeal ? meals.map(x => ({name: name(x), portion: 'MyFitnessPal', ...macros(x)}))
