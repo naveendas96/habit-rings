@@ -33,7 +33,8 @@ jobs:
           key: reminder-state-${{ github.run_id }}
           restore-keys: reminder-state-
       - name: Fetch private habits and devices
-        run: scripts/fetch-private.sh || echo "::error::Could not read habit-rings-data. Add the DATA_TOKEN secret (see README)."
+        # a failed read fails the run: reminders never go out from partial data (ticks missing = nagging for done habits)
+        run: scripts/fetch-private.sh || { rc=$?; [ $rc = 3 ] && echo "::error::Could not read habit-rings-data. Add the DATA_TOKEN secret (see README)."; exit $rc; }
         env:
           GH_TOKEN: ${{ secrets.DATA_TOKEN }}
       - name: Send due reminders

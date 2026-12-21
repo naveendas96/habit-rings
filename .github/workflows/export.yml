@@ -25,7 +25,8 @@ jobs:
           cache: npm
       - run: npm ci --omit=dev
       - name: Fetch private habits and ticks
-        run: scripts/fetch-private.sh || echo "::warning::Skipping, add the DATA_TOKEN secret (see README)."
+        # no token (exit 3): skip quietly; any read failure fails the job (no export from partial data)
+        run: scripts/fetch-private.sh || { rc=$?; [ $rc = 3 ] && echo "::warning::Skipping, add the DATA_TOKEN secret (see README)." || exit $rc; }
         env:
           GH_TOKEN: ${{ secrets.DATA_TOKEN }}
       - name: Build and save if anything changed
