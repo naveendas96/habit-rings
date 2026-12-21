@@ -51,8 +51,9 @@ between days.
   follow body weight (g per kg).
 - **Add food:** typed, a saved meal or recipe, or **✨ Estimate with AI**. That copies a prompt for any chat AI; you
   paste its JSON reply back and the app checks it before saving. No API key needed.
-- **MyFitnessPal days:** when Apple Health has food for a day, that day's totals come only from MyFitnessPal. Manual
-  entries and habit food are hidden for that day, so nothing counts twice.
+- **MyFitnessPal days:** when Apple Health has food for a day, that day's total is MyFitnessPal's plus anything logged
+  in the app (a photo of something MyFitnessPal doesn't have). Habit food (ticked shakes, supplements) doesn't count
+  that day, since it is logged in MyFitnessPal too.
 - A **14-day calorie chart**, a **body-weight chart** with a 7-day average, and body fat and lean mass from a smart scale.
 - **Progress:** trend (kg/week), plateau and too-fast-loss alerts, and the week's logging, protein, steps and
   training, as a short prioritised list of tips.
@@ -127,8 +128,8 @@ Food from habits still follows the habit's own schedule on Sundays.
 - The ledger shows earned, spent and left.
 
 ### 3.5 Food
-- **Sources, one per day:** MyFitnessPal (through Apple Health) replaces everything else on its days. Otherwise:
-  entries logged in the app, by chat or by an agent, older log entries, and **habit food**.
+- **Sources:** MyFitnessPal's day total (through Apple Health), entries logged in the app, by chat or by an agent,
+  older log entries, and **habit food**. On a MyFitnessPal day habit food is left out; everything else adds up.
 - **Habit food:** a habit can add fixed macros on each tick (for example a protein shake). A category can add macros
   when all its habits due that day are ticked, or a proportional share if only some are. Each can have an `until`
   date: later ticks add nothing (used once shakes are logged in MyFitnessPal instead).

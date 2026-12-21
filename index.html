@@ -1561,12 +1561,11 @@ function renderFood(){
       : m === 'protein' && Food.data.targets.proteinPerKg && g.protein ? ` · ${Food.data.targets.proteinPerKg} g/kg of your weight` : ''); }).join('')}
     ${t.price ? `<div class="meter" style="padding-top:10px;padding-bottom:12px"><div class="mtop"><span>💸 Spent</span><span><b>${money(t.price)}</b></span></div></div>` : ''}</section>`;
   const mfp = list.find(e => e.fromHealth);
-  if (!future && !mfp && (saved.length || quick.length)) html += `<div class="quick" style="margin-top:12px">${saved.map(m => `<button data-act="saved" data-id="${esc(m.id)}">＋ ${m.staple ? '💊' : '🍱'} ${esc(m.name)}</button>`).join('')}${quick.map((f, i) => `<button data-act="quick" data-i="${i}">＋ ${esc(f.name)}</button>`).join('')}</div>`;
+  if (!future && (saved.length || quick.length)) html += `<div class="quick" style="margin-top:12px">${saved.map(m => `<button data-act="saved" data-id="${esc(m.id)}">＋ ${m.staple ? '💊' : '🍱'} ${esc(m.name)}</button>`).join('')}${quick.map((f, i) => `<button data-act="quick" data-i="${i}">＋ ${esc(f.name)}</button>`).join('')}</div>`;
   const prevDay = !future && !list.length ? Object.keys(F.dailyTotals(foodEntries().filter(e => !e.legacy && e.date < sel))).sort().at(-1) : null;
   if (prevDay) html += `<button class="card addrow" style="margin-top:8px;border-radius:14px" data-act="copyday" data-k="${prevDay}">↻ Copy ${esc(fmtDay(prevDay))}’s food (${Math.round(dayFood(prevDay).kcal).toLocaleString()} kcal)</button>`;
-  const groups = mfp ? [{id: 'health', name: 'MyFitnessPal', icon: '🍏', list: [mfp]}]
-    : [...F.MEALS.map(m => ({...m, list: list.filter(e => e.meal === m.id)})), {id: 'habits', name: 'From ticked habits', icon: '✅', list: list.filter(e => e.fromHabit)}, {id: 'legacy', name: 'Logged earlier', icon: '🗂️', list: list.filter(e => !e.meal && !e.fromHabit)}];
-  if (mfp) html += `<p class="tip">🍏 This day’s food comes from MyFitnessPal (Apple Health, synced ${esc(Log.data?.days?.[sel]?.nutrition?.updated || 'at night')}). Log meals, shakes and supplements there; food added here isn’t counted for this day.</p>`;
+  const groups = [...(mfp ? [{id: 'health', name: 'MyFitnessPal', icon: '🍏', list: [mfp]}] : []), ...F.MEALS.map(m => ({...m, list: list.filter(e => e.meal === m.id)})), {id: 'habits', name: 'From ticked habits', icon: '✅', list: list.filter(e => e.fromHabit)}, {id: 'legacy', name: 'Logged earlier', icon: '🗂️', list: list.filter(e => !e.meal && !e.fromHabit && !e.fromHealth)}];
+  if (mfp) html += `<p class="tip">🍏 This day’s food comes from MyFitnessPal (Apple Health, synced ${esc(Log.data?.days?.[sel]?.nutrition?.updated || 'at night')}). Anything MyFitnessPal doesn’t have, add here (photo or search) and it counts on top. Ticked shakes and supplements don’t count this day: log them in MyFitnessPal.</p>`;
   for (const m of groups){
     if (!m.list.length && (m.id === 'legacy' || m.id === 'habits' || m.id === 'health' || future)) continue;
     const mt = F.sumTotals(m.list);

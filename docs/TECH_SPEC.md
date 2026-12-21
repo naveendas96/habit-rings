@@ -115,8 +115,8 @@ Habit `id`s are permanent. Habits are stopped with `end`, never deleted, so past
 - **Edits:** `addFoodEntry` does nothing if the id already exists (safe to retry). `setWeightEntry` replaces by date.
 - **Source merging, `allFoodEntries(food, log, extra)`:**
   1. `healthFoodEntries(log)`: one synthetic entry per date with `days[date].nutrition.kcal > 0`.
-  2. All other entries (`food.json`, older `log.json` food, `extra` = `habitFoodEntries`) **on those dates are
-     dropped**.
+  2. On those dates, habit-food entries (`extra` with `fromHabit`) are dropped. Entries from `food.json` and older
+     `log.json` food are kept and add to MyFitnessPal's total.
   3. Sorted by date and time.
 - **`habitFoodEntries(file, checks, plannedOn, upTo)`:**
   - fixed macros per ticked habit with `food`;
