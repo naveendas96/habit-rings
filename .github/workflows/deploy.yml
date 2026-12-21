@@ -36,12 +36,18 @@ jobs:
           touch _site/.nojekyll
       - name: Check nothing the app needs is missing
         run: node scripts/check-site.mjs _site     # a missing module = blank app; fail the deploy instead of shipping it
-      - name: Build private calendar feed
-        if: steps.priv.outputs.ok == 'true'
+      # Legacy calendar delivery: the feed is built into the public Pages artifact at cal/<calendarKey>.ics.
+      # Anyone who downloads that artifact can read it, so move to the private delivery (secret gist from the data
+      # repo, docs/DEPLOYMENT_CHECKLIST.md) and then set the repo variable CALENDAR_DELIVERY=private to stop this step.
+      - name: Build calendar feed (legacy public delivery)
+        if: steps.priv.outputs.ok == 'true' && vars.CALENDAR_DELIVERY != 'private'
         run: |
           key=$(node -e "console.log(JSON.parse(require('fs').readFileSync('habits.json')).settings?.calendarKey || '')")
           if [ -z "$key" ]; then echo "::warning::settings.calendarKey missing in habits.json; no calendar published"; exit 0; fi
+          echo "::add-mask::$key"                  # never in the public log, even if a later step prints it
           node scripts/build-ics.mjs habits.json "_site/cal/$key.ics"
+      - name: Remove private files before packaging
+        run: rm -f habits.json checks.json snoozes.json log.json food.json weight.json restores.json && rm -rf push
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

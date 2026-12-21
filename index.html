@@ -1642,8 +1642,13 @@ async function disablePush(){
 
 /* ---------- settings ---------- */
 function siteBase(){ return location.origin + location.pathname.replace(/[^/]*$/, ''); }
-// the feed lives at an unguessable address (key kept in the private habits.json)
-function calLink(){ const k = Store.settings().calendarKey; return k ? siteBase() + 'cal/' + k + '.ics' : null; }
+// the feed lives at an unguessable address kept in the private habits.json: settings.calendarUrl (private delivery,
+// a secret gist) or, the legacy way, cal/<calendarKey>.ics on this site
+function calLink(){
+  const s = Store.settings();
+  if (/^https:\/\/[^\s]+\.ics$/.test(s.calendarUrl || '')) return s.calendarUrl;
+  return s.calendarKey ? siteBase() + 'cal/' + s.calendarKey + '.ics' : null;
+}
 async function renderSettings(){
   renderHeader();
   const s = Store.settings();

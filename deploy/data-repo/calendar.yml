@@ -1,0 +1,33 @@
+# Copy this file to the PRIVATE data repo as .github/workflows/calendar.yml (see docs/DEPLOYMENT_CHECKLIST.md).
+# It publishes your calendar feed to a secret gist. Its logs are private, and the feed never goes through the
+# public app repo's Pages deployment. Secrets needed in the data repo: GIST_TOKEN (scope "gist") and CALENDAR_GIST_ID.
+name: Publish calendar
+on:
+  push:
+    branches: [main]
+    paths: ['habits.json']
+  schedule:
+    - cron: '17 3 * * *'        # daily, so the event stamps stay fresh
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: calendar
+  cancel-in-progress: true
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: naveendas96/habit-rings      # the public app repo: the calendar builder
+          path: app
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build and publish
+        run: node app/scripts/publish-calendar.mjs habits.json
+        env:
+          GIST_TOKEN: ${{ secrets.GIST_TOKEN }}
+          CALENDAR_GIST_ID: ${{ secrets.CALENDAR_GIST_ID }}
