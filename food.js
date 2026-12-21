@@ -206,9 +206,15 @@ export function healthFoodEntries(log){
   for (const [date, day] of Object.entries(log?.days || {})){
     const n = day?.nutrition;
     if (!validDate(date) || !n || !(n.kcal > 0)) continue;
+    const macros = x => Object.fromEntries(MACROS.filter(m => isNum(x[m])).map(m => [m, x[m]]));
+    // meal by meal when the sync sent them and they add up to the day's total (Health's total wins otherwise)
+    const meals = Array.isArray(n.meals) ? n.meals.filter(x => x && isNum(x.kcal)) : [];
+    const sum = meals.reduce((s, x) => s + x.kcal, 0);
+    const byMeal = meals.length && Math.abs(sum - n.kcal) <= Math.max(5, n.kcal * 0.02);
+    const name = x => `${(MEALS.find(m => m.id === mealAt(x.time)) || {}).name || 'Meal'} · ${x.time}`;
     out.push({id: `health-${date}`, date, time: null, meal: null, source: 'apple-health', legacy: true, fromHealth: true,
-      items: [{name: 'MyFitnessPal (Apple Health)', portion: 'day total',
-        ...Object.fromEntries(MACROS.filter(m => isNum(n[m])).map(m => [m, n[m]]))}]});
+      items: byMeal ? meals.map(x => ({name: name(x), portion: 'MyFitnessPal', ...macros(x)}))
+        : [{name: 'MyFitnessPal (Apple Health)', portion: 'day total', ...macros(n)}]});
   }
   return out;
 }

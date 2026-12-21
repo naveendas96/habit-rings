@@ -12,7 +12,8 @@ app, cycling), and it sends in stages so a missing optional type can never block
   1. activity, last 4 days by day: steps, active + resting energy, exercise minutes, walking + running distance,
      and the latest resting heart rate                                   (needs an Apple Watch)
   2. --scale:   latest weight (with its date and source) and body fat %, last 30 days
-  3. --food:    calories, protein, carbs, fat by day, last 8 days       (MyFitnessPal etc. → Health)
+  3. --food:    calories, protein, carbs, fat by day, last 8 days, and each sample with its time (meals)
+                                                                        (MyFitnessPal etc. → Health)
   4. --cycling: cycling distance by day, last 4 days
   5. --scale:   latest lean body mass and BMI (not every scale writes them, so last)
 
@@ -79,12 +80,12 @@ def find(type_name, unit, days, by_day=True, latest=False, source=None, limit=1)
     add("is.workflow.actions.filter.health.quantity", p, u)
     return u
 
-def dated(var, type_name, unit, days, by_day=True, latest=False, with_source=False, source=None, limit=1):
-    """samples → "yyyy-MM-dd=value[@source];…" in variable var"""
+def dated(var, type_name, unit, days, by_day=True, latest=False, with_source=False, source=None, limit=1, fmt="yyyy-MM-dd"):
+    """samples → "yyyy-MM-dd=value[@source];…" in variable var (fmt "yyyy-MM-dd HH:mm" adds the time)"""
     f = find(type_name, unit, days, by_day, latest, source, limit)
     g, end, c = uid(), uid(), uid()
     add("is.workflow.actions.repeat.each", {"WFInput": ref(f, type_name), "GroupingIdentifier": g, "WFControlFlowMode": 0})
-    s, att = "￼=￼", {"{0, 1}": item("Start Date", "yyyy-MM-dd"), "{2, 1}": item("Value")}
+    s, att = "￼=￼", {"{0, 1}": item("Start Date", fmt), "{2, 1}": item("Value")}
     if with_source:
         s += "@￼"; att["{4, 1}"] = item("Source")
     add("is.workflow.actions.gettext", {"WFTextActionText": {"Value": {"string": s, "attachmentsByRange": att},
@@ -149,7 +150,11 @@ if a.food:
     for var, t, unit in [("kcal", "Dietary Energy", "kcal"), ("protein", "Protein", "g"),
                          ("carbs", "Carbohydrates", "g"), ("fat", "Total Fat", "g")]:
         dated(var, t, unit, 8)
-    stage(["kcal", "protein", "carbs", "fat"])
+    # and each sample with its time: MyFitnessPal writes one per meal, so the app can show the day meal by meal
+    for var, t, unit in [("mealKcal", "Dietary Energy", "kcal"), ("mealProtein", "Protein", "g"),
+                         ("mealCarbs", "Carbohydrates", "g"), ("mealFat", "Total Fat", "g")]:
+        dated(var, t, unit, 8, by_day=False, fmt="yyyy-MM-dd HH:mm")
+    stage(["kcal", "protein", "carbs", "fat", "mealKcal", "mealProtein", "mealCarbs", "mealFat"])
 
 # 4. cycling
 if a.cycling:

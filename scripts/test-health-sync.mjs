@@ -125,4 +125,14 @@ assert.equal(r.files['weight.json'].entries.length, 2);
   assert.equal((await run({check: 1}, files, local)).output, null, 'nothing saved yet: still go on');
   await run({steps: `${TODAY}=4321`}, files, local);
   assert.equal((await run({check: 1}, files, local)).output, 'skip', 'skip for 30 minutes after a sync'); }
+// 12. meals: each MyFitnessPal sample with its time → days[date].nutrition.meals; a re-run with the same data saves nothing
+{ const meals = {kcal: `${TODAY}=1000`, protein: `${TODAY}=80`, mealKcal: `${TODAY} 08:15=400;${TODAY} 13:05=600`,
+    mealProtein: `${TODAY} 08:15=30;${TODAY} 13:05=50`, mealCarbs: `${TODAY} 13:05=70`, mealFat: `${TODAY} 8:15=12.34`};
+  r = await run(meals, {'habits.json': habits, 'log.json': {days: {}}});
+  assert.deepEqual(r.files['log.json'].days[TODAY].nutrition.meals,
+    [{time: '08:15', kcal: 400, protein: 30, fat: 12.3}, {time: '13:05', kcal: 600, protein: 50, carbs: 70}]);
+  const again = await run(meals, {'habits.json': habits, 'log.json': r.files['log.json']});
+  assert.deepEqual(again.files['log.json'], r.files['log.json'], 'unchanged meals: no commit');
+  const old = await run({kcal: `${TODAY}=1000`, protein: `${TODAY}=80`}, {'habits.json': habits, 'log.json': r.files['log.json']});
+  assert.equal(old.files['log.json'].days[TODAY].nutrition.meals.length, 2, 'an older shortcut (no meals) keeps them'); }
 console.log('health-sync (Scriptable) tests passed');

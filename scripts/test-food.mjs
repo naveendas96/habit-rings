@@ -244,6 +244,13 @@ console.log('food tests passed');
   assert.equal(F.sumTotals(all.filter(e => e.date === '2026-12-20')).kcal, 200, 'other days unchanged');
   const row = F.dailyTracker({food: fd, log, weight: {entries: []}, extra: shake, today: '2026-12-21', max: 2}).find(r => r.date === '2026-12-21');
   assert.equal(row.kcal, 2000); assert.equal(row.logged, true);
+  // meal by meal when the meals add up to the day's total; the day total alone when they don't
+  const ml = {days: {'2026-12-21': {nutrition: {kcal: 1000, protein: 80, meals: [{time: '08:15', kcal: 400, protein: 30}, {time: '13:05', kcal: 600, protein: 50}]}},
+                     '2026-12-20': {nutrition: {kcal: 1500, meals: [{time: '08:15', kcal: 400}]}}}};
+  const he = F.healthFoodEntries(ml), d21 = he.find(e => e.date === '2026-12-21'), d20 = he.find(e => e.date === '2026-12-20');
+  assert.deepEqual(d21.items.map(i => [i.name, i.kcal, i.protein]), [['Breakfast · 08:15', 400, 30], ['Lunch · 13:05', 600, 50]]);
+  assert.equal(F.entryTotals(d21).kcal, 1000);
+  assert.deepEqual(d20.items.map(i => i.kcal), [1500], 'meals that do not add up: day total');
   console.log('ok MyFitnessPal day totals');
 }
 

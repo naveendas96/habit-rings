@@ -54,6 +54,8 @@ between days.
 - **MyFitnessPal days:** when Apple Health has food for a day, that day's total is MyFitnessPal's plus anything logged
   in the app (a photo of something MyFitnessPal doesn't have). Habit food (ticked shakes, supplements) doesn't count
   that day, since it is logged in MyFitnessPal too.
+- The MyFitnessPal card lists the day meal by meal (time, kcal, protein, carbs, fat). Food names stay in
+  MyFitnessPal: it sends Apple Health numbers only.
 - A **14-day calorie chart**, a **body-weight chart** with a 7-day average, and body fat and lean mass from a smart scale.
 - **Progress:** trend (kg/week), plateau and too-fast-loss alerts, and the week's logging, protein, steps and
   training, as a short prioritised list of tips.
