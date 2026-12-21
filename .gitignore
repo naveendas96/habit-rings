@@ -13,3 +13,6 @@ log.json
 food.json
 weight.json
 restores.json
+.screens/
+test-results/
+playwright-report/
