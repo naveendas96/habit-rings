@@ -7,6 +7,7 @@
 //   mealKcal / mealProtein / mealCarbs / mealFat: "2026-12-20 08:15=420;…"  the same, sample by sample (meals)
 // A plain number means today (older shortcuts send { steps: 10234, weight: 87.2, … }).
 // {check: 1} answers "skip" when a sync reached the data repo in the last 30 minutes (the automation fires on every app open), else nothing.
+// {check: 1, input: "force"} (the app's ⟳ Sync button runs the shortcut with the text "force") always goes on.
 // Saves to the private data repo: days[date].health and days[date].nutrition in log.json, weigh-ins in weight.json, and
 // ticks habits that have a "health" goal in habits.json (e.g. "health": {"steps": 10000}) once a day's numbers reach it.
 const SITE_URL = typeof SITE === 'string' && SITE ? SITE : 'https://naveendas96.github.io/habit-rings/';
@@ -45,6 +46,7 @@ const dayOf = isDate(p.date) ? p.date : today;
 
 // cooldown check: the first stage of the shortcut asks before reading Health at all
 if (p.check != null) {
+  if (String(p.input ?? '').trim() === 'force') { Script.complete(); return; }   // the app's Sync button: no cooldown
   const last = fm.fileExists(lastRunFile) ? Number(fm.readString(lastRunFile)) : 0;
   if (Date.now() - last < COOLDOWN_MIN * 60e3) { Script.setShortcutOutput('skip'); Script.complete(); return; }
   Script.complete(); return;      // no output = go on (the shortcut's If only offers "has any value" for a script result)
