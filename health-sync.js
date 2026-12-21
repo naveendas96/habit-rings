@@ -161,17 +161,24 @@ async function apply(path, fn, message){             // read → change → comm
 function mfpPage(){
   const heads = [...document.querySelectorAll('tr.meal_header')];
   if (!heads.length) return JSON.stringify({signedIn: false, url: location.href});
-  const cols = [...heads[0].querySelectorAll('td')].slice(1).map(td => td.textContent.trim().toLowerCase());
-  const val = td => { const v = td && (td.querySelector('.macro-value') || td); const x = v ? parseFloat(v.textContent.replace(/[^0-9.\-]/g, '')) : NaN; return Number.isFinite(x) ? x : null; };
-  return JSON.stringify({signedIn: true, meals: heads.map(h => {
+  // headings may carry units ("Calories kcal", "Carbs g"): match the nutrient name, not the whole text
+  const key = t => { t = t.toLowerCase(); const m = t.match(/calor|kcal|kilojoule|kj\b|carb|fat|protein/); return !m ? t.trim() : m[0].startsWith('calor') || m[0] === 'kcal' ? 'calories'
+    : m[0].startsWith('kilo') || m[0] === 'kj' ? 'kilojoules' : m[0] === 'carb' ? 'carbs' : m[0]; };
+  const cols = [...heads[0].querySelectorAll('td')].slice(1).map(td => key(td.textContent || ''));
+  const val = td => { const v = td && (td.querySelector('.macro-value') || td); const x = v ? parseFloat(String(v.textContent).replace(/[^0-9.\-]/g, '')) : NaN; return Number.isFinite(x) ? x : null; };
+  const stop = r => /meal_header|bottom|total|spacer/.test(r.className || '');
+  const seen = [];
+  const meals = heads.map(h => {
     const td0 = h.querySelector('td'), items = [];
-    for (let r = h.nextElementSibling; r && !r.className; r = r.nextElementSibling) {
-      const tds = [...r.querySelectorAll('td')]; if (!tds.length) continue;
+    for (let r = h.nextElementSibling; r && !stop(r); r = r.nextElementSibling) {
+      const tds = [...r.querySelectorAll('td')]; if (tds.length < 2) continue;
       const name = ((tds[0].querySelector('a') || tds[0]).textContent || '').replace(/\s+/g, ' ').trim();
+      if (seen.length < 4) seen.push(`${r.className || '-'}: ${name.slice(0, 30)} | ${tds.slice(1, 3).map(t => String(t.textContent).trim().slice(0, 12)).join(' | ')}`);
       if (name) items.push({name, ...Object.fromEntries(cols.map((c, i) => [c, val(tds[i + 1])]))});
     }
     return {meal: (td0 ? td0.textContent : '').replace(/\s+/g, ' ').trim(), items};
-  })});
+  });
+  return JSON.stringify({signedIn: true, meals, debug: {cols, rows: seen, heads: heads.length}});
 }
 // page result → [{meal, name, portion, kcal, protein, carbs, fat}]; "Eggs - Whole, 2 large" → name "Eggs - Whole", portion "2 large"
 function mfpItems(page){
@@ -189,11 +196,12 @@ function mfpItems(page){
 const mfpRead = async (wv, date) => { await wv.loadURL(`${MFP_DIARY}?date=${date}`); return JSON.parse(await wv.evaluateJavaScript(`(${mfpPage})()`)); };
 // read the diary for these dates and save what changed → {saved: [dates], items: count} or {signedIn: false}
 async function mfpSync(dates, wv = new WebView()){
-  const byDate = {};
+  const byDate = {}; let lastDebug = null;
   for (const date of dates) {
     const page = await mfpRead(wv, date);
     if (!page.signedIn) return {signedIn: false};
     byDate[date] = mfpItems(page);
+    if (date === dates.at(-1)) lastDebug = page.debug;
   }
   let saved = [];
   await apply('log.json', d => {
@@ -206,7 +214,10 @@ async function mfpSync(dates, wv = new WebView()){
     }
     return saved.length ? d : false;
   }, `MyFitnessPal diary: ${Object.keys(byDate).join(', ')}`);
-  return {signedIn: true, saved, items: Object.values(byDate).reduce((s, x) => s + x.length, 0)};
+  const items = Object.values(byDate).reduce((s, x) => s + x.length, 0);
+  // nothing read although the diary opened: say what the page looked like, so the reader can be fixed
+  const why = !items && lastDebug ? ` (page: ${lastDebug.heads} meals, columns ${lastDebug.cols.join('/')}, rows ${lastDebug.rows.join(' ; ') || 'none'})` : '';
+  return {signedIn: true, saved, items, why};
 }
 const ymdOf = x => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
 const daysBack = n => Array.from({length: n}, (_, i) => { const x = new Date(); x.setDate(x.getDate() - (n - 1 - i)); return ymdOf(x); });
@@ -228,7 +239,7 @@ if (setup) {
     Keychain.set(MFP_KEY, 'on');
     const r = await mfpSync(daysBack(3), wv);
     if (!r.signedIn) { await out('MyFitnessPal: signed out while reading. Run this script again.'); Script.complete(); return; }
-    await out(`MyFitnessPal connected ✓ ${r.items} food item${r.items === 1 ? '' : 's'} in the last 3 days${r.saved.length ? `, saved ${r.saved.join(', ')}` : ''}. Every sync now brings today's and yesterday's food names.`);
+    await out(`MyFitnessPal connected ✓ ${r.items} food item${r.items === 1 ? '' : 's'} in the last 3 days${r.why}${r.saved.length ? `, saved ${r.saved.join(', ')}` : ''}. Every sync now brings today's and yesterday's food names.`);
   } catch (e) { await out('MyFitnessPal: ' + e.message); }
   Script.complete(); return;
 }
@@ -341,7 +352,7 @@ try {
     try {
       const r = await mfpSync(daysBack(2));
       if (!r.signedIn) parts.push('MyFitnessPal signed out: run Habit Rings Health in Scriptable to sign in again');
-      else { changed.push(...r.saved); parts.push(`${r.items} MyFitnessPal item${r.items === 1 ? '' : 's'}`); }
+      else { changed.push(...r.saved); parts.push(`${r.items} MyFitnessPal item${r.items === 1 ? '' : 's'}${r.why}`); }
     } catch (e) { parts.push('MyFitnessPal items: ' + e.message); }
   }
   const days = [...new Set([...changed, ...newWeigh])].length;
