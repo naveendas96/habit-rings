@@ -61,19 +61,27 @@ How the product in [PRODUCT_SPEC.md](PRODUCT_SPEC.md) is built, as of December 2
 | `reports/` | `habit-rings.xlsx`, `habit-rings.db` | export.yml |
 
 Habit `id`s are permanent. Habits are stopped with `end`, never deleted, so past percentages can always be rebuilt.
+When a schedule field changes, the old rules go to `h.history` (`core.js` `habitOn`/`withHistory`, agents:
+`scripts/edit-habit.mjs`), so past days are always judged by the rules that applied then.
 
 ## 4. Persistence and concurrency
 
-- **`Gh.get(path)`** reads `GET /repos/{repo}/contents/{path}` and gives back `{sha, data}`.
-- **`Gh.apply(path, fn, message)`** reads the latest copy, applies `fn(data)`, then `PUT`s it with the sha. On
-  409/422 (someone else committed first) it re-reads and re-applies, up to 3 times. Every change is a function of the
-  latest data, so concurrent writers merge instead of overwriting.
-- **The local cache** is in `localStorage` (`ht.*` keys). `fileStore(path, key, norm, apply)` wraps each JSON file:
-  it pulls, caches, applies an operation locally and then commits it through `Gh.apply`.
-- **The Scriptable scripts** do the same over `Request`, with the GitHub token in the iOS Keychain (`habit-rings-token`).
-  They write only when something changed.
-- **Load order on open:** `habits.json` → `checks` → `log` → `food` + `weight` in parallel (the cause of the slow first
-  load; see Known limits).
+Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTURE.md). In short:
+
+- **`sync.js`** holds the pure rules (queues, field-level patches, merges, backups, status), shared by the app and the
+  Node tests.
+- **Every change is saved on the device first, then queued** (`localStorage`, read on every use, so tabs share one
+  queue; each op has an `opId` and leaves the queue only once GitHub accepted it).
+- **`GH.apply(path, fn, message)`** reads the latest copy, applies the queued ops, `PUT`s with the sha, and on
+  409/422/429/5xx or a network error re-reads and re-applies with backoff (4 tries). Ops are idempotent.
+- **Field level:** a log edit sends only the fields it changed (`{k, set, base}`), a weight edit is a `patch`, habit
+  and category edits are field patches. Apple Health, Trainerize, MyFitnessPal and agent edits to other fields survive.
+  A same-field conflict keeps the newer edit and puts the other value in Settings → Recovery.
+- **A failed read is never "empty":** only 404 means a file doesn't exist yet (app and `fetch-private.sh`).
+- **First sync** merges this device's data into the repo record by record, after a snapshot.
+- **The Scriptable scripts** write directly with the same read-modify-write and sha check; the token is in the iOS
+  Keychain (`habit-rings-token`).
+- **Load order on open:** the cached habits render at once; `habits.json` and the six data files then load in parallel.
 
 ## 5. Scheduling engine (`core.js`)
 
@@ -233,26 +241,36 @@ Habit `id`s are permanent. Habits are stopped with `end`, never deleted, so past
 | `VAPID_PRIVATE_KEY` | Actions secret | reminders |
 | GitHub token (phone) | the browser's localStorage and the iOS Keychain | app, widget, health-sync, trainerize-sync |
 | Anthropic API key | localStorage on that device | chat |
-| `settings.calendarKey` | private `habits.json` | calendar URL |
+| `settings.calendarKey` | private `habits.json` | legacy calendar URL (being replaced: see DEPLOYMENT_CHECKLIST) |
+| `settings.calendarUrl` | private `habits.json` | private calendar link (secret gist), shown in Settings |
+| `GIST_TOKEN`, `CALENDAR_GIST_ID` | data-repo Actions secrets | `publish-calendar.mjs` (private delivery) |
+| `CALENDAR_DELIVERY` | public-repo Actions variable | `private` = never publish a calendar in the public Pages site |
 
 `deploy.yml` copies a fixed list of files plus `vendor/` and `shortcuts/` into `_site`. `check-site.mjs` fails the
-deploy if a module the app imports is missing, rather than shipping a blank app.
+deploy if a module the app imports is missing, rather than shipping a blank app. The deploy job waits for the test
+workflow. The calendar key is masked in logs and the builder never prints it; private files are removed from the
+workspace before the Pages artifact is made.
 
 ## 9. Testing
 
-`npm test` runs these suites against the shared modules:
-- `test-core.mjs`: scheduling, Sundays, streaks, restores, cycles and reminders.
-- `test-food.mjs`: validation, source merging (including MyFitnessPal days), habit food with `until`, targets by
-  weekday, the cut and the progress engine.
-- `test-health-sync.mjs`: runs `health-sync.js` with mocked Scriptable APIs (Request, Keychain, FileManager):
-  dated multi-day values, food, weigh-ins and ignored sources, auto-ticks and the cooldown.
-- `test-widget.mjs` and `test-deploy.mjs`.
-
-`scripts/log-entry.mjs check data` validates the live data files.
+All tests use synthetic data; none reads the private repo or a real token.
+- `npm run lint` (`scripts/lint.mjs`): ESLint over the inline `index.html` module, the shared modules, jobs and the
+  Scriptable scripts (duplicate keys, undefined names, unreachable code, accidental globals, missing named imports).
+- `npm test`: `test-deploy`, `test-calendar` (the key never reaches logs), `test-reminders` (dedupe, retries, catch-up,
+  DST), `test-sync` (queues, field-level ops, conflicts, first-sync merge, backups, status), `test-fetch-private`
+  (only 404 → empty), `test-core`, `test-history` (schedule history + agent CLI), `test-widget`, `test-food`,
+  `test-health-sync` (mocked Scriptable APIs).
+- `npm run test:e2e`: Playwright, Chromium and iPhone 13 WebKit, against an in-memory fake GitHub
+  (`tests/e2e/helpers.mjs`). This is a browser simulation: it does not prove that iOS Shortcuts, Apple Health,
+  Scriptable or push notifications work on a real iPhone.
+- `.github/workflows/test.yml` runs all of the above on pull requests; `deploy.yml` runs it before deploying.
+- `scripts/screenshots.mjs OUT` captures 60 screens (5 widths × light/dark × 6 tabs) for visual comparison.
+- `scripts/log-entry.mjs check data` validates the live data files.
 
 ## 10. Known limits and technical debt
-- **First render waits on 5+ sequential API reads.** Planned fixes: render from the cache first, read in parallel, and
-  have the service worker cache the app shell.
+- **Same-field edits on two devices:** the later upload wins; the other value is kept in Recovery, not merged.
+- **Two Scriptable scripts and the app writing one file** rely on the sha check and retries; a script that fails after
+  4 retries reports it and runs again next time.
 - **`index.html` is one large file.** The UI could be split into modules (logic is already split out).
 - **GitHub API rate limits and Actions delays** (a few minutes) are accepted trade-offs of having no backend.
 - **MyFitnessPal diary reading** depends on the page's HTML (no public API; unofficial, against its terms of use).

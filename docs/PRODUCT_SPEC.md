@@ -177,6 +177,18 @@ shortcuts in the background). On other devices ⟳ just reloads the latest data.
 Habits with a Health goal (for example `{"steps": 10000}`) tick themselves once the day's numbers reach it. Missed
 runs catch up on their own, because every value carries its date.
 
+### 3.8a Reliability and recovery
+- **Nothing is lost silently.** Every change is saved on the device first and uploads when it can; Settings shows each
+  part's sync state, what failed and why, and how many changes wait. ⟳ says "Up to date" only when that's true.
+- **Edits made at the same time merge field by field** (a work-hours edit never removes a Trainerize workout; a typed
+  weight keeps the scale's body fat). When the same field changed in two places, the later edit wins and the other
+  value is kept in **Settings → Recovery**.
+- **First sync on a new device** merges its data with the repo's; a snapshot is taken first.
+- **Backups** contain everything (habits, ticks, food, weight, workouts, restores, snoozes, waiting changes) and never
+  tokens, keys or calendar links. Import previews the contents and merges by default; replace is offered after a
+  snapshot. Importing twice adds nothing.
+- **Changing a habit's schedule keeps its past** (old days, streaks, goals and food totals use the rules of that time).
+
 ### 3.9 Reminders, calendar and widget
 - **Push reminders:** one per routine (listing its habits), one per habit with its own time, and open recurring tasks
   3× a day as one combined notification until done.

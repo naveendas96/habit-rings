@@ -77,3 +77,11 @@ Agents log entries with `node scripts/log-entry.mjs food|weight|check …`, whic
 It calls the Claude API from the browser with your own API key (Settings → ✨ Ask Claude; stored only in that
 device's localStorage). The Anthropic SDK is bundled into `vendor/anthropic-sdk.js`; after updating
 `@anthropic-ai/sdk`, rebuild it with `npm run build:sdk`.
+
+## Reliability, tests and recovery
+- How sync works and what it guarantees: [docs/SYNC_ARCHITECTURE.md](docs/SYNC_ARCHITECTURE.md)
+- Getting data back (Recovery, backups, git history): [docs/DATA_RECOVERY.md](docs/DATA_RECOVERY.md)
+- Before and after deploying: [docs/DEPLOYMENT_CHECKLIST.md](docs/DEPLOYMENT_CHECKLIST.md),
+  [docs/MIGRATION_GUIDE.md](docs/MIGRATION_GUIDE.md), [docs/ROLLBACK_GUIDE.md](docs/ROLLBACK_GUIDE.md)
+- Tests: `npm run lint`, `npm test`, `npm run test:e2e` (synthetic data only; CI runs all three on every PR)
+

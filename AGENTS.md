@@ -51,7 +51,10 @@ Never copy `habits.json` into the public repo, and never print `settings.calenda
       "every": "quarter",        // RECURRING TASK: "week" | "2weeks" | "month" | "quarter" | "half" | "year"
       "due": "2027-01-15",       //   with every: the next (or any past) due date; later ones repeat from it
       "lead": 7, "grace": 7,     //   optional: days it appears early / stays open late (defaults below)
-      "done": ["2026-10-15"],    //   due dates already completed (the app writes this; keep it)
+      "done": ["2026-10-15"],    //   due dates already completed (the app writes this; keep it, all of it)
+      "history": [               // OLD RULES, written by the app and scripts/edit-habit.mjs: never edit by hand, never delete
+        {"until": "2026-12-14", "days": ["mon","wed","fri"], "category": "health", "...": null}
+      ],                         //   each entry = every schedule field as it was up to and including "until"
 
       // NICE TO HAVE (optional, daily-type habits): never counts as missed and stays out of the rings/daily %;
       // each tick earns brownie points shown as ⭐ on Today, Stats, widgets and the export ("bonus" table).
@@ -205,9 +208,19 @@ Food and weight **no longer go here** (see above); the old `goals`, `foods`, `fo
 
 ## Rules
 
+0. **Never** put tokens, API keys, `settings.calendarKey` / `calendarUrl` or push keys in a commit message, log, issue or
+   the public repo. Commit to the data repo only what the user asked for; never rewrite or force-push its history.
+
 1. **Adding a habit:** create a new unique `id` and set `start` to today's date, so past days keep their percentage.
 2. **Removing a habit:** never delete it. Set `"end"` to yesterday's date. Deleting it would rewrite the user's consistency history.
-3. **Changing a habit:** keep its `id`. To change how it repeats, remove the old repeat field and add the new one.
+3. **Changing a habit:** keep its `id`. Changes to how or when it counts — `days`, `everyDays`, `anchor`, `monthDays`,
+   `perWeek`, `perMonth`, `every`, `due`, `lead`, `grace`, `bonus`, `points`, `category`, `food`, `start`, `end` — must
+   go through the script, so past days keep the old rules (streaks, %, goals and food totals don't change after the fact):
+   ```bash
+   node scripts/edit-habit.mjs data/habits.json <id> '{"days": ["tue","thu"], "everyDays": null}'   # null removes a field
+   node scripts/edit-habit.mjs data/habits.json <id> '{"perWeek": 4}' --from 2026-12-21               # default: today
+   ```
+   Renames, icons, `part`, `time`, `remind` and `calendar` can be edited directly. Keep `history` as it is.
 4. **New category:** unique `id`, a `name`, one emoji `icon` and a hex `color`. Pick an unused color from
    `#ff375f #30d158 #bf5af2 #0a84ff #ff9f0a #ffd60a #64d2ff #5e5ce6 #ff6482 #ac8e68`.
 5. Small daily ticks (water, vitamins) are best kept off the calendar with `"calendar": false`, so the calendar isn't cluttered.
