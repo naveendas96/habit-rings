@@ -115,9 +115,9 @@ assert.deepEqual(r.files['weight.json'].entries, [{date: D2, kg: 86.1, bodyFat: 
 assert.match(r.output, new RegExp(`${D2} 86\\.1 kg · 23\\.2% fat`));
 r = await run({weight: `${TODAY}=86.09@MyFitnessPal`, bodyFat: `${D2}=0.232`}, {'habits.json': habits, 'log.json': {days: {}}, 'weight.json': r.files['weight.json']});
 assert.equal(r.files['weight.json'].entries.length, 1, 'MyFitnessPal weight ignored'); assert.match(r.output, /no new weigh-in today/);
-// 11. cooldown: the first stage answers go, then skip for 30 minutes
+// 11. cooldown: the first stage answers nothing (go on), then skip for 30 minutes
 { const local = {}; const FM = {local: () => ({documentsDirectory: () => '/d', joinPath: (a, b) => a + b, fileExists: f => f in local, readString: f => local[f], writeString: (f, v) => { local[f] = v; }})};
   const go = async () => { let o; await new (Object.getPrototypeOf(async function(){}).constructor)('args', 'Script', 'FileManager', 'config', 'Keychain', code)(
     {shortcutParameter: {check: 1}}, {setShortcutOutput: m => { o = m; }, complete(){}}, FM, {runsInApp: false}, {contains: () => false}); return o; };
-  assert.equal(await go(), 'go'); assert.equal(await go(), 'skip'); }
+  assert.equal(await go(), undefined); assert.equal(await go(), 'skip'); }
 console.log('health-sync (Scriptable) tests passed');

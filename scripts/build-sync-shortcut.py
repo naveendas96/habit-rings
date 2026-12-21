@@ -123,8 +123,9 @@ def stage(fields):
 # 0. cooldown
 r = run_script(dictionary([("check", None)]))
 g = uid()
-add("is.workflow.actions.conditional", {"GroupingIdentifier": g, "WFControlFlowMode": 0, "WFCondition": 4,
-    "WFConditionalActionString": "skip",
+# a Scriptable result has no known type, so the only test Shortcuts offers is "has any value" (100):
+# the script answers "skip" during the cooldown and nothing otherwise
+add("is.workflow.actions.conditional", {"GroupingIdentifier": g, "WFControlFlowMode": 0, "WFCondition": 100,
     "WFInput": {"Type": "Variable", "Variable": ref(r, "Script Result")}})
 add("is.workflow.actions.exit", {})
 add("is.workflow.actions.conditional", {"GroupingIdentifier": g, "WFControlFlowMode": 2})
