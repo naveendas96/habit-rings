@@ -141,8 +141,8 @@ assert.equal(r.files['weight.json'].entries.length, 2);
 { const page = (rows) => ({querySelectorAll: () => rows}), td = (t, mv) => ({textContent: t, querySelector: q => q === 'a' ? null : (mv ? {textContent: mv} : null)});
   const row = (cells, cls = '') => ({className: cls, cells, querySelectorAll: () => cells, querySelector: () => cells[0], nextElementSibling: null, textContent: cells[0]?.textContent});
   const diary = {
-    [TODAY]: () => { const h1 = row([td('Breakfast'), td('Calories'), td('Carbs'), td('Fat'), td('Protein')], 'meal_header');
-      const a = row([td('Eggs - Whole, 2 large'), td('143'), td('1', '1'), td('10', '10'), td('12.6', '12.6')]);
+    [TODAY]: () => { const h1 = row([td('Breakfast'), td('Calories\n kcal'), td('Carbs g'), td('Fat g'), td('Protein g')], 'meal_header');
+      const a = row([td('Eggs - Whole, 2 large'), td('143'), td('1', '1'), td('10', '10'), td('12.6', '12.6')], 'js-food-row');
       const b = row([td('Toast'), td('1,200'), td('20'), td('2'), td('4')]); const end = row([td('Add Food')], 'bottom');
       h1.nextElementSibling = a; a.nextElementSibling = b; b.nextElementSibling = end; return [h1]; },
     empty: () => { const h = row([td('Breakfast'), td('Calories')], 'meal_header'); h.nextElementSibling = row([td('Add Food')], 'bottom'); return [h]; }};
