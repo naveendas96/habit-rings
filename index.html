@@ -670,7 +670,7 @@ const Sync = {
     out.habits = {...(this.status.habits || {}), pending: Store.pendingCount()};
     return out;
   },
-  overall(){ return SY.overallStatus(this.stores(), {on: GH.on(), online: navigator.onLine !== false}); },
+  overall(){ return SY.overallStatus(this.stores(), {on: GH.on(), online: navigator.onLine !== false, labels: STORE_LABELS}); },
   // one upload of a file at a time across tabs (the Web Locks API; older browsers: this tab only)
   lock(name, fn){ return navigator.locks?.request ? navigator.locks.request('habit-rings-' + name, fn) : fn(); }
 };
@@ -1019,8 +1019,8 @@ function recoverySection(){
     : x.kind === 'conflict' ? `↔️ ${esc(x.file)} ${esc(x.date || '')} ${esc(x.field || '')}: the other version`
     : x.kind === 'rejected' ? `⛔ ${esc(x.file)}: a change that failed checks (${esc(x.error || '')})`
     : `🗂 ${esc(x.file || '')} ${esc(x.field || '')} ${esc(x.id || '')}: set aside`;
-  return `<div class="section"><h3>Recovery</h3><div class="card">${list.slice(0, 30).map(x => `<div class="row"><span class="grow">${what(x)}<small>${new Date(x.at).toLocaleString()}</small></span>
-      <a href="#" data-recovery="download" data-id="${esc(x.id)}">Save</a>${x.kind === 'snapshot' ? `&nbsp;·&nbsp;<a href="#" data-recovery="restore" data-id="${esc(x.id)}">Restore</a>` : ''}&nbsp;·&nbsp;<a href="#" data-recovery="dismiss" data-id="${esc(x.id)}">Dismiss</a></div>`).join('')}</div>
+  return `<div class="section"><h3>Recovery</h3><div class="card">${list.slice(0, 30).map(x => `<div class="row"><span class="grow">${what(x)}<small>${new Date(x.at).toLocaleString()}</small>
+      <small><a href="#" data-recovery="download" data-id="${esc(x.id)}">Save</a>${x.kind === 'snapshot' ? ` · <a href="#" data-recovery="restore" data-id="${esc(x.id)}">Restore</a>` : ''} · <a href="#" data-recovery="dismiss" data-id="${esc(x.id)}">Dismiss</a></small></span></div>`).join('')}</div>
     <p class="note">Nothing here is lost data: snapshots are taken before a first sync, a repo switch or a backup import, and when two devices changed the same thing, the version that didn't win is kept here. Save downloads it as a file.</p></div>`;
 }
 function recoveryAction(act, id){

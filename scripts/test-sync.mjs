@@ -152,6 +152,7 @@ const mem = () => { const m = new Map(); return {m, get: (k, d) => m.has(k) ? JS
   assert.equal(S.overallStatus({habits: ok, weight: ok}).text, 'Up to date');
   const r = S.overallStatus({habits: ok, weight: {state: 'failed', error: 'GitHub error 503', pending: 1}});
   assert.equal(r.state, 'partial'); assert.match(r.text, /weight didn't sync · 1 change waiting/);
+  assert.match(S.overallStatus({weight: {state: 'failed'}, h: ok}, {labels: {weight: 'Weight'}}).text, /^Weight didn't sync/);
   assert.equal(S.overallStatus({habits: {state: 'auth'}, weight: ok}).state, 'auth');
   assert.equal(S.overallStatus({habits: {...ok, pending: 2}}).text, '2 changes waiting to upload');
   assert.equal(S.overallStatus({habits: ok}, {online: false}).state, 'offline');

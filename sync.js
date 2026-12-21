@@ -342,7 +342,7 @@ export function restoreBackup(current, backup, mode = 'merge'){
 /* ---------- sync status ----------
    stores: {name: {state, error, pending, lastOk, lastTry, required}} → one overall line. "Up to date" only when every
    store finished, none failed and nothing is waiting. */
-export function overallStatus(stores, {on = true, online = true} = {}){
+export function overallStatus(stores, {on = true, online = true, labels = {}} = {}){
   const list = Object.entries(stores);
   const pending = list.reduce((s, [, x]) => s + (x.pending || 0), 0);
   if (!on) return {state: 'local', text: pending ? `Saved on this device · ${pending} change${pending > 1 ? 's' : ''} to upload when sync is on` : 'Saved on this device (sync off)', pending};
@@ -352,7 +352,7 @@ export function overallStatus(stores, {on = true, online = true} = {}){
   if (!online) return {state: 'offline', text: `Offline — changes saved on this device${pending ? ` · ${pending} waiting` : ''}`, pending};
   if (syncing.length) return {state: 'syncing', text: 'Syncing…', pending};
   if (failed.length) return {state: list.length > failed.length ? 'partial' : 'failed',
-    text: `${failed.length === 1 ? failed[0] : failed.length + ' parts'} didn't sync${pending ? ` · ${pending} change${pending > 1 ? 's' : ''} waiting` : ''}`, pending, failed};
+    text: `${failed.length === 1 ? labels[failed[0]] || failed[0] : failed.length + ' parts'} didn't sync${pending ? ` · ${pending} change${pending > 1 ? 's' : ''} waiting` : ''}`, pending, failed};
   if (conflict.length) return {state: 'conflict', text: 'A change needs your attention (Settings → Recovery)', pending};
   if (pending) return {state: 'pending', text: `${pending} change${pending > 1 ? 's' : ''} waiting to upload`, pending};
   if (list.some(([, x]) => !x.lastOk)) return {state: 'idle', text: 'Not synced yet', pending};
