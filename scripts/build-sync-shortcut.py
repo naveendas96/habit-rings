@@ -27,6 +27,7 @@ ap.add_argument("--scale", action="store_true")
 ap.add_argument("--food", action="store_true")
 ap.add_argument("--cycling", action="store_true")
 ap.add_argument("--script", default="Habit Rings Health")
+ap.add_argument("--source", help="count activity from this device only, e.g. \"Naveen’s Apple Watch\" (default: Health's own totals)")
 a = ap.parse_args()
 
 actions = []
@@ -55,13 +56,16 @@ def item(prop, fmt=None):
         agg.append({"Type": "WFDateFormatVariableAggrandizement", "WFDateFormatStyle": "Custom", "WFDateFormat": fmt})
     return {"Type": "Variable", "VariableName": "Repeat Item", "Aggrandizements": agg}
 
-def find(type_name, unit, days, by_day=True, latest=False):
+def find(type_name, unit, days, by_day=True, latest=False, source=None):
     u = uid()
+    templates = [{"Property": "Type", "Operator": 4, "Removable": False,
+                  "Values": {"Enumeration": {"Value": type_name, "WFSerializationType": "WFStringSubstitutableState"}}},
+                 {"Property": "Start Date", "Operator": 1001, "Removable": True, "Values": {"Unit": 16, "Number": days}}]
+    if source:
+        templates.append({"Property": "Source", "Operator": 4, "Removable": True,
+                          "Values": {"Unit": 4, "Enumeration": {"Value": source, "WFSerializationType": "WFStringSubstitutableState"}}})
     p = {"WFContentItemFilter": {"Value": {"WFActionParameterFilterPrefix": 1, "WFContentPredicateBoundedDate": False,
-            "WFActionParameterFilterTemplates": [
-                {"Property": "Type", "Operator": 4, "Removable": False,
-                 "Values": {"Enumeration": {"Value": type_name, "WFSerializationType": "WFStringSubstitutableState"}}},
-                {"Property": "Start Date", "Operator": 1001, "Removable": True, "Values": {"Unit": 16, "Number": days}}]},
+            "WFActionParameterFilterTemplates": templates},
             "WFSerializationType": "WFContentPredicateTableTemplate"},
          "CustomOutputName": type_name, "WFHKSampleFilteringUnit": unit}
     if by_day:
@@ -75,9 +79,9 @@ def find(type_name, unit, days, by_day=True, latest=False):
     add("is.workflow.actions.filter.health.quantity", p, u)
     return u
 
-def dated(var, type_name, unit, days, by_day=True, latest=False, with_source=False):
+def dated(var, type_name, unit, days, by_day=True, latest=False, with_source=False, source=None):
     """samples → "yyyy-MM-dd=value[@source];…" in variable var"""
-    f = find(type_name, unit, days, by_day, latest)
+    f = find(type_name, unit, days, by_day, latest, source)
     g, end, c = uid(), uid(), uid()
     add("is.workflow.actions.repeat.each", {"WFInput": ref(f, type_name), "GroupingIdentifier": g, "WFControlFlowMode": 0})
     s, att = "￼=￼", {"{0, 1}": item("Start Date", "yyyy-MM-dd"), "{2, 1}": item("Value")}
@@ -99,10 +103,18 @@ def dictionary(items):
     return u
 
 def run_script(dict_uuid):
+    """Scriptable's "Run Script" (App Intent): the saved script by name, the Dictionary as JSON input"""
     u = uid()
-    add("dk.simonbs.Scriptable.RunScriptIntent", {
-        "IntentAppDefinition": {"BundleIdentifier": "dk.simonbs.Scriptable", "Name": "Scriptable"},
-        "script": a.script, "parameter": ref(dict_uuid, "Dictionary"), "showWhenRun": False}, u)
+    add("dk.simonbs.Scriptable.UnifiedRunScriptIntent", {
+        "AppIntentDescriptor": {"TeamIdentifier": "8NQFWJHC63", "BundleIdentifier": "dk.simonbs.Scriptable",
+                                "Name": "Scriptable", "AppIntentIdentifier": "UnifiedRunScriptIntent"},
+        "savedScript": {"title": {"key": a.script}, "identifier": a.script, "symbol": {"systemName": "curlybraces"}},
+        "inputType": "json",
+        "text": ref(dict_uuid, "Dictionary"),
+        "json": {"Value": {"string": "\ufffc", "attachmentsByRange": {"{0, 1}": {
+            "OutputUUID": dict_uuid, "Type": "ActionOutput", "OutputName": "Dictionary"}}},
+            "WFSerializationType": "WFTextTokenString"},
+        "allowLongRunning": True, "OpenWhenRun": False}, u)
     return u
 
 def stage(fields):
@@ -113,7 +125,7 @@ r = run_script(dictionary([("check", None)]))
 g = uid()
 add("is.workflow.actions.conditional", {"GroupingIdentifier": g, "WFControlFlowMode": 0, "WFCondition": 4,
     "WFConditionalActionString": "skip",
-    "WFInput": {"Type": "Variable", "Variable": ref(r, "Result")}})
+    "WFInput": {"Type": "Variable", "Variable": ref(r, "Script Result")}})
 add("is.workflow.actions.exit", {})
 add("is.workflow.actions.conditional", {"GroupingIdentifier": g, "WFControlFlowMode": 2})
 
@@ -121,7 +133,7 @@ add("is.workflow.actions.conditional", {"GroupingIdentifier": g, "WFControlFlowM
 for var, t, unit in [("steps", "Steps", "count"), ("activeKcal", "Active Energy", "kcal"),
                      ("restingKcal", "Resting Energy", "kcal"), ("exerciseMin", "Exercise Minutes", "min"),
                      ("distanceKm", "Walking + Running Distance", "km")]:
-    dated(var, t, unit, 4)
+    dated(var, t, unit, 4, source=a.source)
 dated("restingHR", "Resting Heart Rate", "count/min", 7, by_day=False, latest=True)
 stage(["steps", "activeKcal", "restingKcal", "exerciseMin", "distanceKm", "restingHR"])
 
@@ -151,7 +163,7 @@ if a.scale:
 
 shortcut = {
     "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
-    "WFWorkflowClientVersion": "2700.0.4", "WFWorkflowHasShortcutInputVariables": False,
+    "WFWorkflowClientVersion": "5206.0.6.502", "WFWorkflowHasShortcutInputVariables": False,
     "WFWorkflowIcon": {"WFWorkflowIconStartColor": 4282601983, "WFWorkflowIconGlyphNumber": 59511},
     "WFWorkflowImportQuestions": [], "WFWorkflowInputContentItemClasses": [], "WFWorkflowOutputContentItemClasses": [],
     "WFWorkflowTypes": [], "WFQuickActionSurfaces": [], "WFWorkflowActions": actions,
