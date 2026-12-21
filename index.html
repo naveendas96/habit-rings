@@ -582,7 +582,12 @@ const slug = s => (s.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'
 const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== ''));
 const LS = {
   get(k, d){ try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v){ try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  // false when the browser refused to save (storage full, private mode): callers must not report "saved"
+  set(k, v){
+    try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; }
+    catch (e) { LS.failed = e.name || 'storage error'; window.dispatchEvent(new Event('ht-storage-failed')); return false; }
+  },
+  failed: null
 };
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 let TODAY = keyOf(new Date());
@@ -686,14 +691,17 @@ const Store = {
   isRestored(k, id){ return (this.restores[k] || []).includes(id); },
   kept(k, id){ return this.isDone(k, id) || this.isRestored(k, id); },          // for streaks only
   restoreLedger(){ return restoreLedger(Log.norm(Log.data).days, this.restores, restoreRules(this.settings())); },
-  // spend a restore on habit id's missed day k (on = false gives it back)
-  async restore(k, id, on = true){
+  // spend a restore on habit id's missed day k (on = false gives it back).
+  // → 'synced' | 'pending' (saved here, upload failed) | 'local' (sync off) | 'failed' (not saved at all)
+  async restoreStreak(k, id, on = true){
     const set = d => { d = d || {}; const ids = new Set(d[k] || []); on ? ids.add(id) : ids.delete(id);
       if (ids.size) d[k] = [...ids]; else delete d[k]; return d; };
-    this.restores = set(this.restores); LS.set('ht.restores', this.restores);
-    if (!GH.on()) return;
-    try { this.restores = await GH.apply('restores.json', set, `${on ? 'Streak restore' : 'Undo streak restore'}: ${id} on ${k}`, GH.dataRepo()); LS.set('ht.restores', this.restores); }
-    catch (e) { toast('Saved on this device; sync failed: ' + e.message); }
+    const next = set(structuredClone(this.restores));
+    if (!LS.set('ht.restores', next)) return 'failed';
+    this.restores = next;
+    if (!GH.on()) return 'local';
+    try { this.restores = await GH.apply('restores.json', set, `${on ? 'Streak restore' : 'Undo streak restore'}: ${id} on ${k}`, GH.dataRepo()); LS.set('ht.restores', this.restores); return 'synced'; }
+    catch { return 'pending'; }
   },
   // move a habit to a later routine on day k (part = null puts it back)
   async snooze(k, id, part){
@@ -843,7 +851,7 @@ const Store = {
     return n;
   },
   backup(){ return {app:'habit-rings', exported:new Date().toISOString(), file:this.file, local:this.local, checks:this.checks}; },
-  restore(b){
+  importBackup(b){
     if (b.local) this.local = {categories:[], habits:[], hidden:[], settings:{}, cdone:{}, ...b.local};
     if (b.checks) this.checks = {...this.checks, ...b.checks};
     this.saveLocalState(); LS.set('ht.checks', this.checks);
@@ -2021,9 +2029,11 @@ $('#moreList').addEventListener('click', async e => {
   if (b.hasAttribute('data-snz-edit')) return openHabit(id);
   if (b.dataset.rst){
     const on = b.dataset.on === '1', k = b.dataset.rst;
-    await Store.restore(k, id, on);
+    const where = await Store.restoreStreak(k, id, on);
+    if (where === 'failed'){ toast('Could not save on this device (storage full?). Nothing changed.'); return render(); }
     const h = Store.habits().find(x => x.id === id);
-    toast(on ? `♻️ ${shortDate(k)} kept · 🔥 ${streak(h, sel >= TODAY ? TODAY : sel)}` : 'Restore given back');
+    const tail = where === 'pending' ? ' · saved here, sync pending' : '';
+    toast((on ? `♻️ ${shortDate(k)} kept · 🔥 ${streak(h, sel >= TODAY ? TODAY : sel)}` : 'Restore given back') + tail);
     return render();
   }
   const part = b.dataset.snz || null;
@@ -2217,7 +2227,7 @@ $('#view-settings').addEventListener('click', async e => {
 });
 $('#importFile').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return;
-  try { const b = JSON.parse(await file.text()); if (b.app !== 'habit-rings') throw 0; Store.restore(b); toast('Backup imported'); render(); }
+  try { const b = JSON.parse(await file.text()); if (b.app !== 'habit-rings') throw 0; Store.importBackup(b); toast('Backup imported'); render(); }
   catch { toast('That file is not a Habit Rings backup'); }
   e.target.value = '';
 });
