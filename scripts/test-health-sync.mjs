@@ -25,8 +25,11 @@ async function run(param, files){
       return {sha: repo[path].sha, content: Buffer.from(repo[path].text).toString('base64')};
     }
   }
+  const local = {};
   const g = {
-    Request, config: {runsInApp: false},
+    Request, config: {runsInApp: false}, SITE: 'https://naveendas96.github.io/habit-rings/',
+    FileManager: {local: () => ({documentsDirectory: () => '/docs', joinPath: (a, b) => a + '/' + b,
+      fileExists: f => f in local, readString: f => local[f], writeString: (f, v) => { local[f] = v; }})},
     args: {shortcutParameter: param, plainTexts: []},
     Keychain: {contains: k => k === 'habit-rings-token', get: () => 'test-token'},
     Script: {setShortcutOutput: m => { output = m; }, complete(){}},
@@ -89,9 +92,32 @@ r = await run({kcal7: `${Y}=1,712.4;${TODAY}=1650`, protein7: `${Y}=171.26;${TOD
   {'habits.json': habits, 'log.json': {days: {[TODAY]: {health: {steps: 9000}}}}});
 assert.deepEqual((({updated, ...n}) => n)(r.files['log.json'].days[Y].nutrition), {kcal: 1712, protein: 171.3, carbs: 140, fat: 55, source: 'apple-health'});
 assert.equal(r.files['log.json'].days[TODAY].nutrition.kcal, 1650); assert.equal(r.files['log.json'].days[TODAY].health.steps, 9000);
-assert.match(r.output, /Food saved for 2 day\(s\) \(2 updated\)\. today: 1,650 kcal · 160 g protein/);
+assert.match(r.output, /Saved 2 days: food today: 1,650 kcal · 160 g protein/);
 r = await run({kcal7: `${TODAY}=1650`, protein7: `${TODAY}=160`, carbs7: `${TODAY}=150`, fat7: `${TODAY}=52.5`}, {'log.json': r.files['log.json']});
-assert.match(r.output, /nothing new/);
+assert.match(r.output, /^Up to date/);
 r = await run({kcal7: `${TODAY}=0`, protein7: ''}, {'log.json': {days: {}}});
 assert.match(r.output, /No food in Apple Health/); assert.deepEqual(r.files['log.json'], {days: {}});
+// 9. the sync shortcut: dated activity for 3 days fills a missed day, ticks habits on each day, food per day
+const D2 = (() => { const x = new Date(); x.setDate(x.getDate() - 2); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; })();
+r = await run({steps: `${D2}=11,533;${Y}=4200;${TODAY}=5993`, activeKcal: `${D2}=984;${Y}=400;${TODAY}=614`, exerciseMin: `${Y}=20;${TODAY}=68`,
+               restingHR: `${TODAY}=60`, distanceKm: `${D2}=8.42`},
+  {'habits.json': habits, 'log.json': {days: {[Y]: {food: [{name: 'x', kcal: 1}]}}}, 'checks.json': {}});
+assert.equal(r.files['log.json'].days[D2].health.steps, 11533); assert.equal(r.files['log.json'].days[D2].health.distanceKm, 8.42);
+assert.equal(r.files['log.json'].days[Y].health.steps, 4200); assert.deepEqual(r.files['log.json'].days[Y].food, [{name: 'x', kcal: 1}]);
+assert.deepEqual(r.files['checks.json'], {[D2]: ['steps-10k']}, 'ticked on the day it was met');
+assert.match(r.output, /^Saved 3 days: today: 5,993 steps · 614 active kcal · 68 exercise min · ticked 1 habit/);
+r = await run({steps: `${D2}=11533;${Y}=4200`}, {'habits.json': habits, 'log.json': r.files['log.json'], 'checks.json': r.files['checks.json']});
+assert.match(r.output, /^Up to date/);
+// 10. dated weigh-ins land on their own date with that day's body values; MyFitnessPal's echoed weight is skipped
+r = await run({weight: `${D2}=86.1@RENPHO Health`, bodyFat: `${D2}=0.232`, leanKg: `${D2}=66.1`, bmi: `${D2}=27.8`},
+  {'habits.json': habits, 'log.json': {days: {}}, 'weight.json': {version: 1, entries: []}});
+assert.deepEqual(r.files['weight.json'].entries, [{date: D2, kg: 86.1, bodyFat: 23.2, leanKg: 66.1, bmi: 27.8, source: 'apple-health', via: 'RENPHO Health'}]);
+assert.match(r.output, new RegExp(`${D2} 86\\.1 kg · 23\\.2% fat`));
+r = await run({weight: `${TODAY}=86.09@MyFitnessPal`, bodyFat: `${D2}=0.232`}, {'habits.json': habits, 'log.json': {days: {}}, 'weight.json': r.files['weight.json']});
+assert.equal(r.files['weight.json'].entries.length, 1, 'MyFitnessPal weight ignored'); assert.match(r.output, /no new weigh-in today/);
+// 11. cooldown: the first stage answers go, then skip for 30 minutes
+{ const local = {}; const FM = {local: () => ({documentsDirectory: () => '/d', joinPath: (a, b) => a + b, fileExists: f => f in local, readString: f => local[f], writeString: (f, v) => { local[f] = v; }})};
+  const go = async () => { let o; await new (Object.getPrototypeOf(async function(){}).constructor)('args', 'Script', 'FileManager', 'config', 'Keychain', code)(
+    {shortcutParameter: {check: 1}}, {setShortcutOutput: m => { o = m; }, complete(){}}, FM, {runsInApp: false}, {contains: () => false}); return o; };
+  assert.equal(await go(), 'go'); assert.equal(await go(), 'skip'); }
 console.log('health-sync (Scriptable) tests passed');

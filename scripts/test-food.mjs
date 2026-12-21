@@ -247,6 +247,14 @@ console.log('food tests passed');
   console.log('ok MyFitnessPal day totals');
 }
 
+{ // food.until: a habit's food stops counting after that day
+  const file = {categories: [{id: 'sup', name: 'Supplements', food: {kcal: 60, until: '2026-12-20'}}], habits: [
+    {id: 'sh', name: 'Shake', category: 'p', food: {kcal: 130, protein: 23, until: '2026-12-20'}}, {id: 'v', name: 'Vit', category: 'sup'}]};
+  const e = F.habitFoodEntries(file, {'2026-12-20': ['sh', 'v'], '2026-12-21': ['sh', 'v']}, () => true);
+  assert.deepEqual(e.map(x => [x.date, F.sumTotals([x]).kcal]), [['2026-12-20', 190]]);
+  console.log('ok habit food until');
+}
+
 { // weekday targets: a higher Sunday
   const fd = {version: 1, targets: {kcal: 1750, protein: 175, fat: 55, carbs: 140, byDay: {sun: {kcal: 2450, fat: 75, carbs: 270}}}};
   assert.deepEqual(F.targetsOf(fd, {}, 86, '2026-12-19'), {kcal: 1750, protein: 175, carbs: 140, fat: 55});   // Saturday
