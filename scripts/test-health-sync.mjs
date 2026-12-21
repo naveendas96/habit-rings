@@ -124,7 +124,9 @@ assert.equal(r.files['weight.json'].entries.length, 2);
   assert.equal((await run({check: 1}, files, local)).output, null, 'first check: go on (no output)');
   assert.equal((await run({check: 1}, files, local)).output, null, 'nothing saved yet: still go on');
   await run({steps: `${TODAY}=4321`}, files, local);
-  assert.equal((await run({check: 1}, files, local)).output, 'skip', 'skip for 30 minutes after a sync'); }
+  assert.equal((await run({check: 1}, files, local)).output, 'skip', 'skip for 30 minutes after a sync');
+  assert.equal((await run({check: 1, input: 'force'}, files, local)).output, null, 'the app\'s Sync button: no cooldown');
+  assert.equal((await run({check: 1, input: ''}, files, local)).output, 'skip', 'the automation (no input) still waits'); }
 // 12. meals: each MyFitnessPal sample with its time → days[date].nutrition.meals; a re-run with the same data saves nothing
 { const meals = {kcal: `${TODAY}=1000`, protein: `${TODAY}=80`, mealKcal: `${TODAY} 08:15=400;${TODAY} 13:05=600`,
     mealProtein: `${TODAY} 08:15=30;${TODAY} 13:05=50`, mealCarbs: `${TODAY} 13:05=70`, mealFat: `${TODAY} 8:15=12.34`};

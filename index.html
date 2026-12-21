@@ -348,6 +348,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
       </div>
       <div class="actions">
         <button class="pill" id="goToday" hidden>Today</button>
+        <button class="iconbtn" id="syncBtn" aria-label="Sync Apple Health, MyFitnessPal and Trainerize" title="Sync now" style="background:var(--card);color:var(--text);font-size:18px">⟳</button>
         <button class="iconbtn" id="chatBtn" aria-label="Ask Claude" style="background:var(--card);color:var(--text);font-size:18px">✨</button>
         <button class="iconbtn" id="addBtn" aria-label="Add">+</button>
       </div>
@@ -1735,7 +1736,7 @@ async function renderSettings(){
           <b>Run Immediately</b>, notifications off → <b>Habit Rings Sync</b>.</li></ol>
         <p class="note">Why an app and not a time: iOS hides Health data from shortcuts while the iPhone is locked, so a night-time automation finds nothing.
           Opening an app means the phone is unlocked. The shortcut sends the last few days each time (food: a week), so a missed day fills in, and it
-          syncs at most every 30 minutes.${o.food ? ' <b>Food:</b> on a day your food app has food in Health, that day’s food comes only from it, so log shakes and supplements there too. Allow it to write Nutrition in Health → Apps. Its weight copies are ignored; your scale is the source.' : ''}</p>
+          syncs at most every 30 minutes. To sync right now, tap <b>⟳</b> at the top: it runs the shortcut (and <b>Trainerize Sync</b>, if you use it) without waiting.${o.food ? ' <b>Food:</b> on a day your food app has food in Health, that day’s food comes only from it, so log shakes and supplements there too. Allow it to write Nutrition in Health → Apps. Its weight copies are ignored; your scale is the source.' : ''}</p>
         <p class="note"><b>Trainerize:</b> in Trainerize settings connect Apple Health (workouts, weight, steps) so its sessions count in the totals above. Sets and reps don’t go through Apple Health: use <b>Log → 📸 Import from Trainerize screenshot</b>.</p></details>`; })()}</div>
 
     <div class="section"><h3>Ring style</h3>
@@ -2065,6 +2066,24 @@ $('#strip').addEventListener('click', e => {
   sel = b.dataset.k; view === 'today' ? renderToday(true) : renderDay();
 });
 $('#goToday').addEventListener('click', () => { sel = TODAY; renderDay(true); });
+// ⟳ Sync: on an iPhone, run the sync shortcuts now (Apple Health incl. food and scale, then Trainerize if you use it),
+// skipping the shortcut's 30-minute cooldown. They write to the data repo; coming back to the app reloads it.
+// Elsewhere (or with nothing set up) it just reloads the data.
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function syncShortcutsURL(){
+  const days = Object.values(Log.data?.days || {});
+  const run = (name, input, next) => `shortcuts://x-callback-url/run-shortcut?name=${encodeURIComponent(name)}` +
+    (input ? `&input=text&text=${encodeURIComponent(input)}` : '') + (next ? `&x-success=${encodeURIComponent(next)}` : '');
+  const health = !!lastHealthDay(), trainerize = days.some(d => d.session?.source === 'trainerize');
+  const tz = trainerize ? run('Trainerize Sync') : null;
+  return health ? run('Habit Rings Sync', 'force', tz) : tz;
+}
+$('#syncBtn').addEventListener('click', async () => {
+  const url = GH.on() && isIOS() ? syncShortcutsURL() : null;
+  if (url){ toast('Syncing in Shortcuts… come back here when it’s done'); location.href = url; return; }
+  const b = $('#syncBtn'); b.disabled = true;
+  try { await Store.load(); render(); toast(GH.on() ? 'Up to date' : 'Turn on Sync in Settings first'); } finally { b.disabled = false; }
+});
 $('#chatBtn').addEventListener('click', async () => {
   // no API key: chat through the Claude app instead (uses the Claude subscription, no API billing)
   if (!localStorage.getItem('ht.claudeKey')){ window.open('https://claude.ai/code', '_blank'); return; }

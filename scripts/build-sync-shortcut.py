@@ -8,7 +8,8 @@ Why variants: "Find Health Samples" stops the whole shortcut ("No Samples Found"
 nothing in Shortcuts can catch that. So each person's shortcut asks only for what they have (a smart scale, a food
 app, cycling), and it sends in stages so a missing optional type can never block the ones before it:
 
-  0. cooldown: Scriptable answers "skip" if it synced in the last 30 min (the automation runs on every app open)
+  0. cooldown: Scriptable answers "skip" if it synced in the last 30 min (the automation runs on every app open),
+     unless the shortcut's input is "force" (the app's ⟳ Sync button)
   1. activity, last 4 days by day: steps, active + resting energy, exercise minutes, walking + running distance,
      and the latest resting heart rate                                   (needs an Apple Watch)
   2. --scale:   latest weight (with its date and source) and body fat %, last 30 days
@@ -122,7 +123,13 @@ def stage(fields):
     run_script(dictionary([(k, k) for k in fields]))
 
 # 0. cooldown
-r = run_script(dictionary([("check", None)]))
+# the shortcut's input: the app's ⟳ Sync button runs it with the text "force" to skip the cooldown
+add("is.workflow.actions.dictionary", {"WFItems": {"Value": {"WFDictionaryFieldValueItems": [
+    {"WFItemType": 0, "WFKey": text("check"), "WFValue": text("1")},
+    {"WFItemType": 0, "WFKey": text("input"), "WFValue": {"Value": {"string": "\ufffc", "attachmentsByRange": {"{0, 1}": {"Type": "ExtensionInput"}}},
+                                                          "WFSerializationType": "WFTextTokenString"}}]},
+    "WFSerializationType": "WFDictionaryFieldValue"}}, cu := uid())
+r = run_script(cu)
 g = uid()
 # a Scriptable result has no known type, so the only test Shortcuts offers is "has any value" (100):
 # the script answers "skip" during the cooldown and nothing otherwise
@@ -169,9 +176,9 @@ if a.scale:
 
 shortcut = {
     "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
-    "WFWorkflowClientVersion": "5206.0.6.502", "WFWorkflowHasShortcutInputVariables": False,
+    "WFWorkflowClientVersion": "5206.0.6.502", "WFWorkflowHasShortcutInputVariables": True,
     "WFWorkflowIcon": {"WFWorkflowIconStartColor": 4282601983, "WFWorkflowIconGlyphNumber": 59511},
-    "WFWorkflowImportQuestions": [], "WFWorkflowInputContentItemClasses": [], "WFWorkflowOutputContentItemClasses": [],
+    "WFWorkflowImportQuestions": [], "WFWorkflowInputContentItemClasses": ["WFStringContentItem"], "WFWorkflowOutputContentItemClasses": [],
     "WFWorkflowTypes": [], "WFQuickActionSurfaces": [], "WFWorkflowActions": actions,
 }
 with open(a.out, "wb") as fh:
