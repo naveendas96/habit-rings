@@ -2,6 +2,8 @@
 
 A personal habit tracker, built phone-first. One day at a time, checkboxes grouped by category, and Apple-style rings that fill as you tick.
 
+**Specs:** [Product spec](docs/PRODUCT_SPEC.md) (what it does) · [Technical spec](docs/TECH_SPEC.md) (how it's built).
+
 ## Files
 | File | What it is |
 |---|---|
