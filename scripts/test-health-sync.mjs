@@ -7,7 +7,7 @@ const code = fs.readFileSync(new URL('../health-sync.js', import.meta.url), 'utf
 const pad = n => String(n).padStart(2, '0');
 const d = new Date(), TODAY = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-async function run(param, files){
+async function run(param, files, local = {}){
   const repo = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, {sha: 's0', text: JSON.stringify(v)}]));
   let output = null;
   class Request {
@@ -25,7 +25,6 @@ async function run(param, files){
       return {sha: repo[path].sha, content: Buffer.from(repo[path].text).toString('base64')};
     }
   }
-  const local = {};
   const g = {
     Request, config: {runsInApp: false}, SITE: 'https://naveendas96.github.io/habit-rings/',
     FileManager: {local: () => ({documentsDirectory: () => '/docs', joinPath: (a, b) => a + '/' + b,
@@ -115,9 +114,10 @@ assert.deepEqual(r.files['weight.json'].entries, [{date: D2, kg: 86.1, bodyFat: 
 assert.match(r.output, new RegExp(`${D2} 86\\.1 kg · 23\\.2% fat`));
 r = await run({weight: `${TODAY}=86.09@MyFitnessPal`, bodyFat: `${D2}=0.232`}, {'habits.json': habits, 'log.json': {days: {}}, 'weight.json': r.files['weight.json']});
 assert.equal(r.files['weight.json'].entries.length, 1, 'MyFitnessPal weight ignored'); assert.match(r.output, /no new weigh-in today/);
-// 11. cooldown: the first stage answers nothing (go on), then skip for 30 minutes
-{ const local = {}; const FM = {local: () => ({documentsDirectory: () => '/d', joinPath: (a, b) => a + b, fileExists: f => f in local, readString: f => local[f], writeString: (f, v) => { local[f] = v; }})};
-  const go = async () => { let o; await new (Object.getPrototypeOf(async function(){}).constructor)('args', 'Script', 'FileManager', 'config', 'Keychain', code)(
-    {shortcutParameter: {check: 1}}, {setShortcutOutput: m => { o = m; }, complete(){}}, FM, {runsInApp: false}, {contains: () => false}); return o; };
-  assert.equal(await go(), undefined); assert.equal(await go(), 'skip'); }
+// 11. cooldown: starts only once a sync reaches the repo, so a run that failed never blocks the next one
+{ const local = {}, files = {'habits.json': habits, 'log.json': {days: {}}};
+  assert.equal((await run({check: 1}, files, local)).output, null, 'first check: go on (no output)');
+  assert.equal((await run({check: 1}, files, local)).output, null, 'nothing saved yet: still go on');
+  await run({steps: `${TODAY}=4321`}, files, local);
+  assert.equal((await run({check: 1}, files, local)).output, 'skip', 'skip for 30 minutes after a sync'); }
 console.log('health-sync (Scriptable) tests passed');
