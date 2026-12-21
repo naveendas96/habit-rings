@@ -175,7 +175,17 @@ Habit `id`s are permanent. Habits are stopped with `end`, never deleted, so past
   - auto-ticks habits whose `health` goal is met on each date;
   - a 30-minute cooldown file;
   - asks for the token in the app on first run (secure field, saved to the Keychain);
-  - silent output for the automation.
+  - silent output for the automation;
+  - `{check: 1, input: 'force'}` skips the cooldown: the shortcut takes text input ("Receive Text"), which the app's
+    ⟳ button sends;
+  - MyFitnessPal diary (opt-in, Keychain `habit-rings-mfp`): opened in Scriptable with no input, the script shows a
+    WebView to sign in to myfitnesspal.com (the session stays in the WebView; no password is stored). On each food
+    run it loads `/food/diary?date=` for today and yesterday in a hidden WebView, parses `tr.meal_header` tables
+    (`mfpPage`, `mfpItems`) and writes `days[date].mfp = {items, updated}` when changed. Errors never fail the sync;
+    "0 items" reports the columns and rows it saw.
+- **⟳ Sync button (`index.html`, `syncShortcutsURL`)** on iOS opens
+  `shortcuts://x-callback-url/run-shortcut?name=Habit Rings Sync&input=text&text=force` with x-success → Trainerize
+  Sync (only if a day has a Trainerize session). No callback to the PWA is possible; `visibilitychange` reloads data.
 - **Trigger:** a Shortcuts automation, App → Is Opened → Run Immediately. Night-time automations can't read Health
   while the phone is locked.
 
@@ -242,5 +252,7 @@ deploy if a module the app imports is missing, rather than shipping a blank app.
   have the service worker cache the app shell.
 - **`index.html` is one large file.** The UI could be split into modules (logic is already split out).
 - **GitHub API rate limits and Actions delays** (a few minutes) are accepted trade-offs of having no backend.
-- **`scripts/build-health-shortcut.py`** is the older single-shortcut generator, superseded by
-  `build-sync-shortcut.py`.
+- **MyFitnessPal diary reading** depends on the page's HTML (no public API; unofficial, against its terms of use).
+  The tests use a fake page; real-page changes surface as "0 items" with the page shape in the sync message.
+- **Imported shortcuts** can lose Health types on some iPhones even with an identical plist; cause unknown, fixed by
+  re-picking the type in the editor.

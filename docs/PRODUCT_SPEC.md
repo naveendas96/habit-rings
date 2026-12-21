@@ -166,8 +166,13 @@ while on target suggests more steps (if calories are already ≤ 1,900) or 150 k
 |---|---|---|
 | Apple Health (steps, energy, exercise, resting heart rate, distance, cycling) | "Habit Rings Sync" iPhone Shortcut → Scriptable script, run when a chosen app is opened (at most every 30 min) | `days[date].health` for the last 3 days |
 | MyFitnessPal (kcal, protein, carbs, fat) | same, through Apple Health | `days[date].nutrition` for the last 7 days |
+| MyFitnessPal food names (optional) | same run reads the MyFitnessPal diary page, after a one-time sign-in in Scriptable | `days[date].mfp.items` for today and yesterday |
 | Smart scale (weight, body fat %, lean mass, BMI) | same, through Apple Health | `weight.json` on the weigh-in's own date |
 | Trainerize (workouts, weigh-ins) | Scriptable script, nightly automation | `days[date].workout` + `session`, `weight.json` |
+
+**⟳ Sync now** (header button, iPhone): runs Habit Rings Sync without the 30-minute wait, then Trainerize Sync if
+Trainerize is in use, and reloads the data on return. iOS opens the Shortcuts app while it runs (a web app can't run
+shortcuts in the background). On other devices ⟳ just reloads the latest data.
 
 Habits with a Health goal (for example `{"steps": 10000}`) tick themselves once the day's numbers reach it. Missed
 runs catch up on their own, because every value carries its date.
@@ -210,5 +215,11 @@ An Excel workbook and a SQLite database, rebuilt hourly in the private repo.
   Fixes were proposed but not done.
 - **iOS rules:** Health data is unavailable to shortcuts while the phone is locked, so sync runs on app open, not at
   night. A shortcut stops if a requested Health type has no data, hence the per-user shortcut variants.
+- **⟳ opens the Shortcuts app:** a home-screen web app can't run shortcuts silently or be reopened by link; you
+  switch back yourself.
+- **Shortcut imports:** on some iPhones a freshly imported shortcut loses some Health types ("No Samples Found");
+  re-pick them in the shortcut editor once.
+- **MyFitnessPal food names** come from reading the diary web page with your own sign-in. MyFitnessPal has no public
+  API and its terms don't allow automated access, so a site change can break it; totals then fall back to Apple Health.
 - **GitHub is the database:** the hourly jobs can run a few minutes late, and the API has rate limits.
 - **Single user per deployment.**
