@@ -83,8 +83,11 @@ const nutrition = {};
 for (const m of MACROS) for (const {date, v} of recent(series(p[m] ?? p[m + '7']), KEEP_DAYS.food)) if (v >= 0) (nutrition[date] ??= {})[m] = m === 'kcal' ? Math.round(v) : Math.round(v * 10) / 10;
 for (const d of Object.keys(nutrition)) if (!(nutrition[d].kcal > 0)) delete nutrition[d];
 // weigh-ins: weight.json. Health can send body fat as 0.215 or 21.5: both mean 21.5 %.
-const weighins = {}, unread = [];
-for (const {date, v, source} of series(p.weight)) if (v >= 20 && v <= 400) weighins[date] = {kg: Math.round(v * 10) / 10, source};
+// The shortcut sends the latest few weights, newest first, so an app's echo (MyFitnessPal) can't hide the scale's
+// reading from earlier that day: each date keeps its newest weight from an app that isn't ignored (below).
+const weighins = {}, weighAll = {}, unread = [];
+for (const {date, v, source} of series(p.weight)) if (v >= 20 && v <= 400) (weighAll[date] ??= []).push({kg: Math.round(v * 10) / 10, source});
+for (const [date, all] of Object.entries(weighAll)) weighins[date] = all[0];
 const bodyByDate = {};
 for (const f of BODY) {
   const got = series(p[f]);
@@ -162,7 +165,8 @@ try {
   const newWeigh = [];
   if (Object.keys(weighins).length || Object.keys(bodyByDate).length) {
     const ignore = ((await habitsData()).settings?.health?.ignoreWeightFrom || ['MyFitnessPal']).map(s => s.toLowerCase());
-    for (const [date, w] of Object.entries(weighins)) if (w.source && ignore.some(s => w.source.toLowerCase().includes(s))) delete weighins[date];
+    const ignored = w => w.source && ignore.some(s => w.source.toLowerCase().includes(s));
+    for (const [date, all] of Object.entries(weighAll)) { const w = all.find(x => !ignored(x)); if (w) weighins[date] = w; else delete weighins[date]; }
     await apply('weight.json', wf => {
       wf = wf && Array.isArray(wf.entries) ? wf : {version: 1, entries: []};
       wf.entries.sort((a, b) => a.date.localeCompare(b.date));

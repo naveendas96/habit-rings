@@ -114,6 +114,11 @@ assert.deepEqual(r.files['weight.json'].entries, [{date: D2, kg: 86.1, bodyFat: 
 assert.match(r.output, new RegExp(`${D2} 86\\.1 kg · 23\\.2% fat`));
 r = await run({weight: `${TODAY}=86.09@MyFitnessPal`, bodyFat: `${D2}=0.232`}, {'habits.json': habits, 'log.json': {days: {}}, 'weight.json': r.files['weight.json']});
 assert.equal(r.files['weight.json'].entries.length, 1, 'MyFitnessPal weight ignored'); assert.match(r.output, /no new weigh-in today/);
+// MyFitnessPal's echo is the newest weight today, but the scale weighed in earlier: the scale's reading is kept
+r = await run({weight: `${TODAY}=86.1@MyFitnessPal;${TODAY}=85.9@RENPHO Health;${D2}=86.1@RENPHO Health`, bodyFat: `${TODAY}=0.229`},
+  {'habits.json': habits, 'log.json': {days: {}}, 'weight.json': {version: 1, entries: []}});
+assert.deepEqual(r.files['weight.json'].entries.at(-1), {date: TODAY, kg: 85.9, bodyFat: 22.9, source: 'apple-health', via: 'RENPHO Health'});
+assert.equal(r.files['weight.json'].entries.length, 2);
 // 11. cooldown: starts only once a sync reaches the repo, so a run that failed never blocks the next one
 { const local = {}, files = {'habits.json': habits, 'log.json': {days: {}}};
   assert.equal((await run({check: 1}, files, local)).output, null, 'first check: go on (no output)');

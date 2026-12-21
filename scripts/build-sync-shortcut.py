@@ -56,7 +56,7 @@ def item(prop, fmt=None):
         agg.append({"Type": "WFDateFormatVariableAggrandizement", "WFDateFormatStyle": "Custom", "WFDateFormat": fmt})
     return {"Type": "Variable", "VariableName": "Repeat Item", "Aggrandizements": agg}
 
-def find(type_name, unit, days, by_day=True, latest=False, source=None):
+def find(type_name, unit, days, by_day=True, latest=False, source=None, limit=1):
     u = uid()
     templates = [{"Property": "Type", "Operator": 4, "Removable": False,
                   "Values": {"Enumeration": {"Value": type_name, "WFSerializationType": "WFStringSubstitutableState"}}},
@@ -75,13 +75,13 @@ def find(type_name, unit, days, by_day=True, latest=False, source=None):
         p["WFContentItemSortProperty"] = "Start Date"
         p["WFContentItemSortOrder"] = "Latest First"
         p["WFContentItemLimitEnabled"] = True
-        p["WFContentItemLimitNumber"] = 1.0
+        p["WFContentItemLimitNumber"] = float(limit)
     add("is.workflow.actions.filter.health.quantity", p, u)
     return u
 
-def dated(var, type_name, unit, days, by_day=True, latest=False, with_source=False, source=None):
+def dated(var, type_name, unit, days, by_day=True, latest=False, with_source=False, source=None, limit=1):
     """samples → "yyyy-MM-dd=value[@source];…" in variable var"""
-    f = find(type_name, unit, days, by_day, latest, source)
+    f = find(type_name, unit, days, by_day, latest, source, limit)
     g, end, c = uid(), uid(), uid()
     add("is.workflow.actions.repeat.each", {"WFInput": ref(f, type_name), "GroupingIdentifier": g, "WFControlFlowMode": 0})
     s, att = "￼=￼", {"{0, 1}": item("Start Date", "yyyy-MM-dd"), "{2, 1}": item("Value")}
@@ -140,7 +140,7 @@ stage(["steps", "activeKcal", "restingKcal", "exerciseMin", "distanceKm", "resti
 
 # 2. scale: weight + body fat
 if a.scale:
-    dated("weight", "Weight", "kg", 30, by_day=False, latest=True, with_source=True)
+    dated("weight", "Weight", "kg", 30, by_day=False, latest=True, with_source=True, limit=5)   # several, so an app's echo can't hide the scale's
     dated("bodyFat", "Body Fat Percentage", "%", 30, by_day=False, latest=True)
     stage(["weight", "bodyFat"])
 
