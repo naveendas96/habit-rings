@@ -4,6 +4,7 @@
 //   steps: "2026-12-20=11533;2026-12-21=5993"          one daily total per date (activity: last 3 days)
 //   weight: "2026-12-18=86.1@RENPHO Health"            the latest sample, its date and the app that wrote it
 //   kcal / protein / carbs / fat: "2026-12-20=1720;…"  food logged in MyFitnessPal (or any app) → Apple Health, last 7 days
+//   mealKcal / mealProtein / mealCarbs / mealFat: "2026-12-20 08:15=420;…"  the same, sample by sample (meals)
 // A plain number means today (older shortcuts send { steps: 10234, weight: 87.2, … }).
 // {check: 1} answers "skip" when a sync reached the data repo in the last 30 minutes (the automation fires on every app open), else nothing.
 // Saves to the private data repo: days[date].health and days[date].nutrition in log.json, weigh-ins in weight.json, and
@@ -82,6 +83,21 @@ for (const f of FIELDS) for (const {date, v} of recent(series(p[f]), f === 'rest
 const nutrition = {};
 for (const m of MACROS) for (const {date, v} of recent(series(p[m] ?? p[m + '7']), KEEP_DAYS.food)) if (v >= 0) (nutrition[date] ??= {})[m] = m === 'kcal' ? Math.round(v) : Math.round(v * 10) / 10;
 for (const d of Object.keys(nutrition)) if (!(nutrition[d].kcal > 0)) delete nutrition[d];
+// meals: "2026-12-21 10:41=520;…", each food sample with its time (MyFitnessPal writes one per meal). Samples at the
+// same minute are one meal → days[date].nutrition.meals [{time, kcal, protein, carbs, fat}], shown on the food card.
+const MEAL_KEYS = {kcal: 'mealKcal', protein: 'mealProtein', carbs: 'mealCarbs', fat: 'mealFat'}, mealsBy = {};
+for (const m of MACROS) for (const part of String(p[MEAL_KEYS[m]] ?? '').split(/[;\n]/)) {
+  const x = part.match(/^\s*(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2})\s*=\s*([^@]+)/); if (!x) continue;
+  const date = x[1], time = x[2].padStart(5, '0'), v = num(x[3]);
+  if (!nutrition[date] || v == null || v < 0) continue;
+  const meal = (mealsBy[date] ??= {})[time] ??= {time};
+  meal[m] = (meal[m] || 0) + v;
+}
+for (const [date, by] of Object.entries(mealsBy)) {
+  const meals = Object.values(by).filter(x => x.kcal > 0).sort((a, b) => a.time.localeCompare(b.time))
+    .map(x => ({time: x.time, ...Object.fromEntries(MACROS.filter(m => x[m] != null).map(m => [m, m === 'kcal' ? Math.round(x[m]) : Math.round(x[m] * 10) / 10]))}));
+  if (meals.length) nutrition[date].meals = meals;
+}
 // weigh-ins: weight.json. Health can send body fat as 0.215 or 21.5: both mean 21.5 %.
 // The shortcut sends the latest few weights, newest first, so an app's echo (MyFitnessPal) can't hide the scale's
 // reading from earlier that day: each date keeps its newest weight from an app that isn't ignored (below).
@@ -149,7 +165,8 @@ try {
     }
     for (const [date, n] of Object.entries(nutrition)) {
       const day = d.days[date] = d.days[date] || {};
-      if (!same(day.nutrition, n, MACROS)) { day.nutrition = {...n, source: 'apple-health', updated: stamp}; changed.push(date); }
+      const newMeals = n.meals && JSON.stringify(day.nutrition?.meals) !== JSON.stringify(n.meals);   // older shortcuts send no meals
+      if (!same(day.nutrition, n, MACROS) || newMeals) { day.nutrition = {...n, source: 'apple-health', updated: stamp}; changed.push(date); }
     }
     const day = d.days[dayOf] || {};
     if (unread.length) { if (day.scaleUnread !== unread.join(' · ')) { day.scaleUnread = unread.join(' · '); d.days[dayOf] = day; changed.push(dayOf); } }
