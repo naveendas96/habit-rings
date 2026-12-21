@@ -5,7 +5,7 @@
 //   weight: "2026-12-18=86.1@RENPHO Health"            the latest sample, its date and the app that wrote it
 //   kcal / protein / carbs / fat: "2026-12-20=1720;…"  food logged in MyFitnessPal (or any app) → Apple Health, last 7 days
 // A plain number means today (older shortcuts send { steps: 10234, weight: 87.2, … }).
-// {check: 1} answers "skip" when a sync ran in the last 30 minutes (the automation fires on every app open), else nothing.
+// {check: 1} answers "skip" when a sync reached the data repo in the last 30 minutes (the automation fires on every app open), else nothing.
 // Saves to the private data repo: days[date].health and days[date].nutrition in log.json, weigh-ins in weight.json, and
 // ticks habits that have a "health" goal in habits.json (e.g. "health": {"steps": 10000}) once a day's numbers reach it.
 const SITE_URL = typeof SITE === 'string' && SITE ? SITE : 'https://naveendas96.github.io/habit-rings/';
@@ -29,7 +29,8 @@ const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate
 const stamp = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
 const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 const fm = FileManager.local();
-const lastRunFile = fm.joinPath(fm.documentsDirectory(), 'habit-rings-health-last-run.txt');
+// when a sync last reached the data repo; a sync that fails never starts the cooldown
+const lastRunFile = fm.joinPath(fm.documentsDirectory(), 'habit-rings-health-last-sync.txt');
 
 // The Shortcut may send a Dictionary, JSON text, or plain text like "steps: 10234, activeKcal: 620"
 let p = args.shortcutParameter;
@@ -45,7 +46,6 @@ const dayOf = isDate(p.date) ? p.date : today;
 if (p.check != null) {
   const last = fm.fileExists(lastRunFile) ? Number(fm.readString(lastRunFile)) : 0;
   if (Date.now() - last < COOLDOWN_MIN * 60e3) { Script.setShortcutOutput('skip'); Script.complete(); return; }
-  fm.writeString(lastRunFile, String(Date.now()));
   Script.complete(); return;      // no output = go on (the shortcut's If only offers "has any value" for a script result)
 }
 
@@ -231,6 +231,7 @@ try {
     if (won) parts.push(`♻️ streak restore earned (${won.name || 'extra effort'})`);
   }
   const days = [...new Set([...changed, ...newWeigh])].length;
+  fm.writeString(lastRunFile, String(Date.now()));   // reached the data repo: start the 30-minute cooldown
   await out(`${days ? `Saved ${days} day${days > 1 ? 's' : ''}` : 'Up to date'}${parts.length ? ': ' + parts.join(' · ') : ''}${ticked ? ` · ticked ${ticked} habit${ticked > 1 ? 's' : ''} ✓` : ''}`);
 } catch (e) {
   await out('Habit Rings Health failed: ' + e.message);
