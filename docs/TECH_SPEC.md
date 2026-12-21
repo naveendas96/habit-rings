@@ -41,7 +41,7 @@ How the product in [PRODUCT_SPEC.md](PRODUCT_SPEC.md) is built, as of December 2
 | `health-sync.js` / `health-loader.js` | Scriptable script that receives Apple Health values from the Shortcut and writes them to the data repo. |
 | `trainerize-sync.js` / `trainerize-loader.js` | Scriptable script that reads Trainerize workouts and weigh-ins through its API. |
 | `sw.js`, `manifest.json`, `icon.svg` | PWA: install metadata and a service worker that shows push notifications. |
-| `shortcuts/*.shortcut` | 8 signed iPhone Shortcut variants (scale / food / cycling), built by `scripts/build-sync-shortcuts.sh`. |
+| `shortcuts/*.shortcut` | 8 signed "Habit Rings Sync" variants (scale / food / cycling) and "Trainerize Sync", all built and signed by `scripts/build-sync-shortcuts.sh` (`build-sync-shortcut.py`, `build-trainerize-shortcut.py`). |
 | `vendor/anthropic-sdk.js` | The bundled Anthropic SDK (`npm run build:sdk`). |
 | `scripts/` | `build-ics.mjs` (calendar), `send-reminders.mjs` (Web Push), `export.mjs` (Excel + SQLite), `log-entry.mjs` (checked writes for agents), `fetch-private.sh`, `check-site.mjs`, `build-sync-shortcut(s)`, and tests `test-*.mjs`. |
 | `.github/workflows/` | `deploy.yml`, `export.yml`, `reminders.yml`. |
@@ -195,6 +195,9 @@ Habit `id`s are permanent. Habits are stopped with `end`, never deleted, so past
 - Writes `days[date].workout` + `session{source: 'trainerize', name, start, minutes, rpe}` and weigh-ins with
   `source: 'trainerize'`.
 - Replaces a day's workout only if it came from Trainerize or is empty.
+- Set up from Settings → Apple Health & Trainerize: copy `trainerize-loader.js` into Scriptable as "Trainerize Sync", add
+  `shortcuts/trainerize-sync.shortcut` (one step: run that script) and a Time of Day automation. The coach's group
+  (`GROUP` in `trainerize-sync.js`) is hard-coded for now.
 
 ### 7.3 Widget (`widget.js`)
 - Reads the private files with the Keychain token.
