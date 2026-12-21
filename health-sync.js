@@ -1,66 +1,109 @@
-// Habit Rings Health for Scriptable (iOS). Don't paste this file: paste health-loader.js.
-// An iPhone Shortcut passes a Dictionary of today's Apple Health totals, e.g.
-//   { steps: 10234, activeKcal: 620, restingKcal: 1850, exerciseMin: 48, restingHR: 61, weight: 87.2, date: "2026-12-09" }
-// It saves them to days[date].health in log.json and the weight to weight.json (private repo), and ticks habits that have a "health" goal
-// in habits.json (e.g. "health": {"steps": 10000}) once the numbers reach it. Uses the widget's token (Keychain).
-const DATA_REPO = 'naveendas96/habit-rings-data';
+// Habit Rings Health for Scriptable (iOS). Don't paste this file: paste health-loader.js (Settings → Apple Health).
+// The "Habit Rings Sync" iPhone Shortcut (scripts/build-sync-shortcut.py) runs it in stages with Apple Health numbers.
+// Every value can carry its date, so a missed day fills in on the next run:
+//   steps: "2026-12-20=11533;2026-12-21=5993"          one daily total per date (activity: last 3 days)
+//   weight: "2026-12-18=86.1@RENPHO Health"            the latest sample, its date and the app that wrote it
+//   kcal / protein / carbs / fat: "2026-12-20=1720;…"  food logged in MyFitnessPal (or any app) → Apple Health, last 7 days
+// A plain number means today (older shortcuts send { steps: 10234, weight: 87.2, … }).
+// {check: 1} answers "skip" when a sync ran in the last 30 minutes (the automation fires on every app open), else "go".
+// Saves to the private data repo: days[date].health and days[date].nutrition in log.json, weigh-ins in weight.json, and
+// ticks habits that have a "health" goal in habits.json (e.g. "health": {"steps": 10000}) once a day's numbers reach it.
+const SITE_URL = typeof SITE === 'string' && SITE ? SITE : 'https://naveendas96.github.io/habit-rings/';
+const DATA_REPO = (() => { const m = SITE_URL.match(/^https:\/\/([^.]+)\.github\.io\/([^/]+)/i); return m ? `${m[1]}/${m[2]}-data` : 'naveendas96/habit-rings-data'; })();
 const TOKEN_KEY = 'habit-rings-token';
 const FIELDS = ['steps', 'activeKcal', 'restingKcal', 'exerciseMin', 'restingHR', 'distanceKm', 'cyclingKm'];
+const MACROS = ['kcal', 'protein', 'carbs', 'fat'];
+const BODY = ['bodyFat', 'leanKg', 'bmi'];
+const COOLDOWN_MIN = 30;
+// the shortcut asks Health for one day more than it keeps ("last 4 days" may start mid-day), so the oldest is dropped
+const KEEP_DAYS = {activity: 3, food: 7};
 
 const out = msg => { Script.setShortcutOutput(msg); if (config.runsInApp) { const a = new Alert(); a.title = 'Habit Rings Health'; a.message = msg; a.addAction('OK'); return a.present(); } };
-const num = v => { if (v == null) return null; const x = parseFloat(String(v).replace(/[^0-9.\-]/g, '')); return Number.isFinite(x) ? x : null; };
+// "11,533" and "1,712.4" use a thousands comma; "8,42" (some locales) a decimal one
+const num = v => { if (v == null) return null; let t = String(v).trim();
+  t = /^-?\d+,\d{1,2}$/.test(t.replace(/[^0-9,.\-]/g, '')) ? t.replace(',', '.') : t.replace(/,/g, '');
+  const x = parseFloat(t.replace(/[^0-9.\-]/g, '')); return Number.isFinite(x) ? x : null; };
 const pad = n => String(n).padStart(2, '0');
 const now = new Date();
 const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-
-let token = Keychain.contains(TOKEN_KEY) ? Keychain.get(TOKEN_KEY) : null;
-if (!token) { await out('No token yet: run the Habit Rings widget script in Scriptable once and paste your token.'); Script.complete(); return; }
+const stamp = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+const fm = FileManager.local();
+const lastRunFile = fm.joinPath(fm.documentsDirectory(), 'habit-rings-health-last-run.txt');
 
 // The Shortcut may send a Dictionary, JSON text, or plain text like "steps: 10234, activeKcal: 620"
 let p = args.shortcutParameter;
 if (p == null && args.plainTexts && args.plainTexts.length) p = args.plainTexts.join('\n');
 if (typeof p === 'string') {
   try { p = JSON.parse(p); }
-  catch { p = Object.fromEntries([...p.matchAll(/"?([A-Za-z]+)"?\s*[:=]\s*"?(-?\d[\d.,]*)/g)].map(m => [m[1], m[2].replace(/[.,]$/, '')])); }   // also "steps": 8412 count
+  catch { p = Object.fromEntries([...p.matchAll(/"?([A-Za-z]+)"?\s*[:=]\s*"?(-?\d[\d.,]*)/g)].map(m => [m[1], m[2].replace(/[.,]$/, '')])); }
 }
 p = p && typeof p === 'object' ? p : {};
-const k = /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : today;
-// Food from Apple Health (MyFitnessPal or any app that writes nutrition): the "Habit Rings Food" shortcut sends the last
-// 7 days as kcal7/protein7/carbs7/fat7 = "2026-12-20=1720;2026-12-21=1650" (one daily total per date), so a meal
-// logged late still reaches yesterday. Saved as days[date].nutrition in log.json; that day's food then comes from it.
-const NUTRI = {kcal: 'kcal7', protein: 'protein7', carbs: 'carbs7', fat: 'fat7'};
-const nutrition = {};
-for (const [m, key] of Object.entries(NUTRI)) for (const part of String(p[key] ?? '').split(/[;\n]/)) {
-  const [d, v] = part.split('=').map(x => x && x.trim()); const x = num(v);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '') || x == null || x < 0 || d > today) continue;
-  (nutrition[d] ??= {})[m] = m === 'kcal' ? Math.round(x) : Math.round(x * 10) / 10;
+const dayOf = isDate(p.date) ? p.date : today;
+
+// cooldown check: the first stage of the shortcut asks before reading Health at all
+if (p.check != null) {
+  const last = fm.fileExists(lastRunFile) ? Number(fm.readString(lastRunFile)) : 0;
+  if (Date.now() - last < COOLDOWN_MIN * 60e3) { Script.setShortcutOutput('skip'); Script.complete(); return; }
+  fm.writeString(lastRunFile, String(Date.now()));
+  Script.setShortcutOutput('go'); Script.complete(); return;
 }
-for (const d of Object.keys(nutrition)) if (!(nutrition[d].kcal > 0)) delete nutrition[d];
-const foodOnly = Object.values(NUTRI).some(f => f in p);
+
+let token = Keychain.contains(TOKEN_KEY) ? Keychain.get(TOKEN_KEY) : null;
+if (!token && config.runsInApp) {
+  const a = new Alert(); a.title = 'GitHub token';
+  a.message = 'Paste the same GitHub token you use in the Habit Rings app (Contents: read & write on habit-rings-data). It stays in this iPhone’s Keychain.';
+  a.addSecureTextField('github_pat_…'); a.addAction('Save'); a.addCancelAction('Cancel');
+  if (await a.present() === 0) { const t = a.textFieldValue(0).trim(); if (t) { Keychain.set(TOKEN_KEY, t); token = t; } }
+}
+if (!token) { await out('No token yet: run this script once in Scriptable and paste your GitHub token.'); Script.complete(); return; }
+
+// "date=value[@source];date=value" → [{date, v, source}]; a bare number is one value for dayOf
+function series(raw){
+  if (raw == null || raw === '') return [];
+  if (typeof raw === 'number') return [{date: dayOf, v: raw}];
+  const s = String(raw);
+  if (!s.includes('=')) { const v = num(s); return v == null ? [] : [{date: dayOf, v}]; }
+  return s.split(/[;\n]/).map(part => {
+    const i = part.indexOf('='); if (i < 0) return null;
+    const date = part.slice(0, i).trim(), rest = part.slice(i + 1), at = rest.indexOf('@');
+    const v = num(at < 0 ? rest : rest.slice(0, at));
+    return isDate(date) && date <= today && v != null ? {date, v, source: at < 0 ? undefined : rest.slice(at + 1).trim()} : null;
+  }).filter(Boolean);
+}
+const since = n => { const x = new Date(now); x.setDate(x.getDate() - (n - 1)); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
+const recent = (list, n) => list.filter(x => x.date >= since(n));
+const round = (f, v) => f === 'restingHR' || f === 'steps' || /Kcal|Min$/.test(f) ? Math.round(v) : Math.round(v * 100) / 100;
+
+// activity: days[date].health
 const health = {};
-for (const f of FIELDS) { const v = num(p[f]); if (v != null) health[f] = f === 'restingHR' || f === 'steps' || /Kcal|Min$/.test(f) ? Math.round(v) : Math.round(v * 100) / 100; }
-if (foodOnly) {
-  if (!Object.keys(nutrition).length) { await out('No food in Apple Health for the last 7 days. Is MyFitnessPal allowed to write Nutrition to Health?'); Script.complete(); return; }
+for (const f of FIELDS) for (const {date, v} of recent(series(p[f]), f === 'restingHR' ? 7 : KEEP_DAYS.activity)) if (v >= 0) (health[date] ??= {})[f] = round(f, v);
+// food: days[date].nutrition (kcal7… are the names the first food shortcut used)
+const nutrition = {};
+for (const m of MACROS) for (const {date, v} of recent(series(p[m] ?? p[m + '7']), KEEP_DAYS.food)) if (v >= 0) (nutrition[date] ??= {})[m] = m === 'kcal' ? Math.round(v) : Math.round(v * 10) / 10;
+for (const d of Object.keys(nutrition)) if (!(nutrition[d].kcal > 0)) delete nutrition[d];
+// weigh-ins: weight.json. Health can send body fat as 0.215 or 21.5: both mean 21.5 %.
+const weighins = {}, unread = [];
+for (const {date, v, source} of series(p.weight)) if (v >= 20 && v <= 400) weighins[date] = {kg: Math.round(v * 10) / 10, source};
+const bodyByDate = {};
+for (const f of BODY) {
+  const got = series(p[f]);
+  if (p[f] != null && p[f] !== '' && !got.length) unread.push(`${f}=${JSON.stringify(p[f]).slice(0, 60)}`);
+  for (let {date, v} of got) {
+    if (f === 'bodyFat' && v > 0 && v <= 1) v *= 100;
+    const ok = f === 'bodyFat' ? v >= 2 && v <= 70 : f === 'leanKg' ? v >= 20 && v <= 200 : v >= 10 && v <= 70;
+    if (ok) (bodyByDate[date] ??= {})[f] = Math.round(v * 10) / 10; else unread.push(`${f}=${v}`);
+  }
 }
-else if (!Object.keys(health).length && !num(p.weight)) {
+
+if (!Object.keys(health).length && !Object.keys(nutrition).length && !Object.keys(weighins).length && !Object.keys(bodyByDate).length && !unread.length) {
+  const food = MACROS.some(m => m in p || m + '7' in p);
   const got = JSON.stringify(args.shortcutParameter ?? args.plainTexts ?? null);
-  await out(config.runsInApp && got === 'null' ? 'Run this from the Habit Rings Health shortcut: it sends today’s Apple Health numbers here.'
+  await out(food ? 'No food in Apple Health for the last 7 days. Is your food app allowed to write Nutrition to Health?'
+    : config.runsInApp && got === 'null' ? 'Run this from the Habit Rings Sync shortcut: it sends your Apple Health numbers here.'
     : `No numbers found. The shortcut sent: ${String(got).slice(0, 200)}`);
   Script.complete(); return;
 }
-health.updated = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-const weight = num(p.weight);
-// body composition from a smart scale (Renpho → Apple Health): body fat %, lean body mass (kg), BMI.
-// Health can send body fat as 0.215 or 21.5: both mean 21.5 %.
-const body = {};
-{ let bf = num(p.bodyFat); if (bf != null && bf > 0 && bf <= 1) bf *= 100;
-  if (bf != null && bf >= 2 && bf <= 70) body.bodyFat = Math.round(bf * 10) / 10;
-  const lean = num(p.leanKg); if (lean != null && lean >= 20 && lean <= 200) body.leanKg = Math.round(lean * 10) / 10;
-  const bmi = num(p.bmi); if (bmi != null && bmi >= 10 && bmi <= 70) body.bmi = Math.round(bmi * 10) / 10; }
-// what the shortcut sent for body values we couldn't read (saved with the day, shown in the result) so a
-// Health/Shortcuts quirk is easy to spot. Values are short scale readings, nothing sensitive.
-const BODY_KEYS = {bodyFat: 'bodyFat', leanKg: 'leanKg', bmi: 'bmi'};
-const unread = Object.keys(BODY_KEYS).filter(f => f in p && body[f] == null).map(f => `${f}=${JSON.stringify(p[f]).slice(0, 60)}`);
 
 const api = path => `https://api.github.com/repos/${DATA_REPO}/contents/${path}`;
 const headers = {Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json'};
@@ -86,84 +129,109 @@ async function apply(path, fn, message){             // read → change → comm
   }
   throw new Error(path + ' kept changing');
 }
-
-if (foodOnly) {
-  try {
-    const stamp = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    let changed = [];
-    await apply('log.json', d => {
-      d = d || {}; d.days = d.days || {}; changed = [];
-      for (const [date, n] of Object.entries(nutrition)) {
-        const day = d.days[date] = d.days[date] || {}, next = {...n, source: 'apple-health'};
-        const same = day.nutrition && ['kcal', 'protein', 'carbs', 'fat'].every(m => day.nutrition[m] === next[m]);
-        if (!same) { day.nutrition = {...next, updated: stamp}; changed.push(date); }
-      }
-      return changed.length ? d : false;
-    }, `Food (Apple Health): ${Object.keys(nutrition).sort().join(', ')}`);
-    const t = nutrition[today] || nutrition[Object.keys(nutrition).sort().at(-1)];
-    const td = nutrition[today] ? 'today' : Object.keys(nutrition).sort().at(-1);
-    await out(`Food saved for ${Object.keys(nutrition).length} day(s)${changed.length ? ` (${changed.length} updated)` : ', nothing new'}. ${td}: ${t.kcal.toLocaleString()} kcal${t.protein != null ? ` · ${t.protein} g protein` : ''}${t.carbs != null ? ` · ${t.carbs} g carbs` : ''}${t.fat != null ? ` · ${t.fat} g fat` : ''}`);
-  } catch (e) { await out('Habit Rings Food failed: ' + e.message); }
-  Script.complete(); return;
-}
+const same = (a, b, keys) => !!a && keys.every(k => a[k] === b[k]);
+const list = o => Object.keys(o).sort();
 
 try {
-  let dayHealth = health;
-  await apply('log.json', d => {
-    d = d || {}; d.days = d.days || {};
-    const day = d.days[k] = d.days[k] || {};
-    day.health = dayHealth = {...(day.health || {}), ...health};
-    if (unread.length) day.scaleUnread = unread.join(' · '); else if (Object.keys(body).length) delete day.scaleUnread;
-    return d;
-  }, `Health: ${k}`);
-  // body weight goes to weight.json (one per day). A weigh-in you typed or told Claude keeps its kg, but gets the
-  // scale's body fat / lean mass / BMI added; an earlier Apple Health one that day is updated to the latest.
-  // The shortcut looks back 30 days for the latest weigh-in (so a day without one doesn't stop it), so the
-  // reading may be an old one: skip it when it's identical to the last Apple Health weigh-in saved before today.
-  let staleWeight = false;
-  if (weight) await apply('weight.json', w => {
-    w = w && Array.isArray(w.entries) ? w : {version: 1, entries: []};
-    const kg = Math.round(weight * 10) / 10, old = w.entries.find(e => e.date === k);
-    const prev = w.entries.filter(e => e.date < k && e.source === 'apple-health').sort((a, b) => a.date.localeCompare(b.date)).at(-1);
-    if (!old && prev && prev.kg === kg && ['bodyFat', 'leanKg', 'bmi'].every(f => body[f] == null || prev[f] === body[f])) { staleWeight = true; return false; }
-    if (old){
-      const next = {...old, ...body, ...(old.source === 'apple-health' ? {kg} : {})};
-      if (JSON.stringify(next) === JSON.stringify(old)) return false;
-      Object.assign(old, next); return w;
-    }
-    w.entries.push({date: k, kg, ...body, source: 'apple-health'});
-    w.entries.sort((a, b) => a.date.localeCompare(b.date));
-    return w;
-  }, `Weight: ${k} ${Math.round(weight * 10) / 10} kg (Apple Health)`);
-
-  // tick habits whose health goals are met
-  const habitsFile = (await read('habits.json')).data || {};
-  const habits = habitsFile.habits || [];
-  const met = habits.filter(h => h.health && !(h.end && k > h.end) && !(h.start && k < h.start) &&
-    Object.entries(h.health).every(([f, goal]) => (health[f] ?? -1) >= goal)).map(h => h.id);
-  let ticked = [];
-  if (met.length) await apply('checks.json', c => {
-    c = c || {}; const s = new Set(c[k] || []);
-    ticked = met.filter(id => !s.has(id)); if (!ticked.length) return false;
-    ticked.forEach(id => s.add(id)); c[k] = [...s]; return c;
-  }, `Health: auto-tick ${met.length} habit(s) on ${k}`);
-
   const parts = [];
-  if (health.steps != null) parts.push(`${health.steps.toLocaleString()} steps`);
-  if (health.activeKcal != null) parts.push(`${health.activeKcal} active kcal`);
-  if (health.exerciseMin != null) parts.push(`${health.exerciseMin} exercise min`);
-  if (health.cyclingKm) parts.push(`${health.cyclingKm} km cycling`);
+  // 1. log.json: activity and food per date, only what changed
+  let changed = [];
+  const dayHealth = {};
+  if (Object.keys(health).length || Object.keys(nutrition).length || unread.length || Object.keys(bodyByDate).length) await apply('log.json', d => {
+    d = d || {}; d.days = d.days || {}; changed = [];
+    for (const [date, h] of Object.entries(health)) {
+      const day = d.days[date] = d.days[date] || {};
+      if (!same(day.health, h, Object.keys(h))) { day.health = {...(day.health || {}), ...h, updated: stamp}; changed.push(date); }
+      dayHealth[date] = day.health;
+    }
+    for (const [date, n] of Object.entries(nutrition)) {
+      const day = d.days[date] = d.days[date] || {};
+      if (!same(day.nutrition, n, MACROS)) { day.nutrition = {...n, source: 'apple-health', updated: stamp}; changed.push(date); }
+    }
+    const day = d.days[dayOf] || {};
+    if (unread.length) { if (day.scaleUnread !== unread.join(' · ')) { day.scaleUnread = unread.join(' · '); d.days[dayOf] = day; changed.push(dayOf); } }
+    else if (Object.keys(bodyByDate).length && day.scaleUnread) { delete day.scaleUnread; changed.push(dayOf); }
+    return changed.length ? d : false;
+  }, `Health: ${[...new Set([...list(health), ...list(nutrition)])].join(', ') || dayOf}`);
+
+  // 2. weight.json: one weigh-in per date. A weigh-in you typed keeps its kg but gets the scale's body values;
+  // an Apple Health one is updated to the latest reading. Weights from apps in settings.health.ignoreWeightFrom
+  // (default: MyFitnessPal, which only echoes the weight you type there) are skipped.
+  let habitsFile = null;
+  const habitsData = async () => habitsFile ??= ((await read('habits.json')).data || {});
+  const newWeigh = [];
+  if (Object.keys(weighins).length || Object.keys(bodyByDate).length) {
+    const ignore = ((await habitsData()).settings?.health?.ignoreWeightFrom || ['MyFitnessPal']).map(s => s.toLowerCase());
+    for (const [date, w] of Object.entries(weighins)) if (w.source && ignore.some(s => w.source.toLowerCase().includes(s))) delete weighins[date];
+    await apply('weight.json', wf => {
+      wf = wf && Array.isArray(wf.entries) ? wf : {version: 1, entries: []};
+      wf.entries.sort((a, b) => a.date.localeCompare(b.date));
+      let dirty = false; newWeigh.length = 0;
+      // an older shortcut sends the latest weigh-in of the last 30 days without its date: an identical reading to the
+      // last Apple Health weigh-in is that old one, not a new one for today
+      const undated = p.weight != null && !String(p.weight).includes('=');
+      const prev = wf.entries.filter(e => e.date < dayOf && e.source === 'apple-health').at(-1);
+      if (undated && weighins[dayOf] && !wf.entries.some(e => e.date === dayOf) && prev && prev.kg === weighins[dayOf].kg &&
+          BODY.every(f => bodyByDate[dayOf]?.[f] == null || prev[f] === bodyByDate[dayOf][f])) { delete weighins[dayOf]; delete bodyByDate[dayOf]; }
+      for (const date of [...new Set([...list(weighins), ...list(bodyByDate)])]) {
+        const w = weighins[date], body = bodyByDate[date] || {}, old = wf.entries.find(e => e.date === date);
+        if (old) {
+          const next = {...old, ...body, ...(w && old.source === 'apple-health' ? {kg: w.kg} : {})};
+          if (JSON.stringify(next) !== JSON.stringify(old)) { Object.assign(old, next); dirty = true; newWeigh.push(date); }
+        } else if (w) {
+          wf.entries.push({date, kg: w.kg, ...body, source: 'apple-health', ...(w.source ? {via: w.source} : {})});
+          dirty = true; newWeigh.push(date);
+        }
+      }
+      wf.entries.sort((a, b) => a.date.localeCompare(b.date));
+      return dirty ? wf : false;
+    }, `Weight: ${list(weighins).join(', ') || list(bodyByDate).join(', ')} (Apple Health)`);
+  }
+
+  // 3. tick habits whose health goals are met, on each day we got numbers for
+  let ticked = 0;
+  if (Object.keys(health).length) {
+    const habits = (await habitsData()).habits || [];
+    const metOn = date => habits.filter(h => h.health && !(h.end && date > h.end) && !(h.start && date < h.start) &&
+      Object.entries(h.health).every(([f, goal]) => ((dayHealth[date] || health[date])[f] ?? -1) >= goal)).map(h => h.id);
+    const met = Object.fromEntries(list(health).map(date => [date, metOn(date)]).filter(([, ids]) => ids.length));
+    if (Object.keys(met).length) await apply('checks.json', c => {
+      c = c || {}; ticked = 0;
+      for (const [date, ids] of Object.entries(met)) {
+        const s = new Set(c[date] || []), add = ids.filter(id => !s.has(id));
+        if (add.length) { add.forEach(id => s.add(id)); c[date] = [...s]; ticked += add.length; }
+      }
+      return ticked ? c : false;
+    }, `Health: auto-tick habits on ${Object.keys(met).join(', ')}`);
+  }
+
+  // summary: the latest day of activity (today on a normal run), food, weigh-in
+  const latest = list(health).at(-1), h = latest ? (dayHealth[latest] || health[latest]) : null;
+  if (h) {
+    const bits = [];
+    if (h.steps != null) bits.push(`${h.steps.toLocaleString()} steps`);
+    if (h.activeKcal != null) bits.push(`${h.activeKcal} active kcal`);
+    if (h.exerciseMin != null) bits.push(`${h.exerciseMin} exercise min`);
+    if (h.cyclingKm) bits.push(`${h.cyclingKm} km cycling`);
+    parts.push(`${latest === today ? 'today' : latest}: ${bits.join(' · ')}`);
+  }
+  const food = nutrition[today] ? today : list(nutrition).at(-1);
+  if (food) { const n = nutrition[food]; parts.push(`food ${food === today ? 'today' : food}: ${n.kcal.toLocaleString()} kcal${n.protein != null ? ` · ${n.protein} g protein` : ''}`); }
+  const wd = list(weighins).filter(d => newWeigh.includes(d)).at(-1);
+  if (wd) { const b = bodyByDate[wd] || {}; parts.push(`${wd === today ? '' : wd + ' '}${weighins[wd].kg} kg${b.bodyFat ? ` · ${b.bodyFat}% fat` : ''}`); }
+  else if (series(p.weight).length) parts.push('no new weigh-in today');
+  else if (newWeigh.length) parts.push('body composition added');
   if (unread.length) parts.push(`couldn't read ${unread.join(', ')}`);
-  else if (weight && !Object.keys(body).length && !staleWeight) parts.push('no body fat sent');
-  if (weight && staleWeight) parts.push('no new weigh-in today');
-  else if (weight) parts.push(`${Math.round(weight * 10) / 10} kg${body.bodyFat ? ` · ${body.bodyFat}% fat` : ''}`);
   // streak restore earned today? (same rules as core.js restoreRules: settings.streakRestore.earn)
-  const rules = habitsFile.settings?.streakRestore?.earn?.length ? habitsFile.settings.streakRestore.earn
-    : [{name: '15k steps', steps: 15000}, {name: '5 km cycling', cyclingKm: 5}];
-  const nums = r => Object.entries(r).filter(([f, v]) => FIELDS.includes(f) && typeof v === 'number');
-  const won = rules.find(r => nums(r).length && nums(r).every(([f, v]) => (dayHealth[f] ?? -1) >= v));
-  if (won) parts.push(`♻️ streak restore earned (${won.name || 'extra effort'})`);
-  await out(`Saved ${k}: ${parts.join(' · ') || 'health data'}${ticked.length ? ` · ticked ${ticked.length} habit${ticked.length > 1 ? 's' : ''} ✓` : ''}`);
+  if (health[today]) {
+    const settings = (habitsFile || {}).settings || {};
+    const rules = settings.streakRestore?.earn?.length ? settings.streakRestore.earn : [{name: '15k steps', steps: 15000}, {name: '5 km cycling', cyclingKm: 5}];
+    const nums = r => Object.entries(r).filter(([f, v]) => FIELDS.includes(f) && typeof v === 'number');
+    const won = rules.find(r => nums(r).length && nums(r).every(([f, v]) => ((dayHealth[today] || health[today])[f] ?? -1) >= v));
+    if (won) parts.push(`♻️ streak restore earned (${won.name || 'extra effort'})`);
+  }
+  const days = [...new Set([...changed, ...newWeigh])].length;
+  await out(`${days ? `Saved ${days} day${days > 1 ? 's' : ''}` : 'Up to date'}${parts.length ? ': ' + parts.join(' · ') : ''}${ticked ? ` · ticked ${ticked} habit${ticked > 1 ? 's' : ''} ✓` : ''}`);
 } catch (e) {
   await out('Habit Rings Health failed: ' + e.message);
 }

@@ -305,6 +305,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .pastebtn{width:100%;border-radius:14px;background:var(--card)}
 #aiReply,#woReply{width:100%;box-sizing:border-box;margin-top:8px;border-radius:12px;border:.5px solid var(--line);background:var(--card);color:var(--text);padding:10px;font:13px/1.35 ui-monospace,monospace}
 #aiPreview .err,#woPreview .err{color:#ff453a;font-size:13px;padding:8px 4px}
+.howto .opts{display:flex;flex-direction:column;gap:6px;margin:8px 0}.howto .opts label{display:flex;gap:8px;align-items:center}.linkbtn{background:none;border:0;padding:0;color:var(--accent);font:inherit;font-weight:600;cursor:pointer}
 .howto{padding:12px 14px}.howto summary{font-weight:600;cursor:pointer;color:var(--accent)}.howto ol{padding-left:20px;margin:10px 0 0;line-height:1.45;font-size:14px}.howto li{margin-bottom:8px}.howto code{font-size:12px;white-space:nowrap}
 .healthcta{margin-top:8px}
 .themes .sw{display:flex;gap:3px;flex:0 0 auto}.themes .sw i{width:14px;height:14px;border-radius:50%;display:block}
@@ -1718,15 +1719,25 @@ async function renderSettings(){
     <div class="section" id="healthSetup"><h3>⌚ Apple Health &amp; Trainerize</h3>
       ${(() => { const hl = lastHealthDay(), n = Object.values(Log.data?.days || {}).filter(d => d.health).length;
         return `<div class="card"><div class="lrow"><span class="grow"><b>${hl ? '✅ Connected' : '⚪ Not connected yet'}</b>
-          <small>${hl ? `${n} day${n === 1 ? '' : 's'} synced · last ${esc(shortDate(hl))}${hl < addDays(TODAY, -1) ? ' — the nightly automation may be off' : ''}` : 'No Apple Health data has reached your private repo yet.'}</small></span></div></div>`; })()}
-      <details class="card howto"><summary>Set up the iPhone Shortcut (10 min, once)</summary><ol>
-        <li>In <b>Scriptable</b>, make a script named <b>Habit Rings Health</b> and paste <a href="health-loader.js" target="_blank">health-loader.js</a>. It uses the same token as the widget.</li>
-        <li>In <b>Shortcuts</b>, make a new shortcut <b>Habit Rings Health</b>:
-          <b>Find Health Samples</b> → Steps, start date is today → <b>Calculate Statistics</b> Sum. Do the same for <b>Active Energy</b>, <b>Resting Energy</b> and <b>Exercise Minutes</b>. For <b>Resting Heart Rate</b> and <b>Weight</b> (kg) take the latest 1 sample.</li>
-        <li>Add a <b>Dictionary</b> with keys <code>steps</code>, <code>activeKcal</code>, <code>restingKcal</code>, <code>exerciseMin</code>, <code>restingHR</code>, <code>weight</code> set to those results.</li>
-        <li>Add <b>Scriptable → Run Script</b> → Habit Rings Health, parameter: the Dictionary. Run it once; you should see “Saved …”.</li>
-        <li>Shortcuts → <b>Automation</b> → Time of Day <b>21:30</b>, Daily → <b>Run Immediately</b>, notify off.</li>
-      </ol><p class="note"><b>Trainerize:</b> in Trainerize settings connect Apple Health (workouts, weight, steps) so its sessions count in the totals above. Sets and reps don’t go through Apple Health: use <b>Log → 📸 Import from Trainerize screenshot</b>.</p></details></div>
+          <small>${hl ? `${n} day${n === 1 ? '' : 's'} synced · last ${esc(shortDate(hl))}${hl < addDays(TODAY, -1) ? ' — not synced since then: check the automation below' : ''}` : 'No Apple Health data has reached your private repo yet.'}</small></span></div></div>`; })()}
+      ${(() => { const o = healthOpts(), file = 'shortcuts/habit-rings-sync' + ['scale', 'food', 'cycling'].filter(k => o[k]).map(k => '-' + k).join('') + '.shortcut';
+        return `<details class="card howto"${lastHealthDay() ? '' : ' open'}><summary>Set up Apple Health sync (5 min, once)</summary><ol>
+        <li><b>Scriptable</b> (free, <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">App Store</a>):
+          <button class="linkbtn" id="copyHealth">copy the Health script</button>, open Scriptable → <b>＋</b>, paste, name it <b>Habit Rings Health</b>,
+          tap ▶︎ once and paste your GitHub token if it asks (the widget's token works).</li>
+        <li>What writes to Apple Health on your phone? (An Apple Watch is assumed for steps, calories and exercise.)
+          <div class="opts">
+            <label><input type="checkbox" data-hopt="scale"${o.scale ? ' checked' : ''}> Smart scale (Renpho, Withings, Eufy…)</label>
+            <label><input type="checkbox" data-hopt="food"${o.food ? ' checked' : ''}> Food app (MyFitnessPal, Cronometer…)</label>
+            <label><input type="checkbox" data-hopt="cycling"${o.cycling ? ' checked' : ''}> Cycling</label></div>
+          Tick only what you have: a type with no data in Health stops the shortcut. Then
+          <a href="${file}" download="Habit Rings Sync.shortcut"><b>get the Habit Rings Sync shortcut</b></a> and tap <b>Add Shortcut</b>. Run it once and allow Health access.</li>
+        <li>Shortcuts → <b>Automation</b> → <b>＋</b> → <b>App</b> → choose an app you open every day (WhatsApp, Mail…) → <b>Is Opened</b> →
+          <b>Run Immediately</b>, notifications off → <b>Habit Rings Sync</b>.</li></ol>
+        <p class="note">Why an app and not a time: iOS hides Health data from shortcuts while the iPhone is locked, so a night-time automation finds nothing.
+          Opening an app means the phone is unlocked. The shortcut sends the last few days each time (food: a week), so a missed day fills in, and it
+          syncs at most every 30 minutes.${o.food ? ' <b>Food:</b> on a day your food app has food in Health, that day’s food comes only from it, so log shakes and supplements there too. Allow it to write Nutrition in Health → Apps. Its weight copies are ignored; your scale is the source.' : ''}</p>
+        <p class="note"><b>Trainerize:</b> in Trainerize settings connect Apple Health (workouts, weight, steps) so its sessions count in the totals above. Sets and reps don’t go through Apple Health: use <b>Log → 📸 Import from Trainerize screenshot</b>.</p></details>`; })()}</div>
 
     <div class="section"><h3>Ring style</h3>
       <div class="card themes">${Object.entries(RING_THEMES).map(([id, t]) => `<button class="row${id === ringTheme() ? ' on' : ''}" data-ringtheme="${id}">
@@ -1763,8 +1774,13 @@ async function renderSettings(){
         <button class="row blue" id="reload">↻ Reload habits</button></div>
       <p class="note">${GH.on() ? 'Your ticks are backed up to your private repo.' : 'Your daily ticks are saved on this device. Export a backup now and then.'}</p></div>`;
   if (!widgetCode) fetch('widget-loader.js', {cache: 'no-store'}).then(r => r.ok ? r.text() : null).then(t => { widgetCode = t; }).catch(() => {});
+  if (!healthCode) fetch('health-loader.js', {cache: 'no-store'}).then(r => r.ok ? r.text() : null)
+    .then(t => { healthCode = t && t.replace(/const SITE = '[^']*';/, `const SITE = '${SITE_BASE}';`); }).catch(() => {});
 }
 let widgetCode = null;     // fetched ahead so “Copy” runs inside the tap (iOS requires that)
+let healthCode = null;
+const SITE_BASE = location.origin + location.pathname.replace(/[^/]*$/, '');
+const healthOpts = () => LS.get('ht.healthOpts', {scale: false, food: false, cycling: false});
 
 const isDayView = () => view === 'today' || view === 'log' || view === 'food';
 function renderDay(center){ view === 'log' ? (renderLog(), center && renderStrip(true)) : view === 'food' ? (renderFood(), center && renderStrip(true)) : renderToday(center); }
@@ -2099,6 +2115,7 @@ $('#view-habits').addEventListener('click', e => {
 });
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => go(t.dataset.view)));
 $('#view-settings').addEventListener('change', async e => {
+  if (e.target.dataset.hopt){ LS.set('ht.healthOpts', {...healthOpts(), [e.target.dataset.hopt]: e.target.checked}); return render(); }
   const t = e.target;
   if (t.id === 'claudeKey'){ const v = t.value.trim(); if (v){ localStorage.setItem('ht.claudeKey', v); toast('Claude key saved on this device'); renderSettings(); } return; }
   if (t.id === 'claudeModel'){ localStorage.setItem('ht.claudeModel', t.value); toast('Model saved'); return; }
@@ -2115,6 +2132,12 @@ $('#view-settings').addEventListener('click', async e => {
   if (e.target.closest('#pushOn')){ try { await enablePush(); } catch (err) { toast('Could not turn on reminders: ' + err.message); } return render(); }
   if (e.target.closest('#pushOff')){ await disablePush(); return render(); }
   if (e.target.closest('#testPush')){ const r = swReg || await navigator.serviceWorker.ready; r.showNotification('🔔 Habit Rings', {body: 'This is how reminders will look.', icon: 'icon.svg'}); return; }
+  if (e.target.closest('#copyHealth')){
+    if (!healthCode){ toast('Still loading, try again in a second'); return; }
+    try { await navigator.clipboard.writeText(healthCode); toast('Health script copied ✓ Now open Scriptable'); }
+    catch { prompt('Copy this code:', healthCode); }
+    return;
+  }
   if (e.target.closest('#copyWidget')){
     if (!widgetCode){ toast('Still loading, try again in a second'); return; }
     try { await navigator.clipboard.writeText(widgetCode); toast('Widget code copied ✓ Now open Scriptable'); }

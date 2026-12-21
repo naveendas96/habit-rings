@@ -216,6 +216,7 @@ export function healthFoodEntries(log){
 //   habit.food    = {kcal, protein, carbs?, fat?} added for each tick, e.g. a protein shake: {"kcal": 130, "protein": 23}
 //   category.food = the same for the WHOLE category on a day every habit due in it is ticked; when only some are,
 //                   a share (3 of 6 ticked = half). Habits with their own food, and weekly/monthly goals, don't count.
+//   food.until    = last day it counts (e.g. once shakes are logged in MyFitnessPal instead): later ticks add nothing.
 // dueOn(h, k): is habit h on its schedule on day k (core.js plannedOn, Sundays included). One read-only entry per day, source 'habit'.
 export function habitFoodEntries(file, checks, dueOn, upTo){
   const habits = file?.habits || [], cats = (file?.categories || []).filter(c => c.food), out = [];
@@ -225,8 +226,10 @@ export function habitFoodEntries(file, checks, dueOn, upTo){
   for (const [date, ids] of Object.entries(checks || {})){
     if (!validDate(date) || (upTo && date > upTo)) continue;
     const on = new Set(ids || []), items = [];
-    for (const h of habits) if (h.food && on.has(h.id)) items.push({name: h.name, portion: 'ticked ✓', ...amount(h.food)});
+    const live = f => f && !(validDate(f.until) && date > f.until);
+    for (const h of habits) if (live(h.food) && on.has(h.id)) items.push({name: h.name, portion: 'ticked ✓', ...amount(h.food)});
     for (const c of cats){
+      if (!live(c.food)) continue;
       const due = habits.filter(h => h.category === c.id && !h.food && dueOn(h, date));
       const done = due.filter(h => on.has(h.id)).length;
       if (done) items.push({name: c.name, portion: `${done}/${due.length} ticked`, ...amount(c.food, done / due.length)});

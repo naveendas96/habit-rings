@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Build the "Habit Rings Sync" iPhone Shortcut: Apple Health → Scriptable (health-sync.js) → your private data repo.
+
+  python3 scripts/build-sync-shortcut.py OUT.plist [--scale] [--food] [--cycling] [--script "Habit Rings Health"]
+  shortcuts sign --mode anyone --input OUT.plist --output OUT.shortcut      (macOS; scripts/build-sync-shortcuts.sh does all variants)
+
+Why variants: "Find Health Samples" stops the whole shortcut ("No Samples Found") when a type has no data, and
+nothing in Shortcuts can catch that. So each person's shortcut asks only for what they have (a smart scale, a food
+app, cycling), and it sends in stages so a missing optional type can never block the ones before it:
+
+  0. cooldown: Scriptable answers "skip" if it synced in the last 30 min (the automation runs on every app open)
+  1. activity, last 4 days by day: steps, active + resting energy, exercise minutes, walking + running distance,
+     and the latest resting heart rate                                   (needs an Apple Watch)
+  2. --scale:   latest weight (with its date and source) and body fat %, last 30 days
+  3. --food:    calories, protein, carbs, fat by day, last 8 days       (MyFitnessPal etc. → Health)
+  4. --cycling: cycling distance by day, last 4 days
+  5. --scale:   latest lean body mass and BMI (not every scale writes them, so last)
+
+Values go as "date=value;date=value" (weight: "date=value@source"); health-sync.js keeps whole days only.
+Run silently: no Show Result, so the automation never interrupts you.
+"""
+import argparse, plistlib, uuid
+
+ap = argparse.ArgumentParser()
+ap.add_argument("out")
+ap.add_argument("--scale", action="store_true")
+ap.add_argument("--food", action="store_true")
+ap.add_argument("--cycling", action="store_true")
+ap.add_argument("--script", default="Habit Rings Health")
+a = ap.parse_args()
+
+actions = []
+uid = lambda: str(uuid.uuid4()).upper()
+
+def add(ident, params, out_uuid=None):
+    p = dict(params)
+    if out_uuid:
+        p["UUID"] = out_uuid
+    actions.append({"WFWorkflowActionIdentifier": ident, "WFWorkflowActionParameters": p})
+
+def ref(u, name):
+    return {"Value": {"Type": "ActionOutput", "OutputUUID": u, "OutputName": name},
+            "WFSerializationType": "WFTextTokenAttachment"}
+
+def text(s):
+    return {"Value": {"string": s, "attachmentsByRange": {}}, "WFSerializationType": "WFTextTokenString"}
+
+def var_text(name):
+    return {"Value": {"string": "￼", "attachmentsByRange": {"{0, 1}": {"Type": "Variable", "VariableName": name}}},
+            "WFSerializationType": "WFTextTokenString"}
+
+def item(prop, fmt=None):
+    agg = [{"Type": "WFPropertyVariableAggrandizement", "PropertyName": prop}]
+    if fmt:
+        agg.append({"Type": "WFDateFormatVariableAggrandizement", "WFDateFormatStyle": "Custom", "WFDateFormat": fmt})
+    return {"Type": "Variable", "VariableName": "Repeat Item", "Aggrandizements": agg}
+
+def find(type_name, unit, days, by_day=True, latest=False):
+    u = uid()
+    p = {"WFContentItemFilter": {"Value": {"WFActionParameterFilterPrefix": 1, "WFContentPredicateBoundedDate": False,
+            "WFActionParameterFilterTemplates": [
+                {"Property": "Type", "Operator": 4, "Removable": False,
+                 "Values": {"Enumeration": {"Value": type_name, "WFSerializationType": "WFStringSubstitutableState"}}},
+                {"Property": "Start Date", "Operator": 1001, "Removable": True, "Values": {"Unit": 16, "Number": days}}]},
+            "WFSerializationType": "WFContentPredicateTableTemplate"},
+         "CustomOutputName": type_name, "WFHKSampleFilteringUnit": unit}
+    if by_day:
+        p["WFHKSampleFilteringGroupBy"] = "Day"
+        p["WFHKSampleFilteringFillMissing"] = False
+    if latest:
+        p["WFContentItemSortProperty"] = "Start Date"
+        p["WFContentItemSortOrder"] = "Latest First"
+        p["WFContentItemLimitEnabled"] = True
+        p["WFContentItemLimitNumber"] = 1.0
+    add("is.workflow.actions.filter.health.quantity", p, u)
+    return u
+
+def dated(var, type_name, unit, days, by_day=True, latest=False, with_source=False):
+    """samples → "yyyy-MM-dd=value[@source];…" in variable var"""
+    f = find(type_name, unit, days, by_day, latest)
+    g, end, c = uid(), uid(), uid()
+    add("is.workflow.actions.repeat.each", {"WFInput": ref(f, type_name), "GroupingIdentifier": g, "WFControlFlowMode": 0})
+    s, att = "￼=￼", {"{0, 1}": item("Start Date", "yyyy-MM-dd"), "{2, 1}": item("Value")}
+    if with_source:
+        s += "@￼"; att["{4, 1}"] = item("Source")
+    add("is.workflow.actions.gettext", {"WFTextActionText": {"Value": {"string": s, "attachmentsByRange": att},
+                                                             "WFSerializationType": "WFTextTokenString"}})
+    add("is.workflow.actions.repeat.each", {"GroupingIdentifier": g, "WFControlFlowMode": 2}, end)
+    add("is.workflow.actions.text.combine",
+        {"text": ref(end, "Repeat Results"), "WFTextSeparator": "Custom", "WFTextCustomSeparator": ";"}, c)
+    add("is.workflow.actions.setvariable", {"WFVariableName": var, "WFInput": ref(c, "Combined Text")})
+
+def dictionary(items):
+    """items: [(key, variable name or None for a literal "1")]"""
+    u = uid()
+    add("is.workflow.actions.dictionary", {"WFItems": {"Value": {"WFDictionaryFieldValueItems": [
+        {"WFItemType": 0, "WFKey": text(k), "WFValue": var_text(v) if v else text("1")} for k, v in items]},
+        "WFSerializationType": "WFDictionaryFieldValue"}}, u)
+    return u
+
+def run_script(dict_uuid):
+    u = uid()
+    add("dk.simonbs.Scriptable.RunScriptIntent", {
+        "IntentAppDefinition": {"BundleIdentifier": "dk.simonbs.Scriptable", "Name": "Scriptable"},
+        "script": a.script, "parameter": ref(dict_uuid, "Dictionary"), "showWhenRun": False}, u)
+    return u
+
+def stage(fields):
+    run_script(dictionary([(k, k) for k in fields]))
+
+# 0. cooldown
+r = run_script(dictionary([("check", None)]))
+g = uid()
+add("is.workflow.actions.conditional", {"GroupingIdentifier": g, "WFControlFlowMode": 0, "WFCondition": 4,
+    "WFConditionalActionString": "skip",
+    "WFInput": {"Type": "Variable", "Variable": ref(r, "Result")}})
+add("is.workflow.actions.exit", {})
+add("is.workflow.actions.conditional", {"GroupingIdentifier": g, "WFControlFlowMode": 2})
+
+# 1. activity
+for var, t, unit in [("steps", "Steps", "count"), ("activeKcal", "Active Energy", "kcal"),
+                     ("restingKcal", "Resting Energy", "kcal"), ("exerciseMin", "Exercise Minutes", "min"),
+                     ("distanceKm", "Walking + Running Distance", "km")]:
+    dated(var, t, unit, 4)
+dated("restingHR", "Resting Heart Rate", "count/min", 7, by_day=False, latest=True)
+stage(["steps", "activeKcal", "restingKcal", "exerciseMin", "distanceKm", "restingHR"])
+
+# 2. scale: weight + body fat
+if a.scale:
+    dated("weight", "Weight", "kg", 30, by_day=False, latest=True, with_source=True)
+    dated("bodyFat", "Body Fat Percentage", "%", 30, by_day=False, latest=True)
+    stage(["weight", "bodyFat"])
+
+# 3. food
+if a.food:
+    for var, t, unit in [("kcal", "Dietary Energy", "kcal"), ("protein", "Protein", "g"),
+                         ("carbs", "Carbohydrates", "g"), ("fat", "Total Fat", "g")]:
+        dated(var, t, unit, 8)
+    stage(["kcal", "protein", "carbs", "fat"])
+
+# 4. cycling
+if a.cycling:
+    dated("cyclingKm", "Cycling Distance", "km", 4)
+    stage(["cyclingKm"])
+
+# 5. scale: lean mass + BMI
+if a.scale:
+    dated("leanKg", "Lean Body Mass", "kg", 30, by_day=False, latest=True)
+    dated("bmi", "Body Mass Index", "count", 30, by_day=False, latest=True)
+    stage(["leanKg", "bmi"])
+
+shortcut = {
+    "WFWorkflowMinimumClientVersion": 900, "WFWorkflowMinimumClientVersionString": "900",
+    "WFWorkflowClientVersion": "2700.0.4", "WFWorkflowHasShortcutInputVariables": False,
+    "WFWorkflowIcon": {"WFWorkflowIconStartColor": 4282601983, "WFWorkflowIconGlyphNumber": 59511},
+    "WFWorkflowImportQuestions": [], "WFWorkflowInputContentItemClasses": [], "WFWorkflowOutputContentItemClasses": [],
+    "WFWorkflowTypes": [], "WFQuickActionSurfaces": [], "WFWorkflowActions": actions,
+}
+with open(a.out, "wb") as fh:
+    plistlib.dump(shortcut, fh, fmt=plistlib.FMT_BINARY)
+print(f"wrote {len(actions)} actions to {a.out}")
