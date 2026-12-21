@@ -17,7 +17,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # a push to main deploys only when the whole test suite passes (the hourly calendar refresh skips it: no code changed)
+  tests:
+    if: github.event_name != 'schedule'
+    uses: ./.github/workflows/test.yml
+    permissions:
+      contents: read
   build:
+    needs: tests
+    if: always() && (needs.tests.result == 'success' || needs.tests.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

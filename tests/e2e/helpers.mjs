@@ -1,5 +1,5 @@
 // A fake GitHub Contents API in memory, so browser tests never touch the network or real data.
-// repo.files: path → JSON; repo.fail: path → HTTP status to answer (e.g. 503); repo.puts: commits made.
+// repo.files: path → JSON (or 'owner/name-data:path' for one repo only); repo.fail: path → HTTP status to answer (e.g. 503); repo.puts: commits made.
 export const TODAY = '2026-12-16';
 export const REPO = 'tester/habit-rings';
 export const TOKEN = 'github_pat_TESTONLY_not_a_real_token_000000';
@@ -22,7 +22,8 @@ export async function fakeGitHub(page, files = {}){
     const m = url.pathname.match(/\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/);
     if (!m) return route.fulfill({status: 404, body: '{}'});
     if (req.headers().authorization !== `Bearer ${TOKEN}`) return route.fulfill({status: 401, body: '{}'});
-    const path = decodeURIComponent(m[2]);
+    const p0 = decodeURIComponent(m[2]), scoped = `${m[1]}:${p0}`;
+    const path = scoped in repo.files || repo.scoped?.includes(m[1]) ? scoped : p0;     // per-repo files when given
     if (repo.fail[path]) return route.fulfill({status: repo.fail[path], body: '{}'});
     if (req.method() === 'GET'){
       if (!(path in repo.files)) return route.fulfill({status: 404, body: '{}'});

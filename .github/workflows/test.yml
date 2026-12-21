@@ -1,0 +1,43 @@
+name: Tests
+
+# Runs on every pull request and on pushes to development branches. No secrets, no private data: unit and
+# integration tests use synthetic fixtures; browser tests intercept every GitHub request. deploy.yml runs this
+# same workflow first (workflow_call) and only deploys when it passes.
+on:
+  pull_request:
+  push:
+    branches: ['fix/**', 'feat/**', 'dev/**']
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22          # same major as the deploy and reminder jobs
+          cache: npm
+      - run: npm ci
+      - name: Static analysis (index.html inline script, modules, Scriptable scripts)
+        run: npm run lint
+      - name: Unit and integration tests
+        run: npm test
+      - name: SDK bundle builds
+        run: npm run build:sdk && test -s vendor/anthropic-sdk.js
+      - name: Browsers for regression tests
+        run: npx playwright install --with-deps chromium webkit
+      - name: Browser regression tests (Chromium + iPhone WebKit, fake GitHub)
+        run: npm run test:e2e
+      # No artifacts are uploaded: traces and screenshots are off, and fixtures are synthetic anyway.
