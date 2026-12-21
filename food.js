@@ -194,8 +194,23 @@ export function legacyFoodEntries(log){
   return out;
 }
 // extra: entries made elsewhere, e.g. habitFoodEntries() below
+// On a day Apple Health has food (MyFitnessPal → Health → the Habit Rings Food shortcut → days[date].nutrition), that
+// day's total comes from it alone: food logged here and ticked shakes/supplements are left out so nothing counts twice
+// (log the shake in MyFitnessPal too).
 export function allFoodEntries(food, log, extra = []){
-  return sortEntries([...normFood(food).entries, ...legacyFoodEntries(log), ...extra]);
+  const fromHealth = healthFoodEntries(log), hd = new Set(fromHealth.map(e => e.date));
+  return sortEntries([...normFood(food).entries, ...legacyFoodEntries(log), ...extra].filter(e => !hd.has(e.date)).concat(fromHealth));
+}
+export function healthFoodEntries(log){
+  const out = [];
+  for (const [date, day] of Object.entries(log?.days || {})){
+    const n = day?.nutrition;
+    if (!validDate(date) || !n || !(n.kcal > 0)) continue;
+    out.push({id: `health-${date}`, date, time: null, meal: null, source: 'apple-health', legacy: true, fromHealth: true,
+      items: [{name: 'MyFitnessPal (Apple Health)', portion: 'day total',
+        ...Object.fromEntries(MACROS.filter(m => isNum(n[m])).map(m => [m, n[m]]))}]});
+  }
+  return out;
 }
 // Food that comes from ticking habits (habits.json):
 //   habit.food    = {kcal, protein, carbs?, fat?} added for each tick, e.g. a protein shake: {"kcal": 130, "protein": 23}

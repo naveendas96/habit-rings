@@ -233,6 +233,20 @@ console.log('food tests passed');
   assert.match(P2.tips[0].text, /only 2\/7 days have food logged/);
   console.log('ok tracker, plateau, progress tips');
 }
+{ // MyFitnessPal (Apple Health) day totals replace that day's other food
+  const fd = {version: 1, entries: [{id: 'e1', date: '2026-12-21', meal: 'lunch', source: 'app', items: [{name: 'Rice', kcal: 300, protein: 6}]},
+                                    {id: 'e2', date: '2026-12-20', meal: 'lunch', source: 'app', items: [{name: 'Dal', kcal: 200, protein: 12}]}]};
+  const log = {days: {'2026-12-21': {nutrition: {kcal: 1700, protein: 170, carbs: 140, fat: 55, source: 'apple-health'}}}};
+  const shake = [{id: 'habit-2026-12-21', date: '2026-12-21', source: 'habit', legacy: true, fromHabit: true, items: [{name: 'Shake', kcal: 130, protein: 23}]}];
+  const all = F.allFoodEntries(fd, log, shake);
+  const t = F.sumTotals(all.filter(e => e.date === '2026-12-21'));
+  assert.equal(t.kcal, 1700); assert.equal(t.protein, 170); assert.equal(t.carbs, 140);
+  assert.equal(F.sumTotals(all.filter(e => e.date === '2026-12-20')).kcal, 200, 'other days unchanged');
+  const row = F.dailyTracker({food: fd, log, weight: {entries: []}, extra: shake, today: '2026-12-21', max: 2}).find(r => r.date === '2026-12-21');
+  assert.equal(row.kcal, 1700); assert.equal(row.logged, true);
+  console.log('ok MyFitnessPal day totals');
+}
+
 { // weekday targets: a higher Sunday
   const fd = {version: 1, targets: {kcal: 1750, protein: 175, fat: 55, carbs: 140, byDay: {sun: {kcal: 2450, fat: 75, carbs: 270}}}};
   assert.deepEqual(F.targetsOf(fd, {}, 86, '2026-12-19'), {kcal: 1750, protein: 175, carbs: 140, fat: 55});   // Saturday

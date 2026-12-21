@@ -1420,13 +1420,13 @@ function openFood(){
 /* ---------- food tab ---------- */
 const MACRO_UI = {kcal: ['🔥 Calories', 'kcal', '#ff9f0a', true], protein: ['💪 Protein', 'g', '#30d158', false],
   carbs: ['🍚 Carbs', 'g', '#64d2ff', true], fat: ['🧈 Fat', 'g', '#ffd60a', true]};
-const SRC = {photo: '📷 photo', text: '✍️ text', app: '📱 app', legacy: 'older log', habit: '✅ from ticked habits'};
+const SRC = {photo: '📷 photo', text: '✍️ text', app: '📱 app', legacy: 'older log', habit: '✅ from ticked habits', 'apple-health': '🍏 MyFitnessPal'};
 const fmtDay = k => parseKey(k).toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
 function entryHTML(e){
   const t = F.entryTotals(e);
   return `<div class="entry"><div class="eh"><span>${e.time ? esc(e.time) : ''}</span><span class="tag">${SRC[e.source] || esc(e.source)}</span>
       ${e.confidence ? `<span class="tag${e.confidence === 'low' ? ' low' : ''}">${e.confidence === 'low' ? '⚠︎ ' : ''}${esc(e.confidence)} confidence</span>` : ''}
-      <span class="grow"></span><span>${t.price ? money(t.price) + ' · ' : ''}${Math.round(t.kcal)} kcal</span>${e.legacy ? '' : `<button data-act="fsave" data-id="${esc(e.id)}" aria-label="Save as a meal" title="Save as a meal">☆</button>`}${e.fromHabit ? '' : `<button data-act="fdel" data-id="${esc(e.id)}" aria-label="Delete entry">✕</button>`}</div>
+      <span class="grow"></span><span>${t.price ? money(t.price) + ' · ' : ''}${Math.round(t.kcal)} kcal</span>${e.legacy ? '' : `<button data-act="fsave" data-id="${esc(e.id)}" aria-label="Save as a meal" title="Save as a meal">☆</button>`}${e.fromHabit || e.fromHealth ? '' : `<button data-act="fdel" data-id="${esc(e.id)}" aria-label="Delete entry">✕</button>`}</div>
     ${e.items.map(it => `<div class="it"><span class="grow">${esc(it.name)}<small>${[portionText(it), `P ${r1(it.protein || 0)}`, it.carbs != null ? `C ${r1(it.carbs)}` : '', it.fat != null ? `F ${r1(it.fat)}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
       <span class="kc">${Math.round(it.kcal || 0)}</span></div>`).join('')}
     ${e.note ? `<div class="en">${esc(e.note)}</div>` : ''}</div>`;
@@ -1559,15 +1559,18 @@ function renderFood(){
     return meter(lab, t[m], g[m] ?? null, unit, color, cap, (m === 'carbs' || m === 'fat') && t.partial && t.entries ? ' · some items have no ' + m
       : m === 'protein' && Food.data.targets.proteinPerKg && g.protein ? ` · ${Food.data.targets.proteinPerKg} g/kg of your weight` : ''); }).join('')}
     ${t.price ? `<div class="meter" style="padding-top:10px;padding-bottom:12px"><div class="mtop"><span>💸 Spent</span><span><b>${money(t.price)}</b></span></div></div>` : ''}</section>`;
-  if (!future && (saved.length || quick.length)) html += `<div class="quick" style="margin-top:12px">${saved.map(m => `<button data-act="saved" data-id="${esc(m.id)}">＋ ${m.staple ? '💊' : '🍱'} ${esc(m.name)}</button>`).join('')}${quick.map((f, i) => `<button data-act="quick" data-i="${i}">＋ ${esc(f.name)}</button>`).join('')}</div>`;
+  const mfp = list.find(e => e.fromHealth);
+  if (!future && !mfp && (saved.length || quick.length)) html += `<div class="quick" style="margin-top:12px">${saved.map(m => `<button data-act="saved" data-id="${esc(m.id)}">＋ ${m.staple ? '💊' : '🍱'} ${esc(m.name)}</button>`).join('')}${quick.map((f, i) => `<button data-act="quick" data-i="${i}">＋ ${esc(f.name)}</button>`).join('')}</div>`;
   const prevDay = !future && !list.length ? Object.keys(F.dailyTotals(foodEntries().filter(e => !e.legacy && e.date < sel))).sort().at(-1) : null;
   if (prevDay) html += `<button class="card addrow" style="margin-top:8px;border-radius:14px" data-act="copyday" data-k="${prevDay}">↻ Copy ${esc(fmtDay(prevDay))}’s food (${Math.round(dayFood(prevDay).kcal).toLocaleString()} kcal)</button>`;
-  const groups = [...F.MEALS.map(m => ({...m, list: list.filter(e => e.meal === m.id)})), {id: 'habits', name: 'From ticked habits', icon: '✅', list: list.filter(e => e.fromHabit)}, {id: 'legacy', name: 'Logged earlier', icon: '🗂️', list: list.filter(e => !e.meal && !e.fromHabit)}];
+  const groups = mfp ? [{id: 'health', name: 'MyFitnessPal', icon: '🍏', list: [mfp]}]
+    : [...F.MEALS.map(m => ({...m, list: list.filter(e => e.meal === m.id)})), {id: 'habits', name: 'From ticked habits', icon: '✅', list: list.filter(e => e.fromHabit)}, {id: 'legacy', name: 'Logged earlier', icon: '🗂️', list: list.filter(e => !e.meal && !e.fromHabit)}];
+  if (mfp) html += `<p class="tip">🍏 This day’s food comes from MyFitnessPal (Apple Health, synced ${esc(Log.data?.days?.[sel]?.nutrition?.updated || 'at night')}). Log meals, shakes and supplements there; food added here isn’t counted for this day.</p>`;
   for (const m of groups){
-    if (!m.list.length && (m.id === 'legacy' || m.id === 'habits' || future)) continue;
+    if (!m.list.length && (m.id === 'legacy' || m.id === 'habits' || m.id === 'health' || future)) continue;
     const mt = F.sumTotals(m.list);
     html += `<section class="group"><div class="ghead"><h2>${m.icon} ${m.name}</h2><small>${m.list.length ? `${Math.round(mt.kcal).toLocaleString()} kcal · ${Math.round(mt.protein)} g P` : ''}</small></div>
-      <div class="card">${m.list.map(entryHTML).join('')}${m.id === 'legacy' || m.id === 'habits' ? '' : `<button class="addrow" data-act="addfood" data-meal="${m.id}">＋ Add to ${m.name.toLowerCase()}</button>`}</div></section>`;
+      <div class="card">${m.list.map(entryHTML).join('')}${m.id === 'legacy' || m.id === 'habits' || m.id === 'health' ? '' : `<button class="addrow" data-act="addfood" data-meal="${m.id}">＋ Add to ${m.name.toLowerCase()}</button>`}</div></section>`;
   }
   html += `<p class="tip">📷 Not sure of the numbers? In “Add food”, tap ✨ Claude, ChatGPT or Gemini: attach a photo there, then paste its reply back. No API key needed.</p>`;
   html += `<section class="group"><div class="ghead"><h2>📈 Last 14 days</h2></div>${kcalChart(sel > TODAY ? TODAY : sel, g.kcal)}</section>`;
