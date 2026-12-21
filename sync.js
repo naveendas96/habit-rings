@@ -41,7 +41,14 @@ export function dayPatch(before = {}, after = {}){
   }
   return Object.keys(set).length ? {set, base} : null;
 }
-export const normLog = d => { d = isObj(d) ? d : {}; d.goals ??= {}; d.foods ??= []; d.days ??= {}; return d; };
+export const normLog = d => {
+  d = isObj(d) ? d : {};
+  if (!isObj(d.goals)) d.goals = {};
+  if (!Array.isArray(d.foods)) d.foods = [];
+  if (!isObj(d.days)) d.days = {};
+  for (const [k, v] of Object.entries(d.days)) if (!isObj(v)) delete d.days[k];
+  return d;
+};
 const upsertById = (arr, obj) => { const i = arr.findIndex(x => x.id === obj.id); i >= 0 ? arr[i] = obj : arr.push(obj); };
 // apply queued ops to a log.json. conflicts (optional array) gets {file, date, field, theirs, mine, opId} when a field
 // changed elsewhere since the edit started from it: the edit wins, the other version is kept for recovery.

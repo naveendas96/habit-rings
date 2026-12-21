@@ -712,7 +712,7 @@ const Recovery = {
 
 /* ---------- files with a queue: checks, restores, snoozes, log, food, weight ---------- */
 // apply(data, ops, conflicts?) must not mutate its input's caller copy (it gets a clone) and throws on invalid ops.
-function remoteStore({name, path, key, queueKey = key + 'Ops', empty, apply, label}){
+function remoteStore({name, path, key, queueKey = key + 'Ops', empty, apply, label, norm = x => x}){
   const q = SY.makeQueue(LS, queueKey);
   const applyAll = (d, ops, conflicts) => {           // an op that fails validation is set aside, never silently lost
     const rejected = [];
@@ -724,7 +724,8 @@ function remoteStore({name, path, key, queueKey = key + 'Ops', empty, apply, lab
     return {data: x, rejected};
   };
   return {
-    name, path, key, q, data: LS.get(key, null) ?? empty(), _gen: 0, _busy: false,
+    // a damaged copy on this device (wrong shape) is repaired, never allowed to crash the app
+    name, path, key, q, data: norm(LS.get(key, null) ?? empty()), _gen: 0, _busy: false,
     reset(){ q.clear(); this.data = empty(); LS.set(key, null); },
     get ops(){ return q.list(); },
     // save here first (throws on an invalid change: nothing is saved or queued), then queue for upload
@@ -739,7 +740,7 @@ function remoteStore({name, path, key, queueKey = key + 'Ops', empty, apply, lab
       }
       return next;
     },
-    adopt(remote){ this.data = applyAll(remote, q.list()).data; LS.set(key, this.data); },
+    adopt(remote){ this.data = norm(applyAll(norm(remote ?? empty()), q.list()).data); LS.set(key, this.data); },
     async pull(){
       // not merged with the repo yet (first sync pending): reading would replace data only this device has
       if (!GH.on() || (LS.get('ht.firstSyncPending', null) || []).includes(name)) return;
@@ -779,10 +780,13 @@ function remoteStore({name, path, key, queueKey = key + 'Ops', empty, apply, lab
 const syncedBefore = () => !!LS.get('ht.syncRepo', null);
 
 // the tick queue keeps its old storage key (ht.ops) so changes queued by the previous app version still upload
-const Ticks = remoteStore({name: 'ticks', path: 'checks.json', key: 'ht.checks', queueKey: 'ht.ops', empty: () => ({}), apply: (d, ops) => SY.applySetOps(d, ops), label: ops => `Ticks: ${ops.length} change(s)`});
-const Restores = remoteStore({name: 'restores', path: 'restores.json', key: 'ht.restores', empty: () => ({}), apply: (d, ops) => SY.applySetOps(d, ops),
+const dateMap = (d, ok) => { const out = {}; if (d && typeof d === 'object' && !Array.isArray(d)) for (const [k, v] of Object.entries(d)) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && ok(v)) out[k] = v; return out; };
+const normSet = d => dateMap(d, v => Array.isArray(v));
+const normSnoozes = d => dateMap(d, v => v && typeof v === 'object' && !Array.isArray(v));
+const Ticks = remoteStore({name: 'ticks', path: 'checks.json', key: 'ht.checks', queueKey: 'ht.ops', norm: normSet, empty: () => ({}), apply: (d, ops) => SY.applySetOps(d, ops), label: ops => `Ticks: ${ops.length} change(s)`});
+const Restores = remoteStore({name: 'restores', path: 'restores.json', key: 'ht.restores', norm: normSet, empty: () => ({}), apply: (d, ops) => SY.applySetOps(d, ops),
   label: ops => ops.length === 1 ? `${ops[0].on ? 'Streak restore' : 'Undo streak restore'}: ${ops[0].id} on ${ops[0].k}` : `Streak restores: ${ops.length} change(s)`});
-const Snoozes = remoteStore({name: 'snoozes', path: 'snoozes.json', key: 'ht.snoozes', empty: () => ({}),
+const Snoozes = remoteStore({name: 'snoozes', path: 'snoozes.json', key: 'ht.snoozes', norm: normSnoozes, empty: () => ({}),
   apply: (d, ops) => { d = SY.applySnoozeOps(d, ops); for (const day of Object.keys(d)) if (day < addDays(TODAY, -14)) delete d[day]; return d; },   // keep the file small
   label: ops => ops.length === 1 ? (ops[0].part ? `Snooze ${ops[0].id} to ${ops[0].part} on ${ops[0].k}` : `Unsnooze ${ops[0].id} on ${ops[0].k}`) : `Snoozes: ${ops.length} change(s)`});
 
@@ -961,7 +965,7 @@ const Store = {
 // The app owns food/workout/work/weight of a day and sends only the fields an edit changed (sync.js dayPatch); health
 // (Apple Health), session (Trainerize) and anything else on the day are never overwritten by an app edit.
 const WORK_TYPES = ['Office', 'WFH', 'Travel', 'Leave', 'Weekend'];
-const Log = Object.assign(remoteStore({name: 'log', path: 'log.json', key: 'ht.log', empty: () => SY.normLog({}),
+const Log = Object.assign(remoteStore({name: 'log', path: 'log.json', key: 'ht.log', norm: SY.normLog, empty: () => SY.normLog({}),
   apply: (d, ops, conflicts) => SY.applyLogOps(d, ops, conflicts), label: ops => `Log: ${ops.length} change(s)`}), {
   norm: SY.normLog,
   day(k){ return this.norm(this.data).days[k] || {}; },
@@ -985,12 +989,12 @@ const Log = Object.assign(remoteStore({name: 'log', path: 'log.json', key: 'ht.l
   }
 });
 /* ---------- food.json & weight.json in the private repo (schema and checks: food.js) ---------- */
-const Food = remoteStore({name: 'food', path: 'food.json', key: 'ht.food', empty: () => F.normFood(null),
+const Food = remoteStore({name: 'food', path: 'food.json', key: 'ht.food', norm: F.normFood, empty: () => F.normFood(null),
   apply: (d, ops) => ops.reduce((x, op) => SY.applyFoodOp(x, op), F.normFood(d)),
   label: ops => ops.length === 1 && ops[0].add ? `Food: ${ops[0].add.date} ${ops[0].add.meal} – ${ops[0].add.items.map(i => i.name).join(', ')} (app)`
   : ops.length === 1 && ops[0].targets ? 'Food: targets (app)' : ops.length === 1 && ops[0].day ? `Food: ${ops[0].day.date} day note (app)`
   : ops.length === 1 && 'cut' in ops[0] ? 'Food: cut settings (app)' : `Food: ${ops.length} change(s) (app)`});
-const Weight = remoteStore({name: 'weight', path: 'weight.json', key: 'ht.weight', empty: () => F.normWeight(null),
+const Weight = remoteStore({name: 'weight', path: 'weight.json', key: 'ht.weight', norm: F.normWeight, empty: () => F.normWeight(null),
   apply: (d, ops) => ops.reduce((x, op) => SY.applyWeightOp(x, op), F.normWeight(d)),
   label: ops => ops.length === 1 && (ops[0].set || ops[0].patch) ? `Weight: ${(ops[0].set || ops[0].patch).date} ${(ops[0].set || ops[0].patch).kg} kg (app)` : `Weight: ${ops.length} change(s) (app)`});
 const REMOTE_STORES = [Ticks, Restores, Snoozes, Log, Food, Weight];
@@ -2647,7 +2651,10 @@ document.addEventListener('visibilitychange', async () => {
   await Store.load(); render();
 });
 
-Store.load().then(() => render('instant'));
+// show what this device has at once (a slow or failing network must not leave a blank screen), then refresh
+{ const cache = LS.get('ht.fileCache', null);
+  if (GH.on() && cache && Array.isArray(cache.habits)) { Store.file = cache; render('instant'); Store.load().then(() => render()); }
+  else Store.load().then(() => render('instant')); }
 </script>
 </body>
 </html>
