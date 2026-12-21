@@ -557,6 +557,7 @@ import {
   currentStreak, bestStreak as bestStreakOf, restoreRules, restoreLedger, ruleLabel, lastMissed, restDay, RING_THEMES, DEFAULT_RING_THEME, ringColor
 } from './core.js';
 import * as F from './food.js';
+import * as SY from './sync.js';
 
 /* ---------- utils ---------- */
 const $ = s => document.querySelector(s);
@@ -594,9 +595,14 @@ let TODAY = keyOf(new Date());
 let sel = TODAY;
 let view = 'today';
 
-/* ---------- GitHub sync: in-app edits are committed to the repo ---------- */
+/* ---------- GitHub sync: in-app edits are committed to the repo ----------
+   docs/SYNC_ARCHITECTURE.md. Every change is saved on this device first and queued; the queue is uploaded as
+   small field-level operations, re-applied on GitHub's latest copy (sha check, retried on conflicts), and a change
+   leaves the queue only once GitHub accepted it. */
 const b64encode = str => { const bytes = new TextEncoder().encode(str); let s = ''; for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(s); };
 const b64decode = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+class SyncError extends Error { constructor(msg, kind){ super(msg); this.kind = kind; } }   // kind: auth | access | network | server | conflict
 const GH = {
   cfg: LS.get('ht.gh', null),        // { repo: "owner/name", token: "github_pat_..." }
   on(){ return !!(this.cfg && this.cfg.repo && this.cfg.token); },
@@ -608,146 +614,245 @@ const GH = {
   dataRepo(){ return this.cfg.repo + '-data'; },          // private repo: habits.json, checks.json, push/subscriptions.json
   headers(){ return {Authorization: `Bearer ${this.cfg.token}`, Accept: 'application/vnd.github+json'}; },
   url(path, repo){ return `https://api.github.com/repos/${repo || this.dataRepo()}/contents/${path}`; },
-  async get(path = 'habits.json', repo){
-    const r = await fetch(this.url(path, repo) + '?t=' + Date.now(), {headers: this.headers(), cache: 'no-store'});
-    if (r.status === 404 && path !== 'habits.json') return {sha: null, data: null};
-    if (!r.ok) throw new Error(r.status === 401 ? 'token rejected' : r.status === 404 ? 'repo or file not found' : 'GitHub error ' + r.status);
-    const j = await r.json();
-    return {sha: j.sha, data: JSON.parse(b64decode(j.content))};
+  async _fetch(url, opts){
+    try { return await fetch(url, opts); }
+    catch { throw new SyncError(navigator.onLine === false ? 'offline' : 'network error', 'network'); }
   },
-  // read latest → change → commit; retries if someone else pushed first.
-  // fn(data) mutates in place or returns new data; return false to skip the commit.
+  // {sha, data}; a missing file is {sha: null, data: null}. Anything else that isn't a clean read throws: a failed
+  // read is never mistaken for an empty file.
+  async get(path = 'habits.json', repo){
+    const r = await this._fetch(this.url(path, repo) + '?t=' + Date.now(), {headers: this.headers(), cache: 'no-store'});
+    if (r.status === 404 && path !== 'habits.json') return {sha: null, data: null};
+    if (!r.ok) throw r.status === 401 ? new SyncError('token rejected', 'auth')
+      : r.status === 404 ? new SyncError('repo or file not found', 'access') : new SyncError('GitHub error ' + r.status, 'server');
+    const j = await r.json();
+    let data;
+    try { data = JSON.parse(b64decode(j.content)); } catch { throw new SyncError(`${path} on GitHub is not valid JSON`, 'server'); }
+    return {sha: j.sha, data};
+  },
+  // read latest → change → commit with that sha; on a conflict (someone pushed first) or a temporary error, read
+  // again and re-apply fn to the newer copy, with backoff. fn(data) mutates or returns new data; false = no commit.
   async apply(path, fn, message, repo){
-    for (let attempt = 0; attempt < 3; attempt++){
+    let last;
+    for (let attempt = 0; attempt < 4; attempt++){
+      if (attempt) await sleep(250 * 2 ** attempt + Math.random() * 200);
       const {sha, data} = await this.get(path, repo);
-      const res = fn(data);
+      const res = fn(data);                                  // a validation error here is not retried
       if (res === false) return data;
       const next = res === undefined ? data : res;
       const body = {message, content: b64encode(JSON.stringify(next, null, 2) + '\n')};
       if (sha) body.sha = sha;
-      const r = await fetch(this.url(path, repo), {method: 'PUT', headers: {...this.headers(), 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+      let r;
+      try { r = await this._fetch(this.url(path, repo), {method: 'PUT', headers: {...this.headers(), 'Content-Type': 'application/json'}, body: JSON.stringify(body)}); }
+      catch (e) { last = e; continue; }                      // it may have landed: the next round re-reads and re-applies (ops are idempotent)
       if (r.ok) return next;
-      if (r.status !== 409 && r.status !== 422) throw new Error(r.status === 403 || r.status === 404 ? 'token can’t write (needs Contents: read & write)' : 'GitHub error ' + r.status);
+      if (r.status === 401) throw new SyncError('token rejected', 'auth');
+      if (r.status === 403 || r.status === 404) throw new SyncError('token can’t write (needs Contents: read & write)', 'access');
+      last = new SyncError(r.status === 409 || r.status === 422 ? 'file kept changing' : 'GitHub error ' + r.status, r.status >= 500 ? 'server' : 'conflict');
+      if (r.status < 500 && r.status !== 409 && r.status !== 422 && r.status !== 429) throw last;
     }
-    throw new Error('file kept changing, try again');
+    throw last || new SyncError('file kept changing, try again', 'conflict');
   }
 };
 const upsert = (arr, obj) => { const i = arr.findIndex(x => x.id === obj.id); i >= 0 ? arr[i] = obj : arr.push(obj); };
 
+/* ---------- sync status per file (P1-03): "Up to date" only when every file synced and nothing waits ---------- */
+const STORE_LABELS = {habits: 'Habits & settings', ticks: 'Ticks', restores: 'Streak restores', snoozes: 'Snoozes', log: 'Workouts & daily log', food: 'Food', weight: 'Weight'};
+const Sync = {
+  status: {},                         // name → {state, error, lastOk, lastTry}
+  set(name, patch){ this.status[name] = {...(this.status[name] || {}), ...patch}; paintSyncState(); },
+  begin(name){ this.set(name, {state: 'syncing', lastTry: Date.now()}); },
+  ok(name){ this.set(name, {state: 'synced', error: null, lastOk: Date.now()}); LS.set('ht.lastSync', Date.now()); },
+  fail(name, e){ this.set(name, {state: e?.kind === 'auth' ? 'auth' : 'failed', error: e?.message || String(e)}); },
+  stores(){
+    const out = {};
+    for (const s of REMOTE_STORES) out[s.name] = {...(this.status[s.name] || {}), pending: s.q.length};
+    out.habits = {...(this.status.habits || {}), pending: Store.pendingCount()};
+    return out;
+  },
+  overall(){ return SY.overallStatus(this.stores(), {on: GH.on(), online: navigator.onLine !== false}); },
+  // one upload of a file at a time across tabs (the Web Locks API; older browsers: this tab only)
+  lock(name, fn){ return navigator.locks?.request ? navigator.locks.request('habit-rings-' + name, fn) : fn(); }
+};
+function paintSyncState(){
+  const b = document.getElementById('syncBtn'); if (!b) return;
+  const o = Sync.overall();
+  b.dataset.state = o.state;
+  b.title = o.text;
+  b.setAttribute('aria-label', 'Sync now · ' + o.text);
+}
+let storageWarned = 0;
+window.addEventListener('ht-storage-failed', () => {
+  if (Date.now() - storageWarned < 30e3) return; storageWarned = Date.now();
+  toast('⚠️ This device could not save (storage full?). Export a backup in Settings.');
+});
+
+/* ---------- recovery: snapshots before risky steps, and the other side of every conflict (Settings → Recovery) ---------- */
+const Recovery = {
+  list(){ return LS.get('ht.recovery', []); },
+  add(item){
+    let list = [{id: SY.newId(), at: new Date().toISOString(), ...item}, ...this.list()];
+    const snaps = list.filter(x => x.kind === 'snapshot');
+    if (snaps.length > 5) list = list.filter(x => x.kind !== 'snapshot' || snaps.slice(0, 5).includes(x));
+    list = list.filter((x, i) => x.kind === 'snapshot' || i < 200);
+    while (!LS.set('ht.recovery', list)){                     // full: drop the oldest snapshot, then the oldest item
+      const i = list.map(x => x.kind).lastIndexOf('snapshot');
+      if (list.length <= 1) return false;
+      list.splice(i > 0 ? i : list.length - 1, 1);
+    }
+    return true;
+  },
+  snapshot(reason){ return this.add({kind: 'snapshot', reason, data: SY.buildBackup(localState()).data}); },
+  conflicts(list){
+    for (const c of list) this.add({kind: 'conflict', ...c});
+    if (list.length) toast(`Kept your change; the other version of ${list.length === 1 ? list[0].field || 'a record' : list.length + ' records'} is in Settings → Recovery`);
+  },
+  remove(id){ LS.set('ht.recovery', this.list().filter(x => x.id !== id)); }
+};
+
+/* ---------- files with a queue: checks, restores, snoozes, log, food, weight ---------- */
+// apply(data, ops, conflicts?) must not mutate its input's caller copy (it gets a clone) and throws on invalid ops.
+function remoteStore({name, path, key, queueKey = key + 'Ops', empty, apply, label}){
+  const q = SY.makeQueue(LS, queueKey);
+  const applyAll = (d, ops, conflicts) => {           // an op that fails validation is set aside, never silently lost
+    const rejected = [];
+    let x = structuredClone(d ?? empty());
+    for (const op of ops){
+      try { x = apply(x, [op], conflicts); }
+      catch (e) { rejected.push({op, error: e.message}); }
+    }
+    return {data: x, rejected};
+  };
+  return {
+    name, path, key, q, data: LS.get(key, null) ?? empty(), _gen: 0, _busy: false,
+    reset(){ q.clear(); this.data = empty(); LS.set(key, null); },
+    get ops(){ return q.list(); },
+    // save here first (throws on an invalid change: nothing is saved or queued), then queue for upload
+    change(op){
+      const next = apply(structuredClone(this.data), [op]);
+      if (!LS.set(key, next)) throw new Error('This device could not save it (storage full?)');
+      this.data = next;
+      if (syncedBefore()){
+        if (!q.push(op)) throw new Error('This device could not save it (storage full?)');
+        paintSyncState();
+        if (GH.on()){ clearTimeout(this._t); this._t = setTimeout(() => this.flush(), 1200); }
+      }
+      return next;
+    },
+    adopt(remote){ this.data = applyAll(remote, q.list()).data; LS.set(key, this.data); },
+    async pull(){
+      // not merged with the repo yet (first sync pending): reading would replace data only this device has
+      if (!GH.on() || (LS.get('ht.firstSyncPending', null) || []).includes(name)) return;
+      const gen = this._gen;                      // an upload that finishes while this read is in flight makes it stale
+      Sync.begin(name);
+      try {
+        const {data} = await GH.get(path, GH.dataRepo());
+        if (gen === this._gen && !this._busy) this.adopt(data);
+        Sync.ok(name);
+      } catch (e) { Sync.fail(name, e); }
+      if (q.length) await this.flush();
+    },
+    async flush(){
+      if (!GH.on() || !q.length || this._busy) return;
+      this._busy = true; Sync.begin(name);
+      try {
+        await Sync.lock(path, async () => {
+          const ops = q.list(); if (!ops.length) return;
+          let conflicts = [], rejected = [];
+          const remote = await GH.apply(path, d => { conflicts = []; const r = applyAll(d, ops, conflicts); rejected = r.rejected; return r.data; }, label(ops), GH.dataRepo());
+          q.ack(ops.map(o => o.opId));
+          this._gen++;
+          this.adopt(remote);
+          if (rejected.length){ for (const r of rejected) Recovery.add({kind: 'rejected', file: path, op: r.op, error: r.error}); toast(`${rejected.length} change(s) to ${path} were invalid: kept in Settings → Recovery`); }
+          if (conflicts.length) Recovery.conflicts(conflicts);
+        });
+        Sync.ok(name);
+      } catch (e) { Sync.fail(name, e); }
+      finally {
+        this._busy = false;
+        if (q.length && Sync.status[name]?.state === 'synced') setTimeout(() => this.flush(), 800);
+      }
+    }
+  };
+}
+// has this device ever synced with the current repo? Until then changes are not queued: the first sync merges them.
+const syncedBefore = () => !!LS.get('ht.syncRepo', null);
+
+// the tick queue keeps its old storage key (ht.ops) so changes queued by the previous app version still upload
+const Ticks = remoteStore({name: 'ticks', path: 'checks.json', key: 'ht.checks', queueKey: 'ht.ops', empty: () => ({}), apply: (d, ops) => SY.applySetOps(d, ops), label: ops => `Ticks: ${ops.length} change(s)`});
+const Restores = remoteStore({name: 'restores', path: 'restores.json', key: 'ht.restores', empty: () => ({}), apply: (d, ops) => SY.applySetOps(d, ops),
+  label: ops => ops.length === 1 ? `${ops[0].on ? 'Streak restore' : 'Undo streak restore'}: ${ops[0].id} on ${ops[0].k}` : `Streak restores: ${ops.length} change(s)`});
+const Snoozes = remoteStore({name: 'snoozes', path: 'snoozes.json', key: 'ht.snoozes', empty: () => ({}),
+  apply: (d, ops) => { d = SY.applySnoozeOps(d, ops); for (const day of Object.keys(d)) if (day < addDays(TODAY, -14)) delete d[day]; return d; },   // keep the file small
+  label: ops => ops.length === 1 ? (ops[0].part ? `Snooze ${ops[0].id} to ${ops[0].part} on ${ops[0].k}` : `Unsnooze ${ops[0].id} on ${ops[0].k}`) : `Snoozes: ${ops.length} change(s)`});
+
 /* ---------- data store ---------- */
 const Store = {
   file: {categories:[], habits:[], settings:{}},
-  local: {categories:[], habits:[], hidden:[], settings:{}, cdone:{}, ...LS.get('ht.local', {})},
-  checks: LS.get('ht.checks', {}),
-  restores: LS.get('ht.restores', {}),                // restores.json: { "2026-12-10": ["creatine"] } missed days kept by a streak restore
-  snoozes: LS.get('ht.snoozes', {}),                   // { "2026-12-07": { meditate: "evening" } }                     // { "2026-12-03": ["water-3l", ...] } on this device
+  local: {categories:[], habits:[], hidden:[], settings:{}, cdone:{}, ...LS.get('ht.local', {})},   // edits not yet in habits.json
+  get checks(){ return Ticks.data; },                 // { "2026-12-03": ["water-3l", ...] }
+  get restores(){ return Restores.data; },            // restores.json: { "2026-12-10": ["creatine"] } missed days kept by a streak restore
+  get snoozes(){ return Snoozes.data; },              // { "2026-12-07": { meditate: "evening" } }
+  get ops(){ return Ticks.q.list(); },
+  get syncErr(){ const o = Sync.overall(); return ['failed', 'partial', 'auth'].includes(o.state) ? o.text : null; },
 
-  setFile(f){ this.file = f; LS.set('ht.fileCache', f); },
+  setFile(f, source = 'remote'){ this.file = f; LS.set('ht.fileCache', f); LS.set('ht.fileSource', source); },
   async load(){
+    // a device that synced before this version: it is not a first sync, its caches are copies of the repo
+    if (GH.on() && !syncedBefore()) LS.set('ht.syncRepo', GH.cfg.repo);
+    Sync.begin('habits');
     try {
-      if (GH.on()) this.setFile((await GH.get()).data);
+      if (GH.on()) { this.setFile((await GH.get()).data); Sync.ok('habits'); }
       else if (LS.get('ht.fileCache', null)) this.file = LS.get('ht.fileCache');
       else {                                           // first visit without sync: show the demo list
         const r = await fetch('habits.sample.json?t=' + Date.now(), {cache:'no-store'});
         if (!r.ok) throw new Error(r.status);
-        this.setFile(await r.json());
+        this.setFile(await r.json(), 'sample');
       }
-    } catch {
+      if (!GH.on()) Sync.set('habits', {state: 'idle'});
+    } catch (e) {
       this.file = LS.get('ht.fileCache', {categories:[], habits:[], settings:{}});
+      if (GH.on()) Sync.fail('habits', e);
     }
-    await this.pullChecks();
-    await Log.pull();
-    await Promise.all([Food.pull(), Weight.pull()]);
+    if (GH.on() && LS.get('ht.firstSyncPending', []).length) await firstSync();
+    await Promise.all(REMOTE_STORES.map(s => s.pull()));
+    if (GH.on() && this.pendingCount()) { try { await this.pushPending(); } catch {} }
   },
-  saveLocalState(){ LS.set('ht.local', this.local); },
+  saveLocalState(){ return LS.set('ht.local', this.local); },
 
-  /* ---- tick sync: checks.json in the private <repo>-data repo (widgets read it too) ---- */
-  ops: LS.get('ht.ops', []),            // tick changes not yet uploaded: [{k, id, on}]
-  syncErr: null,
-  _applyOps(c, ops){
-    for (const o of ops){
-      const s = new Set(c[o.k] || []); o.on ? s.add(o.id) : s.delete(o.id);
-      if (s.size) c[o.k] = [...s]; else delete c[o.k];
-    }
-    return c;
-  },
-  _adoptRemote(remote){                 // remote is the truth; changes still waiting to upload stay on top
-    this.checks = this._applyOps({...(remote || {})}, this.ops);
-    LS.set('ht.checks', this.checks);
-  },
-  async pullChecks(){
-    if (!GH.on()) return;
-    if (!LS.get('ht.checksSynced', false)){              // first time: upload ticks made before sync
-      for (const [k, ids] of Object.entries(this.checks)) for (const id of ids) this.ops.push({k, id, on: true});
-      LS.set('ht.ops', this.ops); LS.set('ht.checksSynced', true);
-    }
-    try { const {data} = await GH.get('checks.json', GH.dataRepo()); this._adoptRemote(data); this.syncErr = null; }
-    catch (e) { this.syncErr = e.message; }
-    try { const {data} = await GH.get('snoozes.json', GH.dataRepo()); this.snoozes = data || {}; LS.set('ht.snoozes', this.snoozes); } catch {}
-    try { const {data} = await GH.get('restores.json', GH.dataRepo()); this.restores = data || {}; LS.set('ht.restores', this.restores); } catch {}
-    if (this.ops.length) this.flush();
-  },
   partOn(h, k){ return partOn(h, k, this.snoozes); },
   isRestored(k, id){ return (this.restores[k] || []).includes(id); },
   kept(k, id){ return this.isDone(k, id) || this.isRestored(k, id); },          // for streaks only
   restoreLedger(){ return restoreLedger(Log.norm(Log.data).days, this.restores, restoreRules(this.settings())); },
   // spend a restore on habit id's missed day k (on = false gives it back).
-  // → 'synced' | 'pending' (saved here, upload failed) | 'local' (sync off) | 'failed' (not saved at all)
+  // → 'synced' | 'pending' (saved here, upload waiting) | 'local' (sync off) | 'failed' (not saved at all)
   async restoreStreak(k, id, on = true){
-    const set = d => { d = d || {}; const ids = new Set(d[k] || []); on ? ids.add(id) : ids.delete(id);
-      if (ids.size) d[k] = [...ids]; else delete d[k]; return d; };
-    const next = set(structuredClone(this.restores));
-    if (!LS.set('ht.restores', next)) return 'failed';
-    this.restores = next;
+    try { Restores.change({k, id, on}); } catch { return 'failed'; }
     if (!GH.on()) return 'local';
-    try { this.restores = await GH.apply('restores.json', set, `${on ? 'Streak restore' : 'Undo streak restore'}: ${id} on ${k}`, GH.dataRepo()); LS.set('ht.restores', this.restores); return 'synced'; }
-    catch { return 'pending'; }
+    clearTimeout(Restores._t); await Restores.flush();
+    return Restores.q.length ? 'pending' : 'synced';
   },
   // move a habit to a later routine on day k (part = null puts it back)
   async snooze(k, id, part){
-    const set = d => { d = d || {};
-      for (const day of Object.keys(d)) if (day < addDays(TODAY, -14)) delete d[day];   // keep the file small
-      if (part) (d[k] ??= {})[id] = part; else if (d[k]){ delete d[k][id]; if (!Object.keys(d[k]).length) delete d[k]; }
-      return d; };
-    this.snoozes = set(this.snoozes); LS.set('ht.snoozes', this.snoozes);
-    if (!GH.on()) return;
-    try { this.snoozes = await GH.apply('snoozes.json', set, part ? `Snooze ${id} to ${part} on ${k}` : `Unsnooze ${id} on ${k}`, GH.dataRepo()); LS.set('ht.snoozes', this.snoozes); }
-    catch (e) { toast('Saved on this device; sync failed: ' + e.message); }
+    try { Snoozes.change({k, id, part}); } catch (e) { toast(e.message); return 'failed'; }
+    if (!GH.on()) return 'local';
+    clearTimeout(Snoozes._t); await Snoozes.flush();
+    return Snoozes.q.length ? 'pending' : 'synced';
   },
-  queueFlush(){ clearTimeout(this._ft); this._ft = setTimeout(() => this.flush(), 1500); },
-  async flush(){
-    if (!GH.on() || !this.ops.length || this._flushing) return;
-    this._flushing = true;
-    const ops = this.ops.slice();
-    try {
-      const remote = await GH.apply('checks.json', d => this._applyOps(d || {}, ops), `Ticks: ${ops.length} change(s)`, GH.dataRepo());
-      this.ops = this.ops.slice(ops.length); LS.set('ht.ops', this.ops);
-      this._adoptRemote(remote); this.syncErr = null;
-    } catch (e) {
-      this.syncErr = /can’t write|not found/.test(e.message) ? `token needs access to ${GH.dataRepo().split('/')[1]}` : e.message;
-    } finally {
-      this._flushing = false;
-      if (this.ops.length && !this.syncErr) this.queueFlush();
-    }
-  },
-  merge(a, b){ const m = new Map(); a.forEach(x => m.set(x.id, x)); b.forEach(x => m.set(x.id, {...m.get(x.id), ...x})); return [...m.values()]; },
-  settings(){
-    const f = this.file.settings || {}, l = this.local.settings || {};
-    return {...f, ...l, routines: {...(f.routines || {}), ...(l.routines || {})}};
-  },
+  async flush(){ return Ticks.flush(); },
+  merge(a, b){ const m = new Map(); a.forEach(x => m.set(x.id, x)); b.forEach(x => { const {__new, ...y} = x; m.set(x.id, {...m.get(x.id), ...y}); }); return [...m.values()]; },
+  settings(){ return SY.mergeSettings(this.file.settings || {}, this.local.settings || {}); },
   categories(){ return this.merge(this.file.categories || [], this.local.categories).filter(c => !this.local.hidden.includes('cat:' + c.id)); },
   cat(id){ return this.categories().find(c => c.id === id) || OTHER; },
   habits(){ return this.merge(this.file.habits || [], this.local.habits); },
   isDone(k, id){ return (this.checks[k] || []).includes(id); },
   toggle(k, id){
-    const s = new Set(this.checks[k] || []);
-    s.has(id) ? s.delete(id) : s.add(id);
-    if (s.size) this.checks[k] = [...s]; else delete this.checks[k];
-    LS.set('ht.checks', this.checks);
-    if (GH.on()){ this.ops.push({k, id, on: s.has(id)}); LS.set('ht.ops', this.ops); this.queueFlush(); }
-    return s.has(id);
+    const on = !this.isDone(k, id);
+    try { Ticks.change({k, id, on}); } catch (e) { toast(e.message); return !on; }
+    return on;
   },
-  /* recurring-task completion is stored in habits.json (done: [due dates]) so reminders know to stop */
+  /* recurring-task completion is stored in habits.json (done: [due dates]) so reminders know to stop; all of it is
+     kept (it used to be cut to the last 24, which made older completed tasks look missed) */
   isCycleDone(h, due){
     const o = this.local.cdone[h.id];
     if (o && due in o) return o[due];
@@ -755,175 +860,117 @@ const Store = {
   },
   toggleCycle(h, due){
     const now = !this.isCycleDone(h, due);
-    (this.local.cdone[h.id] ??= {})[due] = now; this.saveLocalState();
-    if (GH.on()) this._pushCycle(h, due, now);
+    (this.local.cdone[h.id] ??= {})[due] = now;
+    if (!this.saveLocalState()) { delete this.local.cdone[h.id][due]; toast('Could not save on this device (storage full?)'); return !now; }
+    if (GH.on()) this.pushPending().catch(() => {});
     return now;
   },
-  async _pushCycle(h, due, now){
-    try {
-      this.setFile(await GH.apply('habits.json', d => {
-        const x = (d.habits || []).find(y => y.id === h.id);
-        if (!x) return false;
-        const s = new Set(x.done || []); now ? s.add(due) : s.delete(due);
-        x.done = [...s].sort().slice(-24);
-      }, `${now ? 'Done' : 'Undo'}: ${h.name} (due ${due})`));
-      if (this.local.cdone[h.id]){ delete this.local.cdone[h.id][due]; if (!Object.keys(this.local.cdone[h.id]).length) delete this.local.cdone[h.id]; }
-      this.saveLocalState();
-    } catch (e) { toast('Saved here; sync failed: ' + e.message); }
-  },
-  _diff(list, obj){            // local override keeps only changed fields, so agent edits to other fields still flow through
-    const base = list.find(x => x.id === obj.id);
-    if (!base) return obj;
-    const o = {id: obj.id};
-    for (const k in obj) if (JSON.stringify(obj[k] ?? null) !== JSON.stringify(base[k] ?? null)) o[k] = obj[k] ?? null;
-    return o;
+  // a habit or category edit is stored as the fields that changed (habits.json may have changed meanwhile: an AI
+  // agent's edit to other fields must survive). New ones carry __new so a missing habit is never re-created
+  // from a partial edit.
+  _record(listName, obj, isNew){
+    const list = this.local[listName], i = list.findIndex(x => x.id === obj.id);
+    const base = this[listName === 'habits' ? 'habits' : 'categories']().find(x => x.id === obj.id);
+    const patch = isNew || !base ? {...clean(obj), __new: 1} : {...(i >= 0 ? list[i] : {}), ...SY.fieldPatch(base, obj), id: obj.id};
+    if (i >= 0) list[i] = patch; else list.push(patch);
+    return this.saveLocalState();
   },
   async saveHabit(h, msg){
-    if (GH.on()){
-      try {
-        this.setFile(await GH.apply('habits.json', d => { (d.habits ??= []); upsert(d.habits, clean(h)); }, msg));
-        this.local.habits = this.local.habits.filter(x => x.id !== h.id); this.saveLocalState();
-        return 'synced';
-      } catch (e) { toast('Sync failed: ' + e.message + ' — saved on this device'); }
-    }
-    upsert(this.local.habits, this._diff(this.file.habits || [], h)); this.saveLocalState();
-    return 'local';
+    const prev = this.habits().find(x => x.id === h.id);
+    const next = h;
+    if (!this._record('habits', next, !prev)) { toast('Could not save on this device (storage full?)'); return 'failed'; }
+    if (!GH.on()) return 'local';
+    try { await this.pushPending(msg); return 'synced'; }
+    catch (e) { toast('Saved on this device; sync failed: ' + e.message); return 'pending'; }
   },
   async saveCat(c, msg){
-    if (GH.on()){
-      try {
-        this.setFile(await GH.apply('habits.json', d => { (d.categories ??= []); upsert(d.categories, clean(c)); }, msg));
-        this.local.categories = this.local.categories.filter(x => x.id !== c.id); this.saveLocalState();
-        return 'synced';
-      } catch (e) { toast('Sync failed: ' + e.message + ' — saved on this device'); }
-    }
-    upsert(this.local.categories, this._diff(this.file.categories || [], c)); this.saveLocalState();
-    return 'local';
+    const prev = this.categories().find(x => x.id === c.id);
+    if (!this._record('categories', c, !prev)) { toast('Could not save on this device (storage full?)'); return 'failed'; }
+    if (!GH.on()) return 'local';
+    try { await this.pushPending(msg); return 'synced'; }
+    catch (e) { toast('Saved on this device; sync failed: ' + e.message); return 'pending'; }
   },
   async removeCat(id){
-    if (GH.on()){
-      try {
-        this.setFile(await GH.apply('habits.json', d => { d.categories = (d.categories || []).filter(c => c.id !== id); }, 'Remove category: ' + id));
-        this.local.categories = this.local.categories.filter(c => c.id !== id); this.saveLocalState();
-        return;
-      } catch (e) { toast('Sync failed: ' + e.message); }
-    }
     this.local.categories = this.local.categories.filter(c => c.id !== id);
-    if ((this.file.categories || []).some(c => c.id === id)) this.local.hidden.push('cat:' + id);
+    if (!this.local.hidden.includes('cat:' + id)) this.local.hidden.push('cat:' + id);
     this.saveLocalState();
+    if (GH.on()) { try { await this.pushPending('Remove category: ' + id); } catch (e) { toast('Sync failed: ' + e.message); } }
   },
   async saveSettings(patch, msg = 'Update settings'){
-    const merge = (base = {}) => ({...base, ...patch, routines: {...(base.routines || {}), ...(patch.routines || {})}});
-    if (GH.on()){
-      try {
-        this.setFile(await GH.apply('habits.json', d => { d.settings = merge(d.settings); }, msg));
-        return 'synced';
-      } catch (e) { toast('Sync failed: ' + e.message + ' — saved on this device'); }
-    }
-    this.local.settings = merge(this.local.settings); this.saveLocalState();
-    return 'local';
+    this.local.settings = SY.mergeSettings(this.local.settings, patch);
+    if (!this.saveLocalState()) { toast('Could not save on this device (storage full?)'); return 'failed'; }
+    if (!GH.on()) return 'local';
+    try { await this.pushPending(msg); return 'synced'; }
+    catch (e) { toast('Sync failed: ' + e.message + ' — saved on this device'); return 'pending'; }
   },
   pendingCount(){
     return this.local.habits.length + this.local.categories.length + this.local.hidden.length
       + (Object.keys(this.local.settings || {}).length ? 1 : 0) + Object.keys(this.local.cdone || {}).length;
   },
-  async pushPending(){        // after connecting: send edits made before sync was on
+  // upload the edits waiting in this.local as field-level patches on GitHub's latest habits.json
+  async pushPending(msg){
     if (!GH.on() || !this.pendingCount()) return 0;
-    const n = this.pendingCount();
-    const habits = this.habits().filter(h => this.local.habits.some(x => x.id === h.id));
-    const cats = this.merge(this.file.categories || [], this.local.categories).filter(c => this.local.categories.some(x => x.id === c.id));
-    const hidden = this.local.hidden.filter(x => x.startsWith('cat:')).map(x => x.slice(4));
-    const settings = this.local.settings, cdone = this.local.cdone;
-    this.setFile(await GH.apply('habits.json', d => {
-      d.habits ??= []; d.categories ??= [];
-      habits.forEach(h => upsert(d.habits, clean(h)));
-      cats.forEach(c => upsert(d.categories, clean(c)));
-      d.categories = d.categories.filter(c => !hidden.includes(c.id));
-      if (Object.keys(settings).length) d.settings = {...(d.settings || {}), ...settings, routines: {...(d.settings?.routines || {}), ...(settings.routines || {})}};
-      for (const [id, map] of Object.entries(cdone)){
-        const x = d.habits.find(y => y.id === id); if (!x) continue;
-        const s = new Set(x.done || []);
-        for (const [due, on] of Object.entries(map)) on ? s.add(due) : s.delete(due);
-        x.done = [...s].sort().slice(-24);
-      }
-    }, `Sync ${n} change(s) from the app`));
-    this.local = {categories:[], habits:[], hidden:[], settings:{}, cdone:{}}; this.saveLocalState();
-    return n;
-  },
-  backup(){ return {app:'habit-rings', exported:new Date().toISOString(), file:this.file, local:this.local, checks:this.checks}; },
-  importBackup(b){
-    if (b.local) this.local = {categories:[], habits:[], hidden:[], settings:{}, cdone:{}, ...b.local};
-    if (b.checks) this.checks = {...this.checks, ...b.checks};
-    this.saveLocalState(); LS.set('ht.checks', this.checks);
+    if (this._pushing) return this._pushing;
+    this._pushing = Sync.lock('habits.json', async () => {
+      Sync.begin('habits');
+      const snap = structuredClone(this.local), n = this.pendingCount();
+      const setAside = [];
+      try {
+        this.setFile(await GH.apply('habits.json', d => {
+          d.habits ??= []; d.categories ??= []; setAside.length = 0;
+          for (const [listName, arr] of [['habits', d.habits], ['categories', d.categories]])
+            for (const p of snap[listName]){
+              const {id, __new, ...patch} = p;
+              // an edit to a habit the repo doesn't have (deleted elsewhere, or a demo habit) is never turned into a
+              // new, partial habit: it is set aside for Settings → Recovery
+              if (!__new && !arr.some(x => x.id === id)) { setAside.push(p); continue; }
+              if (!SY.applyPatch(arr, id, patch, __new ? patch : null)) setAside.push(p);
+            }
+          const hidden = snap.hidden.filter(x => x.startsWith('cat:')).map(x => x.slice(4));
+          d.categories = d.categories.filter(c => !hidden.includes(c.id));
+          if (Object.keys(snap.settings || {}).length) d.settings = SY.mergeSettings(d.settings, snap.settings);
+          for (const [id, map] of Object.entries(snap.cdone)){
+            const x = d.habits.find(y => y.id === id); if (!x) continue;
+            const s = new Set(x.done || []);
+            for (const [due, on] of Object.entries(map)) on ? s.add(due) : s.delete(due);
+            x.done = [...s].sort();
+          }
+        }, msg || `Sync ${n} change(s) from the app`));
+        // remove exactly what was uploaded; edits made during the upload stay queued
+        const sameItem = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        for (const k of ['habits', 'categories']) this.local[k] = this.local[k].filter(x => !snap[k].some(y => sameItem(x, y)));
+        this.local.hidden = this.local.hidden.filter(x => !snap.hidden.includes(x));
+        for (const k of Object.keys(snap.settings || {})) if (sameItem(this.local.settings[k], snap.settings[k])) delete this.local.settings[k];
+        for (const [id, map] of Object.entries(snap.cdone)) for (const due of Object.keys(map))
+          if (this.local.cdone[id]?.[due] === map[due]) { delete this.local.cdone[id][due]; if (!Object.keys(this.local.cdone[id]).length) delete this.local.cdone[id]; }
+        if (setAside.length){ for (const p of setAside) Recovery.add({kind: 'set-aside', file: 'habits.json', id: p.id, field: 'habit', mine: p});
+          toast(`${setAside.length} edit(s) to habits that are not in your repo were kept in Settings → Recovery`); }
+        this.saveLocalState();
+        Sync.ok('habits');
+        return n;
+      } catch (e) { Sync.fail('habits', e); throw e; }
+      finally { this._pushing = null; }
+    });
+    return this._pushing;
   }
 };
 
 /* ---------- daily log: food & calories, workout sets, work, weight → log.json in the private repo ---------- */
 // log.json: { goals:{kcal,protein}, workTypes:[…], foods:[{id,name,kcal,protein,unit}], days:{ "YYYY-MM-DD": {
 //   food:[{name,kcal,protein,qty,unit}], workout:[{name,sets:[{reps,kg}]}], work:{type,hours,focus,notes}, weight } } }
+// The app owns food/workout/work/weight of a day and sends only the fields an edit changed (sync.js dayPatch); health
+// (Apple Health), session (Trainerize) and anything else on the day are never overwritten by an app edit.
 const WORK_TYPES = ['Office', 'WFH', 'Travel', 'Leave', 'Weekend'];
-const APP_FIELDS = ['food', 'workout', 'work', 'weight'];
-const Log = {
-  data: LS.get('ht.log', {}),
-  ops: LS.get('ht.logOps', []),            // changes not yet uploaded
-  syncErr: null,
-  norm(d){ d = d && typeof d === 'object' ? d : {}; d.goals ??= {}; d.foods ??= []; d.days ??= {}; return d; },
-  _apply(d, ops){
-    d = this.norm(d);
-    for (const o of ops){
-      if ('day' in o){
-        // the app owns these fields; anything else on the day (health from the Shortcut, Trainerize session) is kept
-        const kept = Object.fromEntries(Object.entries(d.days[o.k] || {}).filter(([f]) => !APP_FIELDS.includes(f)));
-        const next = {...kept, ...Object.fromEntries(Object.entries(o.day || {}).filter(([f]) => APP_FIELDS.includes(f)))};
-        if (Object.keys(next).length) d.days[o.k] = next; else delete d.days[o.k];
-      }
-      if ('session' in o){                 // workout session details (Trainerize import); null removes
-        const day = d.days[o.k] ||= {};
-        if (o.session) day.session = o.session; else delete day.session;
-        if (!Object.keys(day).length) delete d.days[o.k];
-      }
-      if (o.health){                       // numbers typed in the app (e.g. a ride); merged into the Shortcut's health
-        const day = d.days[o.k] ||= {};
-        day.health = {...(day.health || {}), ...o.health};
-        for (const [f, v] of Object.entries(day.health)) if (v == null) delete day.health[f];
-      }
-      if (o.food) upsert(d.foods, o.food);
-      if (o.foodDel) d.foods = d.foods.filter(f => f.id !== o.foodDel);
-      if (o.goals) d.goals = {...d.goals, ...o.goals};
-    }
-    return d;
-  },
+const Log = Object.assign(remoteStore({name: 'log', path: 'log.json', key: 'ht.log', empty: () => SY.normLog({}),
+  apply: (d, ops, conflicts) => SY.applyLogOps(d, ops, conflicts), label: ops => `Log: ${ops.length} change(s)`}), {
+  norm: SY.normLog,
   day(k){ return this.norm(this.data).days[k] || {}; },
   goals(){ return this.norm(this.data).goals; },
   foods(){ return this.norm(this.data).foods; },
-  change(op){
-    this.data = this._apply(this.data, [op]); LS.set('ht.log', this.data);
-    if (GH.on()){ this.ops.push(op); LS.set('ht.logOps', this.ops); clearTimeout(this._t); this._t = setTimeout(() => this.flush(), 1200); }
-  },
   editDay(k, fn){
-    const d = structuredClone(this.day(k)); fn(d);
-    if (!d.food?.length) delete d.food;
-    if (!d.workout?.length) delete d.workout;
-    if (d.work && !Object.values(d.work).some(v => v !== '' && v != null)) delete d.work;
-    if (d.weight == null || d.weight === '') delete d.weight;
-    this.change({k, day: d});
-  },
-  async pull(){
-    if (!GH.on()) return;
-    try { const {data} = await GH.get('log.json', GH.dataRepo()); this.data = this._apply(data, this.ops); LS.set('ht.log', this.data); }
-    catch (e) { this.syncErr = e.message; }
-    if (this.ops.length) this.flush();
-  },
-  async flush(){
-    if (!GH.on() || !this.ops.length || this._busy) return;
-    this._busy = true;
-    const ops = this.ops.slice();
-    try {
-      const remote = await GH.apply('log.json', d => this._apply(d, ops), `Log: ${ops.length} change(s)`, GH.dataRepo());
-      this.ops = this.ops.slice(ops.length); LS.set('ht.logOps', this.ops);
-      this.data = this._apply(remote, this.ops); LS.set('ht.log', this.data); this.syncErr = null;
-    } catch (e) { this.syncErr = e.message; toast('Log saved on this device; sync failed: ' + e.message); }
-    finally { this._busy = false; if (this.ops.length && !this.syncErr) setTimeout(() => this.flush(), 1200); }
+    const before = structuredClone(this.day(k)), d = structuredClone(before); fn(d);
+    const p = SY.dayPatch(before, d);
+    if (p) this.change({k, ...p});
   },
   exercises(){
     const n = new Map();
@@ -936,54 +983,181 @@ const Log = {
     const wd = parseKey(k).getDay();
     return days.find(([d]) => parseKey(d).getDay() === wd) || days[0] || null;
   }
-};
+});
 /* ---------- food.json & weight.json in the private repo (schema and checks: food.js) ---------- */
-function fileStore(path, key, norm, apply, label){
-  const run = (d, ops) => ops.reduce((x, op) => { try { return apply(x, op); } catch (e) { console.warn(path, e.message, op); return x; } }, norm(d));
-  return {
-    data: norm(LS.get(key, null)), ops: LS.get(key + 'Ops', []), syncErr: null,
-    change(op){
-      this.data = apply(norm(structuredClone(this.data)), op); LS.set(key, this.data);       // throws on an invalid entry: nothing is queued
-      if (GH.on()){ this.ops.push(op); LS.set(key + 'Ops', this.ops); clearTimeout(this._t); this._t = setTimeout(() => this.flush(), 1200); }
-    },
-    async pull(){
-      if (!GH.on()) return;
-      const gen = this._gen;            // a save that finishes while this read is in flight makes the read stale: drop it
-      try { const {data} = await GH.get(path, GH.dataRepo()); if (gen === this._gen){ this.data = run(data, this.ops); LS.set(key, this.data); } this.syncErr = null; }
-      catch (e) { this.syncErr = e.message; }
-      if (this.ops.length) this.flush();
-    },
-    async flush(){
-      if (!GH.on() || !this.ops.length || this._busy) return;
-      this._busy = true;
-      const ops = this.ops.slice();
-      try {
-        const remote = await GH.apply(path, d => run(d, ops), label(ops), GH.dataRepo());
-        this.ops = this.ops.slice(ops.length); LS.set(key + 'Ops', this.ops); this._gen = (this._gen || 0) + 1;
-        this.data = run(remote, this.ops); LS.set(key, this.data); this.syncErr = null;
-      } catch (e) { this.syncErr = e.message; toast(`${path} saved on this device; sync failed: ${e.message}`); }
-      finally { this._busy = false; if (this.ops.length && !this.syncErr) setTimeout(() => this.flush(), 1200); }
-    }
-  };
-}
-const Food = fileStore('food.json', 'ht.food', F.normFood, (d, op) => {
-  if (op.add) F.addFoodEntry(d, op.add);
-  if (op.del) d.entries = d.entries.filter(e => e.id !== op.del);
-  if (op.targets){ for (const [k, v] of Object.entries(op.targets)) v == null ? delete d.targets[k] : d.targets[k] = v; }
-  if ('cut' in op){ if (op.cut) d.cut = op.cut; else delete d.cut; }
-  if ('currency' in op){ if (op.currency) d.currency = op.currency; else delete d.currency; }
-  if (op.day){ const {date, ...v} = op.day, x = clean({...(d.days[date] || {}), ...v}); if (Object.keys(x).length) d.days[date] = x; else delete d.days[date]; }
-  if (op.meal){ const i = d.meals.findIndex(m => m.id === op.meal.id); i >= 0 ? d.meals[i] = op.meal : d.meals.push(op.meal); }
-  if (op.mealDel) d.meals = d.meals.filter(m => m.id !== op.mealDel);
-  return d;
-}, ops => ops.length === 1 && ops[0].add ? `Food: ${ops[0].add.date} ${ops[0].add.meal} – ${ops[0].add.items.map(i => i.name).join(', ')} (app)`
+const Food = remoteStore({name: 'food', path: 'food.json', key: 'ht.food', empty: () => F.normFood(null),
+  apply: (d, ops) => ops.reduce((x, op) => SY.applyFoodOp(x, op), F.normFood(d)),
+  label: ops => ops.length === 1 && ops[0].add ? `Food: ${ops[0].add.date} ${ops[0].add.meal} – ${ops[0].add.items.map(i => i.name).join(', ')} (app)`
   : ops.length === 1 && ops[0].targets ? 'Food: targets (app)' : ops.length === 1 && ops[0].day ? `Food: ${ops[0].day.date} day note (app)`
-  : ops.length === 1 && 'cut' in ops[0] ? 'Food: cut settings (app)' : `Food: ${ops.length} change(s) (app)`);
-const Weight = fileStore('weight.json', 'ht.weight', F.normWeight, (d, op) => {
-  if (op.set) F.setWeightEntry(d, op.set);
-  if (op.del) d.entries = d.entries.filter(e => e.date !== op.del);
-  return d;
-}, ops => ops.length === 1 && ops[0].set ? `Weight: ${ops[0].set.date} ${ops[0].set.kg} kg (app)` : `Weight: ${ops.length} change(s) (app)`);
+  : ops.length === 1 && 'cut' in ops[0] ? 'Food: cut settings (app)' : `Food: ${ops.length} change(s) (app)`});
+const Weight = remoteStore({name: 'weight', path: 'weight.json', key: 'ht.weight', empty: () => F.normWeight(null),
+  apply: (d, ops) => ops.reduce((x, op) => SY.applyWeightOp(x, op), F.normWeight(d)),
+  label: ops => ops.length === 1 && (ops[0].set || ops[0].patch) ? `Weight: ${(ops[0].set || ops[0].patch).date} ${(ops[0].set || ops[0].patch).kg} kg (app)` : `Weight: ${ops.length} change(s) (app)`});
+const REMOTE_STORES = [Ticks, Restores, Snoozes, Log, Food, Weight];
+// everything this device holds (backups, recovery snapshots)
+function localState(){
+  return {file: Store.file, local: Store.local, checks: Ticks.data, restores: Restores.data, snoozes: Snoozes.data,
+    log: Log.data, food: Food.data, weight: Weight.data, queues: Object.fromEntries(REMOTE_STORES.map(s => [s.name, s.q.list()]))};
+}
+const APP_VERSION = '2026.12-stability';
+// one row per file: what synced, what failed and why, what waits
+function syncStatusRows(){
+  const st = Sync.stores(), o = Sync.overall();
+  const head = `<div class="row"><span class="grow"><b>${o.state === 'synced' ? '✅' : ['failed', 'partial', 'auth'].includes(o.state) ? '⚠️' : '⏳'} ${esc(o.text)}</b><small>${esc(GH.dataRepo())} (private)${LS.get('ht.lastSync', 0) ? ' · last synced ' + new Date(LS.get('ht.lastSync')).toLocaleString() : ''}</small></span></div>`;
+  const rows = Object.entries(st).filter(([, x]) => x.state !== 'synced' || x.pending).map(([n, x]) =>
+    `<div class="row"><span class="grow">${esc(STORE_LABELS[n] || n)}<small>${x.state === 'failed' || x.state === 'auth' ? '⚠️ ' + esc(x.error || 'failed') : x.state === 'syncing' ? 'syncing…' : x.lastOk ? 'synced' : 'not synced yet'}${x.pending ? ` · ${x.pending} waiting` : ''}</small></span></div>`);
+  return head + rows.join('');
+}
+function recoverySection(){
+  const list = Recovery.list();
+  if (!list.length) return '';
+  const what = x => x.kind === 'snapshot' ? `📦 Snapshot ${x.reason ? '· ' + esc(x.reason) : ''}`
+    : x.kind === 'conflict' ? `↔️ ${esc(x.file)} ${esc(x.date || '')} ${esc(x.field || '')}: the other version`
+    : x.kind === 'rejected' ? `⛔ ${esc(x.file)}: a change that failed checks (${esc(x.error || '')})`
+    : `🗂 ${esc(x.file || '')} ${esc(x.field || '')} ${esc(x.id || '')}: set aside`;
+  return `<div class="section"><h3>Recovery</h3><div class="card">${list.slice(0, 30).map(x => `<div class="row"><span class="grow">${what(x)}<small>${new Date(x.at).toLocaleString()}</small></span>
+      <a href="#" data-recovery="download" data-id="${esc(x.id)}">Save</a>${x.kind === 'snapshot' ? `&nbsp;·&nbsp;<a href="#" data-recovery="restore" data-id="${esc(x.id)}">Restore</a>` : ''}&nbsp;·&nbsp;<a href="#" data-recovery="dismiss" data-id="${esc(x.id)}">Dismiss</a></div>`).join('')}</div>
+    <p class="note">Nothing here is lost data: snapshots are taken before a first sync, a repo switch or a backup import, and when two devices changed the same thing, the version that didn't win is kept here. Save downloads it as a file.</p></div>`;
+}
+function recoveryAction(act, id){
+  const x = Recovery.list().find(y => y.id === id); if (!x) return;
+  if (act === 'dismiss'){ if (confirm('Remove this item from Recovery? Save it first if you may need it.')) { Recovery.remove(id); render(); } return; }
+  if (act === 'download'){
+    const body = x.kind === 'snapshot' ? {app: 'habit-rings', backupVersion: 2, exportedAt: x.at, data: x.data, metadata: {note: 'Recovery snapshot: ' + (x.reason || '')}} : x;
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], {type: 'application/json'}));
+    a.download = `habit-rings-recovery-${x.at.slice(0, 10)}-${x.kind}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); return;
+  }
+  if (act === 'restore' && x.kind === 'snapshot'){
+    if (!confirm('Merge this snapshot back in? Records this device is missing are added; nothing is removed.')) return;
+    const r = SY.readBackup({app: 'habit-rings', backupVersion: 2, data: x.data});
+    if (!r.ok) { toast(r.error); return; }
+    Recovery.snapshot('before restoring a snapshot');
+    const res = applyRestored(SY.restoreBackup(localState(), r.backup, 'merge'));
+    toast(`Snapshot merged${res.conflicts ? ` · ${res.conflicts} difference(s) kept in Recovery` : ''}`); render();
+  }
+}
+// put a restored state on this device and queue every difference for upload (as ordinary operations, so the repo's
+// own newer changes survive)
+function applyRestored({state, conflicts}){
+  for (const c of conflicts) Recovery.add({kind: 'conflict', source: 'backup', ...c});
+  const queueDiff = (store, before, after, toOps) => { for (const op of toOps(before ?? {}, after ?? {})) store.change(op); };
+  const setOps = (b, a) => { const ops = [];
+    for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) { const x = new Set(b[k] || []), y = new Set(a[k] || []);
+      for (const id of y) if (!x.has(id)) ops.push({k, id, on: true}); for (const id of x) if (!y.has(id)) ops.push({k, id, on: false}); }
+    return ops; };
+  queueDiff(Ticks, Ticks.data, state.checks, setOps);
+  queueDiff(Restores, Restores.data, state.restores, setOps);
+  queueDiff(Snoozes, Snoozes.data, state.snoozes, (b, a) => { const ops = [];
+    for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) for (const id of new Set([...Object.keys(b[k] || {}), ...Object.keys(a[k] || {})]))
+      if ((b[k]?.[id] ?? null) !== (a[k]?.[id] ?? null)) ops.push({k, id, part: a[k]?.[id] ?? null});
+    return ops; });
+  queueDiff(Log, SY.normLog(structuredClone(Log.data)), SY.normLog(structuredClone(state.log)), (b, a) => { const ops = [];
+    for (const k of new Set([...Object.keys(b.days), ...Object.keys(a.days)])) {
+      const p = SY.dayPatch(b.days[k], a.days[k]); if (p) ops.push({k, ...p});
+      if (!SY.same(b.days[k]?.session, a.days[k]?.session)) ops.push({k, session: a.days[k]?.session ?? null});
+      const h = a.days[k]?.health; if (h && !SY.same(b.days[k]?.health, h)) ops.push({k, health: h});
+    }
+    for (const f of a.foods) if (!b.foods.some(x => SY.same(x, f))) ops.push({food: f});
+    if (!SY.same(a.goals, b.goals)) ops.push({goals: a.goals});
+    return ops; });
+  queueDiff(Food, F.normFood(structuredClone(Food.data)), F.normFood(structuredClone(state.food)), (b, a) => { const ops = [];
+    for (const e of a.entries) if (!b.entries.some(x => x.id === e.id)) ops.push({add: e});
+    for (const e of b.entries) if (!a.entries.some(x => x.id === e.id)) ops.push({del: e.id});
+    for (const m of a.meals) if (!SY.same(b.meals.find(x => x.id === m.id), m)) ops.push({meal: m});
+    if (!SY.same(a.targets, b.targets)) ops.push({targets: Object.fromEntries([...new Set([...Object.keys(b.targets), ...Object.keys(a.targets)])].map(k => [k, a.targets[k] ?? null]))});
+    for (const d of new Set([...Object.keys(b.days), ...Object.keys(a.days)])) if (!SY.same(b.days[d], a.days[d]))
+      ops.push({day: {date: d, ...Object.fromEntries([...new Set([...Object.keys(b.days[d] || {}), ...Object.keys(a.days[d] || {})])].map(k => [k, a.days[d]?.[k] ?? null]))}});
+    if (!SY.same(a.cut, b.cut)) ops.push({cut: a.cut ?? null});
+    if (!SY.same(a.currency, b.currency)) ops.push({currency: a.currency ?? null});
+    return ops; });
+  queueDiff(Weight, F.normWeight(structuredClone(Weight.data)), F.normWeight(structuredClone(state.weight)), (b, a) => { const ops = [];
+    for (const e of a.entries) if (!SY.same(b.entries.find(x => x.date === e.date), e)) ops.push({set: e});
+    for (const e of b.entries) if (!a.entries.some(x => x.date === e.date)) ops.push({del: e.date});
+    return ops; });
+  // habits and categories: as edits (patches), so habits.json keeps changes made elsewhere
+  for (const h of state.file?.habits || []) { const cur = Store.habits().find(x => x.id === h.id); if (!SY.same(cur, h)) Store._record('habits', h, !cur); }
+  for (const c of state.file?.categories || []) { const cur = Store.categories().find(x => x.id === c.id); if (!SY.same(cur, c)) Store._record('categories', c, !cur); }
+  for (const h of state.local?.habits || []) Store._record('habits', h, !Store.habits().some(x => x.id === h.id));
+  if (state.file?.settings) { const cur = Store.settings(), patch = {};
+    for (const [k, v] of Object.entries(state.file.settings)) if (!SY.same(cur[k], v)) patch[k] = v;
+    if (Object.keys(patch).length) Store.local.settings = SY.mergeSettings(Store.local.settings, patch); }
+  if (!GH.on() && state.file && !Store.file.habits?.length) Store.setFile(state.file, 'backup');
+  Store.saveLocalState();
+  if (GH.on()) flushAll();
+  return {conflicts: conflicts.length};
+}
+// another tab saved: pick up its data (queues are read from storage on every use already)
+window.addEventListener('storage', e => {
+  if (!e.key?.startsWith('ht.')) return;
+  for (const s of REMOTE_STORES) if (e.key === s.key) s.data = LS.get(s.key, null) ?? s.data;
+  if (e.key === 'ht.local') Store.local = {categories:[], habits:[], hidden:[], settings:{}, cdone:{}, ...LS.get('ht.local', {})};
+  if (e.key === 'ht.gh') GH.cfg = LS.get('ht.gh', null);
+  clearTimeout(window.__storageRender); window.__storageRender = setTimeout(() => render(), 150);
+});
+window.addEventListener('online', () => { if (GH.on()) flushAll(); });
+async function flushAll(){
+  await Promise.all(REMOTE_STORES.map(s => s.flush()));
+  if (GH.on() && Store.pendingCount()) { try { await Store.pushPending(); } catch {} }
+}
+
+/* ---------- first sync with a repo (P0-02): merge this device's data with the repo's, record by record ----------
+   A snapshot is kept first. Each file is merged on its own: one that can't be read stays pending and is retried on
+   the next load; it is never treated as empty. The device counts as synced with the repo once every file merged. */
+const RECONCILE = {ticks: SY.reconcileSets, restores: SY.reconcileSets, snoozes: SY.reconcileSnoozes, log: SY.reconcileLog, food: SY.reconcileFood, weight: SY.reconcileWeight};
+async function firstSync(){
+  const pending = new Set(LS.get('ht.firstSyncPending', []));
+  const sampleIds = LS.get('ht.sampleIds', null);
+  let added = 0, conflicts = 0;
+  for (const s of REMOTE_STORES.filter(x => pending.has(x.name))){
+    Sync.begin(s.name);
+    try {
+      let local = structuredClone(s.data);
+      if (s.name === 'ticks' && sampleIds){                  // ticks on the demo list's habits stay on this device
+        const demo = {};
+        for (const [k, ids] of Object.entries(local)) { const d = ids.filter(id => sampleIds.includes(id)); if (d.length) demo[k] = d; local[k] = ids.filter(id => !sampleIds.includes(id)); if (!local[k].length) delete local[k]; }
+        if (Object.keys(demo).length) Recovery.add({kind: 'set-aside', file: 'checks.json', field: 'demo ticks', mine: demo});
+      }
+      let result;
+      await Sync.lock(s.path, async () => {
+        const remote = await GH.apply(s.path, d => { result = RECONCILE[s.name](local, d); return result.added ? result.merged : false; },
+          `First sync: records from this device`, GH.dataRepo());
+        s.data = result.added ? result.merged : (remote ?? s.data);
+        if (!result.added && remote == null) s.data = result.merged;
+      });
+      LS.set(s.key, s.data);
+      s.q.clear();                                            // its changes are in the merged data now
+      added += result.added; conflicts += result.conflicts.length;
+      for (const c of result.conflicts) Recovery.add({kind: 'conflict', source: 'first sync', ...c});
+      pending.delete(s.name); LS.set('ht.firstSyncPending', [...pending]);
+      Sync.ok(s.name);
+    } catch (e) { Sync.fail(s.name, e); }
+  }
+  if (!pending.size){ LS.set('ht.firstSyncPending', null); LS.set('ht.sampleIds', null); }
+  return {added, conflicts, left: pending.size};
+}
+// connect this device to a repo: a different repo than before starts clean (its data never mixes with the old one's)
+async function connectRepo(repo, token){
+  const prev = GH.cfg;
+  GH.cfg = {repo, token};
+  try { await GH.get(); } catch (e) { GH.cfg = prev; throw e; }
+  const before = LS.get('ht.syncRepo', null);
+  if (before && before !== repo){
+    Recovery.snapshot(`before switching from ${before} to ${repo}`);
+    for (const s of REMOTE_STORES) s.reset();
+    LS.set('ht.fileCache', null);
+    Store.local = {categories:[], habits:[], hidden:[], settings:{}, cdone:{}}; Store.saveLocalState();
+  }
+  const first = before !== repo;
+  if (first){
+    Recovery.snapshot('before the first sync with ' + repo);
+    if (LS.get('ht.fileSource', null) === 'sample') LS.set('ht.sampleIds', (Store.file.habits || []).map(h => h.id));
+    LS.set('ht.firstSyncPending', REMOTE_STORES.map(s => s.name));
+  }
+  LS.set('ht.gh', GH.cfg);
+  LS.set('ht.syncRepo', repo);
+  await Store.load();
+  return {first, left: LS.get('ht.firstSyncPending', []).length};
+}
 // food from ticked habits (protein shakes, supplements: habit.food / category.food in habits.json)
 const habitFood = () => F.habitFoodEntries({habits: Store.habits(), categories: Store.categories()}, Store.checks, plannedOn, TODAY);
 const foodEntries = () => F.allFoodEntries(Food.data, Log.data, habitFood());
@@ -1769,8 +1943,8 @@ async function renderSettings(){
 
     <div class="section"><h3>Sync</h3>
       ${GH.on() ? `<div class="card">
-          <div class="row"><span class="grow"><b>${Store.syncErr ? '⚠️ Not syncing' : '✅ Habits & ticks syncing'}</b><small>${Store.syncErr ? esc(Store.syncErr) + ' — edit your token on GitHub and add that repo' : esc(GH.dataRepo()) + ' (private)' + (Store.ops.length ? ` · ${Store.ops.length} waiting` : '')}</small></span></div>
-          ${pending ? `<button class="row blue" id="pushPending">Upload ${pending} change(s) made on this device</button>` : ''}
+          ${syncStatusRows()}
+          ${pending || Sync.overall().pending ? `<button class="row blue" id="pushPending">Upload ${pending + REMOTE_STORES.reduce((n, s) => n + s.q.length, 0)} waiting change(s)</button>` : ''}
           <button class="row" id="disconnect" style="color:var(--danger)">Turn off sync on this device</button></div>
         <p class="note">Everything is stored privately in <code>${esc(GH.dataRepo())}</code>: habits (<code>habits.json</code>, the file your AI agents edit), ticks and reminder devices.</p>`
       : `<div class="card">
@@ -1789,7 +1963,8 @@ async function renderSettings(){
         <button class="row blue" id="exportBtn">Export backup (.json)</button>
         <button class="row blue" id="importBtn">Import backup…</button>
         <button class="row blue" id="reload">↻ Reload habits</button></div>
-      <p class="note">${GH.on() ? 'Your ticks are backed up to your private repo.' : 'Your daily ticks are saved on this device. Export a backup now and then.'}</p></div>`;
+      <p class="note">A backup has your habits, ticks, food, weight, workouts, streak restores and snoozes, and changes still waiting to upload. It never has your token, keys or calendar link. It is personal health data: keep it private.</p></div>
+    ${recoverySection()}`;
   if (!widgetCode) fetch('widget-loader.js', {cache: 'no-store'}).then(r => r.ok ? r.text() : null).then(t => { widgetCode = t; }).catch(() => {});
   if (!trainerizeCode) fetch('trainerize-loader.js', {cache: 'no-store'}).then(r => r.ok ? r.text() : null)
     .then(t => { trainerizeCode = t && t.replace(/const CODE_URL = '[^']*';/, `const CODE_URL = '${SITE_BASE}trainerize-sync.js';`); }).catch(() => {});
@@ -2104,7 +2279,10 @@ $('#syncBtn').addEventListener('click', async () => {
   const url = GH.on() && isIOS() ? syncShortcutsURL() : null;
   if (url){ toast('Syncing in Shortcuts… come back here when it’s done'); location.href = url; return; }
   const b = $('#syncBtn'); b.disabled = true;
-  try { await Store.load(); render(); toast(GH.on() ? 'Up to date' : 'Turn on Sync in Settings first'); } finally { b.disabled = false; }
+  try {
+    await Store.load(); await flushAll(); render();
+    toast(GH.on() ? Sync.overall().text : 'Turn on Sync in Settings first');
+  } finally { b.disabled = false; paintSyncState(); }
 });
 $('#chatBtn').addEventListener('click', async () => {
   // no API key: chat through the Claude app instead (uses the Claude subscription, no API billing)
@@ -2199,18 +2377,17 @@ $('#view-settings').addEventListener('click', async e => {
     const repo = $('#ghRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '');
     const token = $('#ghToken').value.trim();
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token){ toast('Enter the repo (owner/name) and a token'); return; }
-    GH.cfg = {repo, token};
+    const before = LS.get('ht.syncRepo', null);
+    if (before && before !== repo && !confirm(`This device synced with ${before} before. Its data will be kept in Settings → Recovery and the app will start from ${repo}'s data. Continue?`)) return;
     try {
-      await GH.get();
-      LS.set('ht.gh', GH.cfg);
-      await Store.load();
-      const n = await Store.pushPending();
-      toast('Sync is on ✓' + (n ? ` · uploaded ${n} change(s)` : ''));
-    } catch (err) { GH.cfg = null; toast('Could not connect: ' + err.message); }
+      const r = await connectRepo(repo, token);
+      let n = 0; try { n = await Store.pushPending(); } catch {}
+      toast(r.left ? `Sync is on · ${r.left} part(s) still merging, they retry on the next sync` : 'Sync is on ✓' + (n ? ` · uploaded ${n} change(s)` : ''));
+    } catch (err) { toast('Could not connect: ' + err.message); }
     return render();
   }
   if (e.target.closest('#pushPending')){
-    try { const n = await Store.pushPending(); toast(`Uploaded ${n} change(s) ✓`); } catch (err) { toast('Sync failed: ' + err.message); }
+    try { await flushAll(); toast(Sync.overall().text); } catch (err) { toast('Sync failed: ' + err.message); }
     return render();
   }
   if (e.target.closest('#disconnect')){
@@ -2218,18 +2395,34 @@ $('#view-settings').addEventListener('click', async e => {
     GH.cfg = null; LS.set('ht.gh', null); return render();
   }
   if (e.target.closest('#exportBtn')){
-    const blob = new Blob([JSON.stringify(Store.backup(), null, 2)], {type:'application/json'});
+    const blob = new Blob([JSON.stringify(SY.buildBackup(localState(), {appVersion: APP_VERSION, repo: GH.on() ? GH.dataRepo() : null}), null, 2)], {type:'application/json'});
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = `habit-rings-backup-${TODAY}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     return;
   }
   if (e.target.closest('#importBtn')) $('#importFile').click();
+  const rv = e.target.closest('[data-recovery]');
+  if (rv){ e.preventDefault(); return recoveryAction(rv.dataset.recovery, rv.dataset.id); }
 });
 $('#importFile').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return;
-  try { const b = JSON.parse(await file.text()); if (b.app !== 'habit-rings') throw 0; Store.importBackup(b); toast('Backup imported'); render(); }
-  catch { toast('That file is not a Habit Rings backup'); }
   e.target.value = '';
+  let parsed;
+  try { parsed = JSON.parse(await file.text()); } catch { toast('That file is not valid JSON'); return; }
+  const r = SY.readBackup(parsed);
+  if (!r.ok) { toast('Not imported: ' + r.error); return; }
+  const c = r.counts;
+  const lines = [`Backup from ${r.backup.exportedAt ? new Date(r.backup.exportedAt).toLocaleString() : 'an unknown date'}${r.legacy ? ' (older format: habits and ticks only)' : ''}:`,
+    `${c.habits} habits, ${c.categories} categories, ${c.ticks} ticks on ${c.tickDays} days`,
+    `${c.foodEntries} food entries, ${c.weighIns} weigh-ins, ${c.workouts} workout days, ${c.restores} streak restores`, '',
+    'OK = merge: add what this device is missing, keep what it has.', 'Cancel = choose replace or stop.'];
+  let mode = confirm(lines.join('\n')) ? 'merge' : null;
+  if (!mode && confirm('Replace instead? The backup\'s data replaces this device\'s for every part it contains. A snapshot of the current data is kept in Settings → Recovery.')) mode = 'replace';
+  if (!mode) return;
+  Recovery.snapshot('before importing a backup');
+  const res = applyRestored(SY.restoreBackup(localState(), r.backup, mode));
+  toast(`Backup ${mode === 'merge' ? 'merged' : 'restored'}${res.conflicts ? ` · ${res.conflicts} difference(s) kept in Recovery` : ''}${GH.on() ? ' · uploading' : ''}`);
+  render();
 });
 
 /* ---------- log events ---------- */
@@ -2332,8 +2525,8 @@ $('#view-food').addEventListener('change', e => {
     if (Log.day(sel).weight != null) Log.editDay(sel, d => { d.weight = null; });      // older weigh-in in log.json
     toast('Weight removed'); return renderFood();
   }
-  try { const prev = Weight.data.entries.find(x => x.date === sel) || {}, body = Object.fromEntries(['bodyFat', 'leanKg', 'bmi'].filter(f => prev[f] != null).map(f => [f, prev[f]]));
-    Weight.change({set: {date: sel, kg: r1(kg), ...body, ...(sel === TODAY ? {time: nowHM()} : {}), source: 'app'}}); toast(`Weight ${r1(kg)} kg saved`); }
+  // only the weight (and time/source) change: body fat and lean mass from the scale stay, also ones synced meanwhile
+  try { Weight.change({patch: {date: sel, kg: r1(kg), ...(sel === TODAY ? {time: nowHM()} : {}), source: 'app'}}); toast(`Weight ${r1(kg)} kg saved`); }
   catch (err) { toast('Not saved: weight must be 20–400 kg'); }
   renderFood();
 });

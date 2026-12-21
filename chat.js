@@ -176,7 +176,7 @@ function makeRunner(ctx){
     async set_weight({date, kg, time}){
       if (!(kg >= 20 && kg <= 400)) throw new Error('weight looks wrong (20–400 kg)');
       const k = isDate(date) ? date : today();
-      Weight.change({set: {date: k, kg: Math.round(kg * 10) / 10, ...(/^\d{2}:\d{2}$/.test(time || '') ? {time} : k === today() ? {time: ctx.nowHM()} : {}), source: 'chat'}});
+      Weight.change({patch: {date: k, kg: Math.round(kg * 10) / 10, ...(/^\d{2}:\d{2}$/.test(time || '') ? {time} : k === today() ? {time: ctx.nowHM()} : {}), source: 'chat'}});
       return `Weight ${Math.round(kg * 10) / 10} kg saved for ${k}.`;
     }
   };
