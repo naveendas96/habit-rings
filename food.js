@@ -212,8 +212,13 @@ export function healthFoodEntries(log){
     const sum = meals.reduce((s, x) => s + x.kcal, 0);
     const byMeal = meals.length && Math.abs(sum - n.kcal) <= Math.max(5, n.kcal * 0.02);
     const name = x => `${(MEALS.find(m => m.id === mealAt(x.time)) || {}).name || 'Meal'} · ${x.time}`;
+    // best: each food by name, from the MyFitnessPal diary page (day.mfp), when it adds up to Health's total too
+    const diary = Array.isArray(day.mfp?.items) ? day.mfp.items.filter(x => x && x.name && isNum(x.kcal)) : [];
+    const dsum = diary.reduce((s, x) => s + x.kcal, 0);
+    const byFood = diary.length && Math.abs(dsum - n.kcal) <= Math.max(5, n.kcal * 0.02);
     out.push({id: `health-${date}`, date, time: null, meal: null, source: 'apple-health', legacy: true, fromHealth: true,
-      items: byMeal ? meals.map(x => ({name: name(x), portion: 'MyFitnessPal', ...macros(x)}))
+      items: byFood ? diary.map(x => ({name: String(x.name), portion: [x.meal, x.portion].filter(Boolean).join(' · '), ...macros(x)}))
+        : byMeal ? meals.map(x => ({name: name(x), portion: 'MyFitnessPal', ...macros(x)}))
         : [{name: 'MyFitnessPal (Apple Health)', portion: 'day total', ...macros(n)}]});
   }
   return out;

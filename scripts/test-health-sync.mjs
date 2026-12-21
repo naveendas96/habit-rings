@@ -7,7 +7,7 @@ const code = fs.readFileSync(new URL('../health-sync.js', import.meta.url), 'utf
 const pad = n => String(n).padStart(2, '0');
 const d = new Date(), TODAY = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
-async function run(param, files, local = {}){
+async function run(param, files, local = {}, opt = {}){
   const repo = Object.fromEntries(Object.entries(files).map(([k, v]) => [k, {sha: 's0', text: JSON.stringify(v)}]));
   let output = null;
   class Request {
@@ -26,15 +26,15 @@ async function run(param, files, local = {}){
     }
   }
   const g = {
-    Request, config: {runsInApp: false}, SITE: 'https://naveendas96.github.io/habit-rings/',
+    Request, config: {runsInApp: !!opt.inApp}, WebView: opt.WebView, SITE: 'https://naveendas96.github.io/habit-rings/',
     FileManager: {local: () => ({documentsDirectory: () => '/docs', joinPath: (a, b) => a + '/' + b,
       fileExists: f => f in local, readString: f => local[f], writeString: (f, v) => { local[f] = v; }})},
     args: {shortcutParameter: param, plainTexts: []},
-    Keychain: {contains: k => k === 'habit-rings-token', get: () => 'test-token'},
+    Keychain: {contains: k => k === 'habit-rings-token' || (opt.keys || []).includes(k), get: () => 'test-token', set: k => { (opt.keys ||= []).push(k); }},
     Script: {setShortcutOutput: m => { output = m; }, complete(){}},
     Data: {fromBase64String: b64 => ({toRawString: () => Buffer.from(b64, 'base64').toString('utf8')}),
            fromString: s => ({toBase64String: () => Buffer.from(s, 'utf8').toString('base64')})},
-    Alert: class { addAction(){} present(){} }
+    Alert: class { addAction(){} addCancelAction(){} present(){ return 0; } }
   };
   const fn = new (Object.getPrototypeOf(async function(){}).constructor)(...Object.keys(g), code);
   await fn(...Object.values(g));
@@ -137,4 +137,34 @@ assert.equal(r.files['weight.json'].entries.length, 2);
   assert.deepEqual(again.files['log.json'], r.files['log.json'], 'unchanged meals: no commit');
   const old = await run({kcal: `${TODAY}=1000`, protein: `${TODAY}=80`}, {'habits.json': habits, 'log.json': r.files['log.json']});
   assert.equal(old.files['log.json'].days[TODAY].nutrition.meals.length, 2, 'an older shortcut (no meals) keeps them'); }
+// 13. MyFitnessPal diary: food names read from the diary page (fake web view running mfpPage on a fake document)
+{ const page = (rows) => ({querySelectorAll: () => rows}), td = (t, mv) => ({textContent: t, querySelector: q => q === 'a' ? null : (mv ? {textContent: mv} : null)});
+  const row = (cells, cls = '') => ({className: cls, cells, querySelectorAll: () => cells, querySelector: () => cells[0], nextElementSibling: null, textContent: cells[0]?.textContent});
+  const diary = {
+    [TODAY]: () => { const h1 = row([td('Breakfast'), td('Calories'), td('Carbs'), td('Fat'), td('Protein')], 'meal_header');
+      const a = row([td('Eggs - Whole, 2 large'), td('143'), td('1', '1'), td('10', '10'), td('12.6', '12.6')]);
+      const b = row([td('Toast'), td('1,200'), td('20'), td('2'), td('4')]); const end = row([td('Add Food')], 'bottom');
+      h1.nextElementSibling = a; a.nextElementSibling = b; b.nextElementSibling = end; return [h1]; },
+    empty: () => { const h = row([td('Breakfast'), td('Calories')], 'meal_header'); h.nextElementSibling = row([td('Add Food')], 'bottom'); return [h]; }};
+  let signedIn = true;
+  class WebView { async loadURL(u){ this.date = new URL(u).searchParams.get('date'); }
+    async evaluateJavaScript(js){ const fn = new Function('document', 'location', 'return ' + js);
+      return fn(page(signedIn ? (diary[this.date] || diary.empty)() : []), {href: 'x'}); }
+    async present(){} }
+  const food = {kcal: `${TODAY}=1343`, mealKcal: `${TODAY} 08:15=1343`};
+  r = await run(food, {'habits.json': habits, 'log.json': {days: {}}}, {}, {WebView, keys: ['habit-rings-mfp']});
+  assert.deepEqual(r.files['log.json'].days[TODAY].mfp.items, [
+    {meal: 'Breakfast', name: 'Eggs - Whole', portion: '2 large', kcal: 143, protein: 12.6, carbs: 1, fat: 10},
+    {meal: 'Breakfast', name: 'Toast', kcal: 1200, protein: 4, carbs: 20, fat: 2}]);
+  assert.equal(r.files['log.json'].days[TODAY].nutrition.kcal, 1343, 'Health totals kept');
+  assert.equal(r.files['log.json'].days[Y], undefined, 'an empty day adds nothing'); assert.match(r.output, /2 MyFitnessPal items/);
+  const off = await run(food, {'habits.json': habits, 'log.json': {days: {}}}, {}, {WebView});
+  assert.equal(off.files['log.json'].days[TODAY].mfp, undefined, 'not turned on: the diary is not read');
+  signedIn = false;
+  const out = await run(food, {'habits.json': habits, 'log.json': {days: {}}}, {}, {WebView, keys: ['habit-rings-mfp']});
+  assert.match(out.output, /MyFitnessPal signed out/); assert.equal(out.files['log.json'].days[TODAY].nutrition.kcal, 1343, 'Health still saved');
+  signedIn = true; const keys = [];
+  const setup = await run(undefined, {'habits.json': habits, 'log.json': {days: {}}}, {}, {WebView, keys, inApp: true});
+  assert.ok(keys.includes('habit-rings-mfp')); assert.match(setup.output, /MyFitnessPal connected ✓ 2 food items/);
+  assert.equal(setup.files['log.json'].days[TODAY].mfp.items.length, 2); }
 console.log('health-sync (Scriptable) tests passed');
