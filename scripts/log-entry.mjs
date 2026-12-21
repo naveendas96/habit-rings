@@ -11,7 +11,7 @@
 // Food entry: id and meal may be left out (id is made from date+time, meal from the time of day).
 import fs from 'node:fs';
 import path from 'node:path';
-import { plannedOn } from '../core.js';
+import { plannedOn, habitOn } from '../core.js';
 import { habitFoodEntries,
   normFood, normWeight, addFoodEntry, setWeightEntry, checkFoodEntry, checkWeightEntry, checkFoodFile, checkWeightFile,
   mealAt, newFoodId, allFoodEntries, sumTotals, targetsOf, emptyFood, emptyWeight, MACROS, r1,
@@ -47,7 +47,7 @@ if (cmd === 'food'){
   const log = readJSON(path.join(path.dirname(file), 'log.json'), {});
   const weight = readJSON(path.join(path.dirname(file), 'weight.json'), null);
   const habitsFile = readJSON(path.join(path.dirname(file), 'habits.json'), {}), checks = readJSON(path.join(path.dirname(file), 'checks.json'), {});
-  const day = sumTotals(allFoodEntries(food, log, habitFoodEntries(habitsFile, {[e.date]: checks[e.date] || []}, plannedOn, e.date)).filter(x => x.date === e.date));
+  const day = sumTotals(allFoodEntries(food, log, habitFoodEntries(habitsFile, {[e.date]: checks[e.date] || []}, plannedOn, e.date, habitOn)).filter(x => x.date === e.date));
   const goal = targetsOf(food, log, weightOn(weightSeries(weight, log), e.date), e.date), st = dayStatus(day, goal), cd = cutDay(food, e.date);
   const fmt = m => `${m === 'kcal' ? Math.round(day[m]) : r1(day[m])}${goal[m] ? '/' + goal[m] : ''} ${m === 'kcal' ? 'kcal' : 'g ' + m}`;
   console.log(`✓ added ${e.id} (${e.meal}, ${e.items.length} item${e.items.length > 1 ? 's' : ''}). ${e.date}${cd && !cd.done ? ` (cut day ${cd.n}/${cd.of})` : ''}: ${MACROS.map(fmt).join(' · ')}`);

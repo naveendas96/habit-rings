@@ -553,7 +553,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 import {
   VAPID_PUBLIC_KEY, WEEK, PARTS, ANYTIME, CYCLES, keyOf, parseKey, addDays, weekStart, monthStart, monthEnd,
   daysBetween, shortDate, routines, partOf, leadOf, graceOf, cycleAt, nextCycle, cyclesBetween,
-  kind, isGoal, isCycle, active, scheduled, plannedOn, repeatLabel, onInterval, partOn, laterParts, isBonus, bonusOn, bonusPoints,
+  kind, isGoal, isCycle, active, habitOn, withHistory, scheduled, plannedOn, repeatLabel, onInterval, partOn, laterParts, isBonus, bonusOn, bonusPoints,
   currentStreak, bestStreak as bestStreakOf, restoreRules, restoreLedger, ruleLabel, lastMissed, restDay, RING_THEMES, DEFAULT_RING_THEME, ringColor
 } from './core.js';
 import * as F from './food.js';
@@ -877,7 +877,7 @@ const Store = {
   },
   async saveHabit(h, msg){
     const prev = this.habits().find(x => x.id === h.id);
-    const next = h;
+    const next = prev ? withHistory(prev, h, TODAY) : h;               // schedule history: past days keep their old rules
     if (!this._record('habits', next, !prev)) { toast('Could not save on this device (storage full?)'); return 'failed'; }
     if (!GH.on()) return 'local';
     try { await this.pushPending(msg); return 'synced'; }
@@ -1159,7 +1159,7 @@ async function connectRepo(repo, token){
   return {first, left: LS.get('ht.firstSyncPending', []).length};
 }
 // food from ticked habits (protein shakes, supplements: habit.food / category.food in habits.json)
-const habitFood = () => F.habitFoodEntries({habits: Store.habits(), categories: Store.categories()}, Store.checks, plannedOn, TODAY);
+const habitFood = () => F.habitFoodEntries({habits: Store.habits(), categories: Store.categories()}, Store.checks, plannedOn, TODAY, habitOn);
 const foodEntries = () => F.allFoodEntries(Food.data, Log.data, habitFood());
 const foodTargets = (k = sel > TODAY ? TODAY : sel) => F.targetsOf(Food.data, Log.data, F.weightOn(weightSeries(), k), k);
 const money = n => (Food.data.currency || '₹') + Math.round(n).toLocaleString();
@@ -1172,11 +1172,12 @@ const r1 = x => Math.round(x * 10) / 10;
 
 /* ---------- app-side stats (need ticks) ---------- */
 function goalProgress(h, k){
-  const weekly = kind(h) === 'weekly';
+  const v = habitOn(h, k);                        // the goal as it was then (e.g. 3× a week before it became 4×)
+  const weekly = kind(v) === 'weekly';
   const s = weekly ? weekStart(k) : monthStart(k), e = weekly ? addDays(s, 6) : monthEnd(s);
   let done = 0;
   for (let d = s; d <= e; d = addDays(d, 1)) if (active(h, d) && Store.isDone(d, h.id)) done++;
-  return {done, target: weekly ? h.perWeek : h.perMonth, weekly};
+  return {done, target: weekly ? v.perWeek : v.perMonth, weekly};
 }
 function goalHistory(h, periods = 8){
   let met = 0, tot = 0, k = TODAY;
@@ -1201,7 +1202,7 @@ function dayStats(k){
   const by = {}; let done = 0, total = 0;
   for (const h of Store.habits()){
     if (!scheduled(h, k)) continue;
-    const c = by[Store.cat(h.category).id] ??= {done:0, total:0};
+    const c = by[Store.cat(habitOn(h, k).category).id] ??= {done:0, total:0};      // its category on that day
     c.total++; total++;
     if (Store.isDone(k, h.id)){ c.done++; done++; }
   }
@@ -1212,7 +1213,7 @@ function rangeStats(endKey, n, filter = () => true){
   for (let i = 0; i < n; i++){
     const k = addDays(endKey, -i);
     for (const h of Store.habits()){
-      if (!filter(h) || !scheduled(h, k)) continue;
+      if (!filter(habitOn(h, k)) || !scheduled(h, k)) continue;
       const ok = Store.isDone(k, h.id);
       if (k >= TODAY && !ok) continue;              // today isn't over: unticked = pending, not missed
       total++; if (ok) done++;
@@ -1335,7 +1336,7 @@ function renderToday(center){
   const st = dayStats(sel);
   renderRings(st);
   const future = sel > TODAY;
-  const all = Store.habits();
+  const all = Store.habits().map(h => sel < TODAY ? habitOn(h, sel) : h);     // a past day shows the rules of that day
   let html = '';
 
   // 1. recurring tasks whose window is open on this day

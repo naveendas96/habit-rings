@@ -69,6 +69,7 @@ function approxN(h, k){
 }
 // the cycle whose window [open, close] contains k, or null
 export function cycleAt(h, k){
+  h = habitOn(h, k);
   if (kind(h) !== 'cycle' || !h.due) return null;
   for (let n = approxN(h, k), i = 0; i < 400; n++, i++){
     const c = cycleObj(h, n);
@@ -80,6 +81,7 @@ export function cycleAt(h, k){
 }
 // the first cycle whose window has not closed by k
 export function nextCycle(h, k){
+  h = habitOn(h, k);
   if (kind(h) !== 'cycle' || !h.due) return null;
   for (let n = approxN(h, k), i = 0; i < 400; n++, i++){
     const c = cycleObj(h, n);
@@ -100,6 +102,46 @@ export function cyclesBetween(h, from, to){
   return out;
 }
 
+/* ---------- schedule history ----------
+   Changing a habit's schedule (days, interval, goal, cycle, category, food, bonus…) must not rewrite the past: a
+   habit moved from Mon/Wed/Fri to Tue/Thu keeps Mon/Wed/Fri for every day before the change, so old streaks,
+   rings, stats and food stay as they were. habits.json keeps the old rules in h.history, oldest first:
+     "history": [{"until": "2026-12-14", "days": ["mon","wed","fri"], "category": "health", ...}]
+   An entry holds every versioned field as it was up to and including `until` (null = the field was not set).
+   Habits without history (all older files) behave exactly as before. */
+export const VERSIONED = ['days', 'everyDays', 'anchor', 'monthDays', 'perWeek', 'perMonth', 'every', 'due', 'lead', 'grace',
+  'bonus', 'points', 'category', 'food', 'start', 'end'];
+// the habit as it was on day k (same object when nothing changed since)
+export function habitOn(h, k){
+  const hist = h && h.history;
+  if (!Array.isArray(hist) || !hist.length || !k) return h;
+  let e = null;
+  for (const x of hist) if (x && typeof x.until === 'string' && k <= x.until && (!e || x.until < e.until)) e = x;
+  if (!e) return h;
+  const v = {...h};
+  delete v.history;
+  for (const f of VERSIONED){ if (e[f] == null) delete v[f]; else v[f] = e[f]; }
+  return v;
+}
+const sameJSON = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// next = the edited habit, saved on day `effective` (today): if a versioned field changed, the old rules are kept
+// for the days before `effective`. Several edits on one day keep one entry (the rules as they were before that day).
+export function withHistory(old, next, effective){
+  const history = Array.isArray(old?.history) ? old.history.slice() : [];
+  const out = {...next}; delete out.history;
+  if (!old || !effective || VERSIONED.every(f => sameJSON(old[f], next[f]))) { if (history.length) out.history = history; return out; }
+  const until = addDays(effective, -1);
+  const last = history.reduce((m, x) => !m || x.until > m.until ? x : m, null);
+  const startedLater = old.start && old.start > until;      // the old rules never applied to any day
+  if (!startedLater && !(last && last.until >= until)){
+    const e = {until};
+    for (const f of VERSIONED) e[f] = old[f] ?? null;
+    history.push(e);
+  }
+  if (history.length) out.history = history.sort((a, b) => a.until.localeCompare(b.until));
+  return out;
+}
+
 /* ---------- habit kinds ---------- */
 // daily | days | interval (everyDays) | monthDates | weekly (perWeek goal) | monthlyGoal (perMonth goal) | cycle (every: week…year)
 export function kind(h){
@@ -113,7 +155,7 @@ export function kind(h){
 }
 export const isGoal = h => { const t = kind(h); return t === 'weekly' || t === 'monthlyGoal'; };
 export const isCycle = h => kind(h) === 'cycle';
-export const active = (h, k) => !(h.start && k < h.start) && !(h.end && k > h.end);
+export const active = (h, k) => { h = habitOn(h, k); return !(h.start && k < h.start) && !(h.end && k > h.end); };
 // nice-to-have habits (bonus: true): never missed, never in the rings; each tick earns points (default 1 ⭐)
 export const isBonus = h => !!h.bonus;
 export const bonusPoints = h => h.points > 0 ? h.points : 1;
@@ -122,11 +164,11 @@ export const bonusPoints = h => h.points > 0 ? h.points : 1;
    stats or reminders, never adds to a streak and never breaks one; a tick earns bonus points. */
 export const restDay = k => parseKey(k).getDay() === 0;
 // is it on the habit's own schedule on day k (Sundays included)? Food from ticked habits uses this.
-export const plannedOn = (h, k) => !isBonus(h) && onDay(h, k);
+export const plannedOn = (h, k) => { h = habitOn(h, k); return !isBonus(h) && onDay(h, k); };
 // does it count toward the daily rings on day k?
 export const scheduled = (h, k) => plannedOn(h, k) && !restDay(k);
 // is it on offer as nice to have on day k? (bonus habits, and every habit on a Sunday)
-export const bonusOn = (h, k) => onDay(h, k) && (isBonus(h) || restDay(k));
+export const bonusOn = (h, k) => { h = habitOn(h, k); return onDay(h, k) && (isBonus(h) || restDay(k)); };
 
 /* ---------- streaks ---------- */
 const streakOn = (h, k) => !restDay(k) && onDay(h, k);
@@ -193,6 +235,7 @@ export function bestStreak(h, today, isDone){
   return best;
 }
 function onDay(h, k){
+  h = habitOn(h, k);
   if (!active(h, k) || isGoal(h) || isCycle(h)) return false;
   const t = kind(h), d = parseKey(k);
   if (t === 'days') return h.days.includes(DAYS[d.getDay()]);
@@ -228,7 +271,7 @@ export function repeatLabel(h){
 /* ---------- one-day summary (widgets, native app) ---------- */
 // checks: { "YYYY-MM-DD": [habit ids] }   nowHHMM: "07:45" (to pick the next routine)   snoozes: see partOn
 export function daySummary(data, checks, k, nowHHMM = '00:00', snoozes = {}){
-  const habits = (data.habits || []).filter(h => h.name);
+  const habits = (data.habits || []).filter(h => h.name).map(h => habitOn(h, k));    // as they were on day k
   const cats = data.categories || [];
   const catOf = id => cats.find(c => c.id === id) || {id:'other', name:'Other', icon:'•', color:'#8e8e93'};
   const ticked = new Set((checks || {})[k] || []);
@@ -269,7 +312,7 @@ export function daySummary(data, checks, k, nowHHMM = '00:00', snoozes = {}){
 export const TASK_NUDGES = ['morning', 'afternoon', 'evening'];
 export function remindersFor(data, k, done = (h, due) => (h.done || []).includes(due), snoozes = {}){
   const s = data.settings || {}, out = [], open = [];
-  const habits = (data.habits || []).filter(h => h.name);
+  const habits = (data.habits || []).filter(h => h.name).map(h => habitOn(h, k));
   const slots = (s.taskNudges || TASK_NUDGES).map(id => routines(s).find(r => r.id === id)?.time).filter(Boolean);
   for (const r of routines(s)){
     if (!r.time || r.remind === false) continue;

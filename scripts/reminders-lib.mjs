@@ -6,7 +6,7 @@
 //     it is listed in `late` (a 9 am routine reminder at 3 pm is noise), the newest one per tag at most
 //   - every reminder has a stable id (its tag); an id already in state.sent is never sent again (safe re-runs)
 //   - a progress check that throws skips only itself, never the other reminders
-import { remindersFor, addDays, parseKey, plannedOn } from '../core.js';
+import { remindersFor, addDays, parseKey, plannedOn, habitOn } from '../core.js';
 import { progressReport, habitFoodEntries } from '../food.js';
 
 export const LOOKBACK_MS = 24 * 3600e3;
@@ -41,7 +41,7 @@ export function planReminders({data, snoozes = {}, checks = {}, log = {}, food =
     for (let k = from.slice(0, 10); k <= to.slice(0, 10); k = addDays(k, 1)) {
       const at = `${k}T${pAt}`; if (!(at > from && at <= to)) continue;
       try {
-        const P = progressReport({food, log, weight, extra: habitFoodEntries(data, checks, plannedOn, k), today: k});
+        const P = progressReport({food, log, weight, extra: habitFoodEntries(data, checks, plannedOn, k, habitOn), today: k});
         const warn = P.tips.find(x => x.level === 'warn') || P.tips[0];
         if (P.trend.plateau && !(next.plateauAt && next.plateauAt > addDays(k, -7))) {
           candidates.push({at, title: '⚠️ Weight plateau', body: P.tips[0]?.text || 'Your 7-day average has not dropped in 2 weeks.', tag: 'plateau-' + k});

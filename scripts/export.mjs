@@ -9,7 +9,7 @@ import ExcelJS from 'exceljs';
 import {
   kind, isGoal, isCycle, scheduled, plannedOn, isBonus, bonusOn, bonusPoints, partOf, repeatLabel, cyclesBetween, leadOf, CYCLES,
   addDays, weekStart, monthStart, DAYS, parseKey,
-  currentStreak, bestStreak, restoreRules, restoreLedger,
+  currentStreak, bestStreak, restoreRules, restoreLedger, habitOn,
 } from '../core.js';
 import { dailyTracker, progressReport, weightTrend, fatKg, habitFoodEntries, allFoodEntries, entryTotals, dailyTotals, targetsOf, weightSeries, withMovingAvg, checkFoodEntry, r1, weightOn, cutDay, cutWeeks, dayStatus, normFood } from '../food.js';
 
@@ -38,14 +38,14 @@ const pct = (d, t) => t ? Math.round(d / t * 1000) / 1000 : null;
 // one row per scheduled (daily-ring) habit per day
 const log = [];
 for (const k of days) for (const h of habits) if (scheduled(h, k))
-  log.push({date: k, weekday: DAYS[parseKey(k).getDay()], habit_id: h.id, habit: h.name, category: catName(h.category),
+  log.push({date: k, weekday: DAYS[parseKey(k).getDay()], habit_id: h.id, habit: h.name, category: catName(habitOn(h, k).category),   // category as it was that day
     routine: partOf(h), done: ticked(k, h.id) ? 1 : 0,
     status: ticked(k, h.id) ? 'done' : k === TODAY ? 'pending' : 'missed'});     // today isn't over until midnight
 
 // nice-to-have habits: one row per tick, never 'missed'
 const bonus = [];
 for (const k of days) for (const h of habits) if (bonusOn(h, k) && ticked(k, h.id))
-  bonus.push({date: k, weekday: DAYS[parseKey(k).getDay()], habit_id: h.id, habit: h.name, category: catName(h.category), points: bonusPoints(h)});
+  bonus.push({date: k, weekday: DAYS[parseKey(k).getDay()], habit_id: h.id, habit: h.name, category: catName(habitOn(h, k).category), points: bonusPoints(habitOn(h, k))});
 const pointsOn = k => bonus.filter(b => b.date === k).reduce((a, b) => a + b.points, 0);
 const pointsSince = k => bonus.filter(b => b.date >= k).reduce((a, b) => a + b.points, 0);
 
@@ -77,10 +77,11 @@ const habitStats = habits.filter(h => !isBonus(h)).map(h => {
 // weekly / monthly goals
 const goals = [];
 for (const h of habits.filter(isGoal)) {
-  const weekly = kind(h) === 'weekly', target = weekly ? h.perWeek : h.perMonth;
+  const weekly = kind(h) === 'weekly';
   const periods = [...new Set(days.filter(k => !(h.start && k < h.start) && !(h.end && k > h.end)).map(k => weekly ? weekStart(k) : monthStart(k)))];
   for (const p of periods) {
     const done = days.filter(k => (weekly ? weekStart(k) : monthStart(k)) === p && ticked(k, h.id)).length;
+    const v = habitOn(h, p), target = weekly ? v.perWeek : v.perMonth;      // the goal that applied in that period
     goals.push({period: weekly ? 'week of ' + p : p.slice(0, 7), habit_id: h.id, habit: h.name, category: catName(h.category),
       target, done, met: done >= target ? 1 : 0});
   }
@@ -105,7 +106,7 @@ const logDays = Object.entries(L.days || {}).filter(([k]) => k <= TODAY).sort((a
 const sets = [], work = [], healthRows = [];
 // food & weight: food.json / weight.json, with older log.json entries underneath (source 'legacy' / 'log')
 const targets = targetsOf(FOOD, L);
-const habitFood = habitFoodEntries(data, checks, plannedOn, TODAY);     // protein shakes & supplements ticked
+const habitFood = habitFoodEntries(data, checks, plannedOn, TODAY, habitOn);     // protein shakes & supplements ticked
 const foodEntries = allFoodEntries(FOOD, L, habitFood).filter(e => e.date <= TODAY), foodItems = [], foodRows = [];
 let skipped = 0;
 for (const e of foodEntries) {
