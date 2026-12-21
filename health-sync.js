@@ -10,6 +10,9 @@
 // {check: 1, input: "force"} (the app's ⟳ Sync button runs the shortcut with the text "force") always goes on.
 // Saves to the private data repo: days[date].health and days[date].nutrition in log.json, weigh-ins in weight.json, and
 // ticks habits that have a "health" goal in habits.json (e.g. "health": {"steps": 10000}) once a day's numbers reach it.
+// MyFitnessPal food names (optional): Apple Health only gets each meal's numbers, so with MyFitnessPal turned on (run this
+// script once in Scriptable and sign in there) the food run also reads your MyFitnessPal diary page for today and
+// yesterday → days[date].mfp = {items: [{meal, name, portion, kcal, protein, carbs, fat}], updated}.
 const SITE_URL = typeof SITE === 'string' && SITE ? SITE : 'https://naveendas96.github.io/habit-rings/';
 const DATA_REPO = (() => { const m = SITE_URL.match(/^https:\/\/([^.]+)\.github\.io\/([^/]+)/i); return m ? `${m[1]}/${m[2]}-data` : 'naveendas96/habit-rings-data'; })();
 const TOKEN_KEY = 'habit-rings-token';
@@ -17,6 +20,8 @@ const FIELDS = ['steps', 'activeKcal', 'restingKcal', 'exerciseMin', 'restingHR'
 const MACROS = ['kcal', 'protein', 'carbs', 'fat'];
 const BODY = ['bodyFat', 'leanKg', 'bmi'];
 const COOLDOWN_MIN = 30;
+const MFP_KEY = 'habit-rings-mfp';                    // set once you've signed in to MyFitnessPal here
+const MFP_DIARY = 'https://www.myfitnesspal.com/food/diary';
 // the shortcut asks Health for one day more than it keeps ("last 4 days" may start mid-day), so the oldest is dropped
 const KEEP_DAYS = {activity: 3, food: 7};
 
@@ -117,7 +122,8 @@ for (const f of BODY) {
   }
 }
 
-if (!Object.keys(health).length && !Object.keys(nutrition).length && !Object.keys(weighins).length && !Object.keys(bodyByDate).length && !unread.length) {
+const setup = config.runsInApp && args.shortcutParameter == null && !(args.plainTexts || []).length;   // opened in Scriptable
+if (!setup && !Object.keys(health).length && !Object.keys(nutrition).length && !Object.keys(weighins).length && !Object.keys(bodyByDate).length && !unread.length) {
   const food = MACROS.some(m => m in p || m + '7' in p);
   const got = JSON.stringify(args.shortcutParameter ?? args.plainTexts ?? null);
   await out(food ? 'No food in Apple Health for the last 7 days. Is your food app allowed to write Nutrition to Health?'
@@ -150,6 +156,83 @@ async function apply(path, fn, message){             // read → change → comm
   }
   throw new Error(path + ' kept changing');
 }
+// ---- MyFitnessPal diary: read in a web view that keeps your MyFitnessPal sign-in (this script never sees the password)
+// Runs inside the diary page; the same table python-myfitnesspal reads: tr.meal_header, then one row per food.
+function mfpPage(){
+  const heads = [...document.querySelectorAll('tr.meal_header')];
+  if (!heads.length) return JSON.stringify({signedIn: false, url: location.href});
+  const cols = [...heads[0].querySelectorAll('td')].slice(1).map(td => td.textContent.trim().toLowerCase());
+  const val = td => { const v = td && (td.querySelector('.macro-value') || td); const x = v ? parseFloat(v.textContent.replace(/[^0-9.\-]/g, '')) : NaN; return Number.isFinite(x) ? x : null; };
+  return JSON.stringify({signedIn: true, meals: heads.map(h => {
+    const td0 = h.querySelector('td'), items = [];
+    for (let r = h.nextElementSibling; r && !r.className; r = r.nextElementSibling) {
+      const tds = [...r.querySelectorAll('td')]; if (!tds.length) continue;
+      const name = ((tds[0].querySelector('a') || tds[0]).textContent || '').replace(/\s+/g, ' ').trim();
+      if (name) items.push({name, ...Object.fromEntries(cols.map((c, i) => [c, val(tds[i + 1])]))});
+    }
+    return {meal: (td0 ? td0.textContent : '').replace(/\s+/g, ' ').trim(), items};
+  })});
+}
+// page result → [{meal, name, portion, kcal, protein, carbs, fat}]; "Eggs - Whole, 2 large" → name "Eggs - Whole", portion "2 large"
+function mfpItems(page){
+  const r1 = x => x == null ? undefined : Math.round(x * 10) / 10, out = [];
+  for (const m of page.meals || []) for (const x of m.items || []) {
+    const kcal = x.calories ?? (x.kilojoules != null ? x.kilojoules / 4.184 : null);
+    if (kcal == null) continue;
+    const cut = x.name.match(/^(.*\S),\s*((?:\d|[½¼¾⅓]).*)$/);
+    const item = {meal: m.meal || 'Food', name: cut ? cut[1] : x.name, portion: cut ? cut[2] : undefined, kcal: Math.round(kcal),
+      protein: r1(x.protein), carbs: r1(x.carbohydrates ?? x.carbs), fat: r1(x.fat)};
+    out.push(Object.fromEntries(Object.entries(item).filter(([, v]) => v !== undefined)));
+  }
+  return out;
+}
+const mfpRead = async (wv, date) => { await wv.loadURL(`${MFP_DIARY}?date=${date}`); return JSON.parse(await wv.evaluateJavaScript(`(${mfpPage})()`)); };
+// read the diary for these dates and save what changed → {saved: [dates], items: count} or {signedIn: false}
+async function mfpSync(dates, wv = new WebView()){
+  const byDate = {};
+  for (const date of dates) {
+    const page = await mfpRead(wv, date);
+    if (!page.signedIn) return {signedIn: false};
+    byDate[date] = mfpItems(page);
+  }
+  let saved = [];
+  await apply('log.json', d => {
+    d = d || {}; d.days = d.days || {}; saved = [];
+    for (const [date, items] of Object.entries(byDate)) {
+      const day = d.days[date];
+      if (!day && !items.length) continue;
+      if (JSON.stringify(day?.mfp?.items || []) === JSON.stringify(items)) continue;
+      d.days[date] = {...(day || {}), mfp: {items, updated: stamp}}; saved.push(date);
+    }
+    return saved.length ? d : false;
+  }, `MyFitnessPal diary: ${Object.keys(byDate).join(', ')}`);
+  return {signedIn: true, saved, items: Object.values(byDate).reduce((s, x) => s + x.length, 0)};
+}
+const ymdOf = x => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+const daysBack = n => Array.from({length: n}, (_, i) => { const x = new Date(); x.setDate(x.getDate() - (n - 1 - i)); return ymdOf(x); });
+
+// opened in Scriptable: turn MyFitnessPal food names on (sign in once), or off
+if (setup) {
+  try {
+    const wv = new WebView();
+    let page = await mfpRead(wv, today);
+    if (!page.signedIn) {
+      const a = new Alert(); a.title = 'MyFitnessPal food names';
+      a.message = 'Apple Health only gets each meal\'s calories. To show what you ate, sign in to MyFitnessPal on the next page. When your food diary shows, tap Close (top left). The sign-in stays in Scriptable; your password is never saved by Habit Rings.';
+      a.addAction('Sign in'); a.addCancelAction('Not now');
+      if (await a.present() === -1) { await out('Run this from the Habit Rings Sync shortcut: it sends your Apple Health numbers here.'); Script.complete(); return; }
+      await wv.loadURL(MFP_DIARY); await wv.present(true);
+      page = await mfpRead(wv, today);
+    }
+    if (!page.signedIn) { await out('MyFitnessPal: not signed in yet. Run this script again to try once more.'); Script.complete(); return; }
+    Keychain.set(MFP_KEY, 'on');
+    const r = await mfpSync(daysBack(3), wv);
+    if (!r.signedIn) { await out('MyFitnessPal: signed out while reading. Run this script again.'); Script.complete(); return; }
+    await out(`MyFitnessPal connected ✓ ${r.items} food item${r.items === 1 ? '' : 's'} in the last 3 days${r.saved.length ? `, saved ${r.saved.join(', ')}` : ''}. Every sync now brings today's and yesterday's food names.`);
+  } catch (e) { await out('MyFitnessPal: ' + e.message); }
+  Script.complete(); return;
+}
+
 const same = (a, b, keys) => !!a && keys.every(k => a[k] === b[k]);
 const list = o => Object.keys(o).sort();
 
@@ -252,6 +335,14 @@ try {
     const nums = r => Object.entries(r).filter(([f, v]) => FIELDS.includes(f) && typeof v === 'number');
     const won = rules.find(r => nums(r).length && nums(r).every(([f, v]) => ((dayHealth[today] || health[today])[f] ?? -1) >= v));
     if (won) parts.push(`♻️ streak restore earned (${won.name || 'extra effort'})`);
+  }
+  // MyFitnessPal food names on the food run (never fails the Health sync)
+  if (Object.keys(nutrition).length && Keychain.contains(MFP_KEY)) {
+    try {
+      const r = await mfpSync(daysBack(2));
+      if (!r.signedIn) parts.push('MyFitnessPal signed out: run Habit Rings Health in Scriptable to sign in again');
+      else { changed.push(...r.saved); parts.push(`${r.items} MyFitnessPal item${r.items === 1 ? '' : 's'}`); }
+    } catch (e) { parts.push('MyFitnessPal items: ' + e.message); }
   }
   const days = [...new Set([...changed, ...newWeigh])].length;
   fm.writeString(lastRunFile, String(Date.now()));   // reached the data repo: start the 30-minute cooldown

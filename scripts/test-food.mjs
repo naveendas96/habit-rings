@@ -251,6 +251,14 @@ console.log('food tests passed');
   assert.deepEqual(d21.items.map(i => [i.name, i.kcal, i.protein]), [['Breakfast · 08:15', 400, 30], ['Lunch · 13:05', 600, 50]]);
   assert.equal(F.entryTotals(d21).kcal, 1000);
   assert.deepEqual(d20.items.map(i => i.kcal), [1500], 'meals that do not add up: day total');
+  // food by name from the MyFitnessPal diary page, when it adds up; else meals
+  ml.days['2026-12-21'].mfp = {items: [{meal: 'Breakfast', name: 'Eggs - Whole', portion: '2 large', kcal: 400, protein: 30},
+    {meal: 'Lunch', name: 'Chicken rice', kcal: 600, protein: 50}]};
+  const fd21 = F.healthFoodEntries(ml).find(e => e.date === '2026-12-21');
+  assert.deepEqual(fd21.items.map(i => [i.name, i.portion, i.kcal]), [['Eggs - Whole', 'Breakfast · 2 large', 400], ['Chicken rice', 'Lunch', 600]]);
+  assert.equal(F.entryTotals(fd21).kcal, 1000);
+  ml.days['2026-12-21'].mfp.items.pop();
+  assert.equal(F.healthFoodEntries(ml).find(e => e.date === '2026-12-21').items[0].name, 'Breakfast · 08:15', 'diary behind Health: meals');
   console.log('ok MyFitnessPal day totals');
 }
 
