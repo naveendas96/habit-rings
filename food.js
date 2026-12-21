@@ -194,12 +194,12 @@ export function legacyFoodEntries(log){
   return out;
 }
 // extra: entries made elsewhere, e.g. habitFoodEntries() below
-// On a day Apple Health has food (MyFitnessPal → Health → the Habit Rings Food shortcut → days[date].nutrition), that
-// day's total comes from it alone: food logged here and ticked shakes/supplements are left out so nothing counts twice
-// (log the shake in MyFitnessPal too).
+// On a day Apple Health has food (MyFitnessPal → Health → the sync shortcut → days[date].nutrition), that day's total
+// is MyFitnessPal's PLUS whatever you log here (a photo of something MyFitnessPal doesn't have). Only food from ticked
+// habits (shakes, supplements) is left out that day, since those are logged in MyFitnessPal and would count twice.
 export function allFoodEntries(food, log, extra = []){
   const fromHealth = healthFoodEntries(log), hd = new Set(fromHealth.map(e => e.date));
-  return sortEntries([...normFood(food).entries, ...legacyFoodEntries(log), ...extra].filter(e => !hd.has(e.date)).concat(fromHealth));
+  return sortEntries([...normFood(food).entries, ...legacyFoodEntries(log), ...extra].filter(e => !(e.fromHabit && hd.has(e.date))).concat(fromHealth));
 }
 export function healthFoodEntries(log){
   const out = [];
