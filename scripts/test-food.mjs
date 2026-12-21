@@ -258,7 +258,9 @@ console.log('food tests passed');
   assert.deepEqual(fd21.items.map(i => [i.name, i.portion, i.kcal]), [['Eggs - Whole', 'Breakfast · 2 large', 400], ['Chicken rice', 'Lunch', 600]]);
   assert.equal(F.entryTotals(fd21).kcal, 1000);
   ml.days['2026-12-21'].mfp.items.pop();
-  assert.equal(F.healthFoodEntries(ml).find(e => e.date === '2026-12-21').items[0].name, 'Breakfast · 08:15', 'diary behind Health: meals');
+  assert.equal(F.entryTotals(F.healthFoodEntries(ml).find(e => e.date === '2026-12-21')).kcal, 400, 'the diary wins over an older Health copy');
+  ml.days['2026-12-21'].mfp.items = [];
+  assert.equal(F.healthFoodEntries(ml).find(e => e.date === '2026-12-21').items[0].name, 'Breakfast · 08:15', 'no diary items: meals');
   console.log('ok MyFitnessPal day totals');
 }
 
