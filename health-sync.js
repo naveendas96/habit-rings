@@ -25,9 +25,24 @@ if (typeof p === 'string') {
 }
 p = p && typeof p === 'object' ? p : {};
 const k = /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') ? p.date : today;
+// Food from Apple Health (MyFitnessPal or any app that writes nutrition): the "Habit Rings Food" shortcut sends the last
+// 7 days as kcal7/protein7/carbs7/fat7 = "2026-12-20=1720;2026-12-21=1650" (one daily total per date), so a meal
+// logged late still reaches yesterday. Saved as days[date].nutrition in log.json; that day's food then comes from it.
+const NUTRI = {kcal: 'kcal7', protein: 'protein7', carbs: 'carbs7', fat: 'fat7'};
+const nutrition = {};
+for (const [m, key] of Object.entries(NUTRI)) for (const part of String(p[key] ?? '').split(/[;\n]/)) {
+  const [d, v] = part.split('=').map(x => x && x.trim()); const x = num(v);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d || '') || x == null || x < 0 || d > today) continue;
+  (nutrition[d] ??= {})[m] = m === 'kcal' ? Math.round(x) : Math.round(x * 10) / 10;
+}
+for (const d of Object.keys(nutrition)) if (!(nutrition[d].kcal > 0)) delete nutrition[d];
+const foodOnly = Object.values(NUTRI).some(f => f in p);
 const health = {};
 for (const f of FIELDS) { const v = num(p[f]); if (v != null) health[f] = f === 'restingHR' || f === 'steps' || /Kcal|Min$/.test(f) ? Math.round(v) : Math.round(v * 100) / 100; }
-if (!Object.keys(health).length && !num(p.weight)) {
+if (foodOnly) {
+  if (!Object.keys(nutrition).length) { await out('No food in Apple Health for the last 7 days. Is MyFitnessPal allowed to write Nutrition to Health?'); Script.complete(); return; }
+}
+else if (!Object.keys(health).length && !num(p.weight)) {
   const got = JSON.stringify(args.shortcutParameter ?? args.plainTexts ?? null);
   await out(config.runsInApp && got === 'null' ? 'Run this from the Habit Rings Health shortcut: it sends today’s Apple Health numbers here.'
     : `No numbers found. The shortcut sent: ${String(got).slice(0, 200)}`);
@@ -70,6 +85,26 @@ async function apply(path, fn, message){             // read → change → comm
     if (r.response.statusCode !== 409 && r.response.statusCode !== 422) throw new Error(`${path}: GitHub ${r.response.statusCode}`);
   }
   throw new Error(path + ' kept changing');
+}
+
+if (foodOnly) {
+  try {
+    const stamp = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    let changed = [];
+    await apply('log.json', d => {
+      d = d || {}; d.days = d.days || {}; changed = [];
+      for (const [date, n] of Object.entries(nutrition)) {
+        const day = d.days[date] = d.days[date] || {}, next = {...n, source: 'apple-health'};
+        const same = day.nutrition && ['kcal', 'protein', 'carbs', 'fat'].every(m => day.nutrition[m] === next[m]);
+        if (!same) { day.nutrition = {...next, updated: stamp}; changed.push(date); }
+      }
+      return changed.length ? d : false;
+    }, `Food (Apple Health): ${Object.keys(nutrition).sort().join(', ')}`);
+    const t = nutrition[today] || nutrition[Object.keys(nutrition).sort().at(-1)];
+    const td = nutrition[today] ? 'today' : Object.keys(nutrition).sort().at(-1);
+    await out(`Food saved for ${Object.keys(nutrition).length} day(s)${changed.length ? ` (${changed.length} updated)` : ', nothing new'}. ${td}: ${t.kcal.toLocaleString()} kcal${t.protein != null ? ` · ${t.protein} g protein` : ''}${t.carbs != null ? ` · ${t.carbs} g carbs` : ''}${t.fat != null ? ` · ${t.fat} g fat` : ''}`);
+  } catch (e) { await out('Habit Rings Food failed: ' + e.message); }
+  Script.complete(); return;
 }
 
 try {
