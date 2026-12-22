@@ -63,6 +63,7 @@ Agents log entries with `node scripts/log-entry.mjs food|weight|check …`, whic
 (`food.js`); see AGENTS.md. Older food and weight in `log.json` still show up and are exported, read-only.
 
 ## Code layout
+- `appearance.js`, `layouts.js`, `themes.css`: the six layouts and Settings → Appearance ([guide](docs/APPEARANCE.md)).
 - `core.js`: scheduling logic (cycles, routines, reminders), shared by the app and the scripts. Tests: `npm test`.
 - `food.js`: food & weight schema, checks, totals and averages, shared by the app, chat, the export and `scripts/log-entry.mjs`.
 

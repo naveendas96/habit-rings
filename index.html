@@ -12,6 +12,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <title>Habit Rings</title>
+<script src="appearance.js?v=1"></script>
 <style>
 :root{
   --bg:#f2f2f7; --card:#ffffff; --text:#000000; --muted:#8a8a8e; --line:rgba(60,60,67,.14);
@@ -45,7 +46,7 @@ a{color:var(--accent);text-decoration:none}
 h1{font-size:32px;line-height:1.1;margin:2px 0 0;font-weight:800;letter-spacing:-.6px}
 .actions{display:flex;gap:8px;align-items:center}
 .pill{border:0;background:var(--chip);color:var(--accent);border-radius:999px;padding:7px 12px;font-size:14px;font-weight:600}
-.iconbtn{width:36px;height:36px;border-radius:50%;border:0;background:var(--accent);color:#fff;
+.iconbtn{width:36px;height:36px;border-radius:50%;border:0;background:var(--accent);color:var(--on-accent,#fff);
   font-size:24px;line-height:36px;padding:0;display:grid;place-items:center}
 
 /* day strip */
@@ -70,6 +71,7 @@ h1{font-size:32px;line-height:1.1;margin:2px 0 0;font-weight:800;letter-spacing:
 .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none}
 .center b{font-size:30px;font-weight:800;letter-spacing:-.5px;font-variant-numeric:tabular-nums}
 .center span{font-size:12px;color:var(--muted);font-weight:600}
+#ringMore,#ringCenter:empty{display:none}
 .legend{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;margin-top:14px}
 .legend div{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
 .legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
@@ -94,7 +96,7 @@ h1{font-size:32px;line-height:1.1;margin:2px 0 0;font-weight:800;letter-spacing:
 .hname b{font-weight:500;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .habit.done .hname b{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--muted)}
 .hname small{color:var(--muted);font-size:12px;margin-top:2px}
-.streak{color:#ff9f0a;font-weight:600}
+.streak{color:var(--warn,#ff9f0a);font-weight:600}
 .met{color:var(--ok);font-weight:700}
 .more{border:0;background:none;color:var(--muted);width:36px;height:36px;border-radius:50%;font-size:20px;flex:0 0 36px}
 .locked{opacity:.55}
@@ -133,11 +135,11 @@ h1{font-size:32px;line-height:1.1;margin:2px 0 0;font-weight:800;letter-spacing:
 .row .chev{color:var(--muted);font-size:20px}
 .row.blue{color:var(--accent)}
 .row .badge{font-size:11px;font-weight:700;color:var(--muted);background:var(--chip);border-radius:6px;padding:2px 6px}
-.bigadd{width:100%;border:0;border-radius:14px;background:var(--accent);color:#fff;font-size:16px;font-weight:700;padding:14px;margin-top:6px}
-.snz{color:#ff9f0a}
+.bigadd{width:100%;border:0;border-radius:14px;background:var(--accent);color:var(--on-accent,#fff);font-size:16px;font-weight:700;padding:14px;margin-top:6px}
+.snz{color:var(--warn,#ff9f0a)}
 #moreSheet .row{width:100%}
 .syncbanner{display:flex;gap:10px;align-items:center;margin:6px 0 10px;padding:12px 14px;border-radius:14px;background:rgba(255,159,10,.14);color:var(--text);font-size:14px;line-height:1.35;text-decoration:none}
-.syncbanner b{display:block}.syncbanner small{color:var(--muted)}.syncbanner .go{margin-left:auto;color:#ff9f0a;font-weight:700;white-space:nowrap}
+.syncbanner b{display:block}.syncbanner small{color:var(--muted)}.syncbanner .go{margin-left:auto;color:var(--warn,#ff9f0a);font-weight:700;white-space:nowrap}
 .syncline{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:13px;margin:10px 4px 0}
 .syncline i{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:0 0 8px}
 .syncline.on i{background:var(--ok)}
@@ -188,7 +190,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .seg.small{margin-top:0}
 .wdays{display:flex;gap:6px;padding:4px 14px 12px;justify-content:space-between}
 .wdays button{flex:1;aspect-ratio:1;max-width:42px;border-radius:50%;border:0;background:var(--chip);font-size:13px;font-weight:700}
-.wdays button.on,.dgrid button.on{background:var(--accent);color:#fff}
+.wdays button.on,.dgrid button.on{background:var(--accent);color:var(--on-accent,#fff)}
 .dgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;padding:4px 14px 12px}
 .dgrid button{border:0;background:var(--chip);border-radius:9px;height:36px;font-size:14px;font-weight:600}
 .dgrid .last{grid-column:span 4}
@@ -215,13 +217,13 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .chiphead{font-size:12px;font-weight:600;color:var(--muted);padding:12px 14px 6px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 14px 4px}
 .chips button{border:0;background:var(--chip);border-radius:999px;padding:8px 12px;font-size:14px;font-weight:600}
-.chips button.on{background:var(--accent);color:#fff}
+.chips button.on{background:var(--accent);color:var(--on-accent,#fff)}
 .panel{padding-top:8px}
 .seg.parts button{font-size:12px;padding:6px 0;display:flex;flex-direction:column;align-items:center;gap:1px}
 .seg.parts button span{font-size:16px}
 .field input[type=date]{text-align:right;color:var(--muted);flex:0 1 auto}
 .due-soon{color:var(--accent);font-weight:600}
-.due-today{color:#ff9f0a;font-weight:700}
+.due-today{color:var(--warn,#ff9f0a);font-weight:700}
 .due-over{color:var(--danger);font-weight:700}
 .dots{display:flex;gap:4px;align-items:center}
 .dots i{width:10px;height:10px;border-radius:50%;background:var(--chip);display:inline-block}
@@ -274,7 +276,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .lfield textarea{flex:1;border:0;background:var(--chip);color:var(--text);font:inherit;font-size:15px;padding:8px 10px;border-radius:8px;min-height:70px;resize:vertical}
 .score{display:flex;gap:4px}
 .score button{border:0;background:var(--chip);border-radius:8px;width:36px;height:32px;font-weight:700}
-.score button.on{background:var(--accent);color:#fff}
+.score button.on{background:var(--accent);color:var(--on-accent,#fff)}
 .picklist{max-height:46vh;overflow-y:auto}
 .picklist .lrow{cursor:pointer}
 .tip{font-size:13px;color:var(--muted);margin:6px 6px 14px;line-height:1.45}
@@ -302,6 +304,8 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .mealseg{margin:0 0 12px}
 .aibtns{display:flex;gap:6px;flex-wrap:wrap;padding:0 2px}
 .aibtns button{flex:1 1 0;min-width:70px;padding:9px 6px;border-radius:12px;border:0;background:var(--card);color:var(--text);font:600 14px/1.2 inherit;cursor:pointer}
+.photobtn{margin-bottom:8px}
+.aiphoto{display:flex;gap:10px;align-items:center;margin:0 2px 8px;font-size:14px;color:var(--muted)}.aiphoto img{width:64px;height:64px;object-fit:cover;border-radius:10px;flex:none}.aiphoto button{margin-top:4px}
 .pastebtn{width:100%;border-radius:14px;background:var(--card)}
 #aiReply,#woReply{width:100%;box-sizing:border-box;margin-top:8px;border-radius:12px;border:.5px solid var(--line);background:var(--card);color:var(--text);padding:10px;font:13px/1.35 ui-monospace,monospace}
 #aiPreview .err,#woPreview .err{color:#ff453a;font-size:13px;padding:8px 4px}
@@ -318,7 +322,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .daytag{display:flex;gap:6px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
 .daytag::-webkit-scrollbar{display:none}
 .daytag button{flex:none;border:0;background:var(--card);border-radius:999px;padding:6px 11px;font-size:13px;font-weight:600;color:var(--muted)}
-.daytag button.on{background:var(--accent);color:#fff}
+.daytag button.on{background:var(--accent);color:var(--on-accent,#fff)}
 .daynote{width:100%;box-sizing:border-box;border:0;background:var(--card);color:var(--text);font:inherit;font-size:14px;padding:9px 12px;border-radius:12px;margin-top:6px}
 .weeks{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
 .weeks th{color:var(--muted);font-size:11px;font-weight:700;text-transform:uppercase;text-align:right;padding:10px 8px 6px}
@@ -326,7 +330,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .weeks td{padding:8px;border-top:.5px solid var(--line);text-align:right;white-space:nowrap}
 .weeks td.n{white-space:normal;text-align:left;color:var(--muted);font-size:12px}
 .weeks .gain{color:var(--danger)}
-.weeks .ok{color:#30d158}
+.weeks .ok{color:var(--ok)}
 .weeks.track tr.soft td{color:var(--muted)}
 .weeks small{color:var(--muted);font-weight:500}
 .plateau{padding:12px 14px;margin:0 0 10px;border-left:4px solid #ff9f0a;font-size:14px}
@@ -336,8 +340,9 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .tips .tip.warn{font-weight:600}
 .left .met{color:var(--ok);font-weight:600}
 </style>
+<link rel="stylesheet" href="themes.css?v=1">
 </head>
-<body>
+<body data-view="today">
 
 <header class="top">
   <div class="wrap">
@@ -350,6 +355,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
         <button class="pill" id="goToday" hidden>Today</button>
         <button class="iconbtn" id="syncBtn" aria-label="Sync Apple Health, MyFitnessPal and Trainerize" title="Sync now" style="background:var(--card);color:var(--text);font-size:18px">⟳</button>
         <button class="iconbtn" id="chatBtn" aria-label="Ask Claude" style="background:var(--card);color:var(--text);font-size:18px">✨</button>
+        <button class="iconbtn" id="lookBtn" aria-label="Appearance" title="Appearance" style="background:var(--card);color:var(--text);font-size:16px">🎨</button>
         <button class="iconbtn" id="addBtn" aria-label="Add">+</button>
       </div>
     </div>
@@ -359,13 +365,21 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 
 <main class="wrap" id="view-today">
   <div id="syncBanner"></div>
-  <section class="card ringcard">
-    <div class="ringbox">
-      <svg id="rings" viewBox="0 0 220 220" aria-hidden="true"></svg>
-      <div class="center"><b id="pct">0%</b><span id="pctSub"></span></div>
-    </div>
-    <div class="legend" id="legend"></div>
-  </section>
+  <!-- the empty slots (#todayTop, #ringSide, #ringCenter, #todayMid) are filled by layouts.js; Classic leaves them empty -->
+  <div id="todayTop"></div>
+  <div id="todayHero">
+    <section class="card ringcard">
+      <div class="ringbox">
+        <svg id="rings" viewBox="0 0 220 220" aria-hidden="true"></svg>
+        <div class="center"><b id="pct">0%</b><span id="pctSub"></span></div>
+        <div class="center alt" id="ringCenter"></div>
+        <button type="button" id="ringMore" data-lay="rings" aria-label="Show the rings by category"></button>
+      </div>
+      <div id="ringSide"></div>
+      <div class="legend" id="legend"></div>
+    </section>
+    <div id="todayMid"></div>
+  </div>
   <div id="groups"></div>
   <p class="hint">Swipe left / right to change day</p>
 </main>
@@ -376,7 +390,9 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 <main class="wrap" id="view-stats" hidden></main>
 <main class="wrap" id="view-settings" hidden></main>
 
-<nav class="tabbar">
+<div id="lookBar" hidden role="region" aria-label="Appearance preview"><span id="lookBarText"></span>
+  <button type="button" id="lookCancel">Cancel</button><button type="button" id="lookApply">Apply</button></div>
+<nav class="tabbar" aria-label="Main">
   <div class="in">
     <button class="tab on" data-view="today">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/></svg>Today</button>
@@ -480,12 +496,16 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
     <div class="field"><label><input name="q" placeholder="Search saved foods or type a new one" autocomplete="off"></label></div>
     <div class="card picklist" id="foodList"></div>
     <div class="aibox" id="aiBox">
-      <div class="flabel" style="margin-top:14px">✨ Estimate with AI <small>— no API key: uses your own AI app</small></div>
+      <div class="flabel" style="margin-top:14px">✨ Estimate with AI</div>
+      <button type="button" class="addrow pastebtn photobtn" data-act="aiphoto">📷 Photo of my food</button>
+      <input type="file" id="aiFile" accept="image/*" hidden>
+      <div id="aiPhoto"></div>
       <div class="aibtns">
         <button type="button" data-ai="claude">Claude</button><button type="button" data-ai="chatgpt">ChatGPT</button>
         <button type="button" data-ai="gemini">Gemini</button><button type="button" data-ai="google">🔎 Google</button>
       </div>
-      <p class="tip" style="margin:6px 4px">1 · Type the dish above (or leave blank) and tap an AI. The prompt is copied. 2 · Attach your photo there, answer its questions. 3 · Copy its JSON reply and come back:</p>
+      <p class="tip" id="aiAway" style="margin:6px 4px" hidden></p>
+      <p class="tip" style="margin:6px 4px">Or type the dish above and tap an AI or Google: the question and the answer format go with it. Copy the whole reply, come back here and paste:</p>
       <button type="button" class="addrow pastebtn" data-act="aipaste">📋 Paste AI reply</button>
       <textarea name="aireply" id="aiReply" rows="4" placeholder="…or paste the AI's reply here" hidden></textarea>
       <div id="aiPreview"></div>
@@ -547,7 +567,11 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 </dialog>
 
 <input type="file" id="importFile" accept="application/json,.json" hidden>
-<div class="toast" id="toast"></div>
+<dialog id="ringSheet" aria-label="Rings by category">
+  <div class="sheet"><div class="sheethead"><span></span><h3>Rings</h3><button type="button" data-close>Done</button></div>
+    <div class="ringbox" id="ringBig"></div><div class="card" id="ringList"></div></div>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script type="module">
 import {
@@ -558,6 +582,7 @@ import {
 } from './core.js';
 import * as F from './food.js';
 import * as SY from './sync.js';
+import * as LAY from './layouts.js?v=1';
 
 /* ---------- utils ---------- */
 const $ = s => document.querySelector(s);
@@ -1019,7 +1044,7 @@ function recoverySection(){
     : x.kind === 'conflict' ? `↔️ ${esc(x.file)} ${esc(x.date || '')} ${esc(x.field || '')}: the other version`
     : x.kind === 'rejected' ? `⛔ ${esc(x.file)}: a change that failed checks (${esc(x.error || '')})`
     : `🗂 ${esc(x.file || '')} ${esc(x.field || '')} ${esc(x.id || '')}: set aside`;
-  return `<div class="section"><h3>Recovery</h3><div class="card">${list.slice(0, 30).map(x => `<div class="row"><span class="grow">${what(x)}<small>${new Date(x.at).toLocaleString()}</small>
+  return `<div class="section" data-g="data"><h3>Recovery</h3><div class="card">${list.slice(0, 30).map(x => `<div class="row"><span class="grow">${what(x)}<small>${new Date(x.at).toLocaleString()}</small>
       <small><a href="#" data-recovery="download" data-id="${esc(x.id)}">Save</a>${x.kind === 'snapshot' ? ` · <a href="#" data-recovery="restore" data-id="${esc(x.id)}">Restore</a>` : ''} · <a href="#" data-recovery="dismiss" data-id="${esc(x.id)}">Dismiss</a></small></span></div>`).join('')}</div>
     <p class="note">Nothing here is lost data: snapshots are taken before a first sync, a repo switch or a backup import, and when two devices changed the same thing, the version that didn't win is kept here. Save downloads it as a file.</p></div>`;
 }
@@ -1159,6 +1184,7 @@ async function connectRepo(repo, token){
   }
   LS.set('ht.gh', GH.cfg);
   LS.set('ht.syncRepo', repo);
+  window.HRLook?.reload();
   await Store.load();
   return {first, left: LS.get('ht.firstSyncPending', []).length};
 }
@@ -1249,7 +1275,7 @@ function dueText(c, k, done){
 /* ---------- header + strip ---------- */
 function renderHeader(){
   const d = parseKey(sel);
-  const titles = {habits:'Habits', stats:'Consistency', settings:'Settings'};
+  const titles = {habits:'Habits', stats: styled() ? 'Stats' : 'Consistency', settings:'Settings'};
   const dayView = isDayView();
   const tabName = {log: 'Log', food: 'Food'}[view];
   if (dayView){
@@ -1261,6 +1287,7 @@ function renderHeader(){
     $('#title').textContent = titles[view];
     $('#subtitle').textContent = new Date().toLocaleDateString(undefined, {weekday:'long', day:'numeric', month:'long'});
   }
+  $('#title').classList.toggle('long', $('#title').textContent.length > 7);
   $('#goToday').hidden = !(dayView && sel !== TODAY);
   $('#strip').hidden = !dayView;
   if (view === 'log' || view === 'food') renderStrip();
@@ -1270,7 +1297,7 @@ function renderHeader(){
 function miniRing(p, future){
   const r = 8.5, C = 2 * Math.PI * r;
   return `<svg viewBox="0 0 22 22"><circle cx="11" cy="11" r="${r}" fill="none" stroke="var(--chip)" stroke-width="3"/>` +
-    (p > 0 && !future ? `<circle cx="11" cy="11" r="${r}" fill="none" stroke="${p >= 1 ? '#30d158' : 'var(--accent)'}" stroke-width="3" stroke-linecap="round"
+    (p > 0 && !future ? `<circle cx="11" cy="11" r="${r}" fill="none" stroke="${p >= 1 ? 'var(--ok)' : 'var(--accent)'}" stroke-width="3" stroke-linecap="round"
       stroke-dasharray="${C}" stroke-dashoffset="${C*(1-p)}" transform="rotate(-90 11 11)"/>` : '') + `</svg>`;
 }
 function renderStrip(center){
@@ -1316,7 +1343,8 @@ function renderRings(st){
   $('#pctSub').textContent = st.total ? `${st.done} of ${st.total} done` : restDay(sel) ? 'Sunday · rest day, all nice to have' : 'nothing scheduled';
   $('#legend').innerHTML = cats.map(c => {
     const s = st.by[c.id];
-    return `<div><i style="background:${col(c)}"></i>${esc(c.name)} <b>${s.done}/${s.total}</b></div>`;
+    const inner = `<i style="background:${col(c)}"></i>${esc(c.name)} <b>${s.done}/${s.total}</b>`;
+    return styled() && window.HRLook.look.layout === 'pulse' ? `<button type="button" data-lay="cat" data-v="${esc(c.id)}">${inner}</button>` : `<div>${inner}</div>`;
   }).join('');
 }
 
@@ -1337,21 +1365,33 @@ function renderToday(center){
     <span><b>${LS.get('ht.fileCache', null)?.settings?.calendarKey ? 'Offline copy, may be out of date' : 'This is a demo list'}</b>
     <small>Your habits are private. Turn on Sync to load them.</small></span><span class="go">Turn on ›</span></a>`;
   renderStrip(center);
-  const st = dayStats(sel);
-  renderRings(st);
-  const future = sel > TODAY;
+  const m = todayModel();
+  renderRings(m.stats);
+  if (m.points) $('#pctSub').textContent += ` · +${m.points} ⭐`;
+  // a layout that fails must never hide the day: fall back to the Classic list
+  if (styled()) try { UI.today(m); return; } catch (e) { console.error(e); UI.clear(); }
+  $('#groups').innerHTML = m.sections.map(s => group(s.title, s.right, s.rows.map(r => {
+    const html = habitRow(r.h, r.sub, m.future, r.done, r.due);
+    return r.menu === 'more' ? html.replace('data-edit=', 'data-more=').replace('aria-label="Edit ', 'aria-label="Options for ') : html;
+  }).join(''))).join('') ||
+    `<div class="card empty" style="margin-top:22px">Nothing scheduled for this day.<br>Tap <b>+</b> or ask your AI to add habits.</div>`;
+}
+// The selected day, worked out once for every layout: sections in order (due tasks, routines, goals, nice to have),
+// each row with its text, state and the menu its ⋯ opens. Layouts (layouts.js) only decide where rows go.
+function todayModel(){
+  const stats = dayStats(sel), future = sel > TODAY, sections = [];
   const all = Store.habits().map(h => sel < TODAY ? habitOn(h, sel) : h);     // a past day shows the rules of that day
-  let html = '';
+  const row = (h, sub, x) => ({h, id: h.id, cat: Store.cat(h.category), sub, subNoTime: sub, time: h.time || '', menu: 'edit', done: Store.isDone(sel, h.id), ...x});
+  const add = (id, kind, x, rows) => sections.push({id, kind, rows, done: rows.filter(r => r.done).length, ...x});
 
   // 1. recurring tasks whose window is open on this day
   const tasks = all.filter(isCycle).map(h => ({h, c: cycleAt(h, sel)})).filter(x => x.c)
     .sort((a, b) => a.c.due.localeCompare(b.c.due));
   if (tasks.length){
-    const doneN = tasks.filter(({h, c}) => Store.isCycleDone(h, c.due)).length;
-    html += group('📌 Due', `${doneN}/${tasks.length} done`, tasks.map(({h, c}) => {
-      const done = Store.isCycleDone(h, c.due);
-      return habitRow(h, `${dueText(c, sel, done)} · ${CYCLES[h.every].short}`, future, done, c.due);
-    }).join(''));
+    const rows = tasks.map(({h, c}) => { const done = Store.isCycleDone(h, c.due);
+      return row(h, `${dueText(c, sel, done)} · ${CYCLES[h.every].short}`, {done, due: c.due}); });
+    const right = `${rows.filter(r => r.done).length}/${rows.length} done`;
+    add('due', 'due', {icon: '📌', name: 'Due', title: '📌 Due', right}, rows);
   }
 
   // 2. daily habits by routine
@@ -1359,39 +1399,56 @@ function renderToday(center){
   for (const r of [...routines(Store.settings()), ANYTIME]){
     const hs = daily.filter(h => Store.partOn(h, sel) === r.id);
     if (!hs.length) continue;
-    const d = hs.filter(h => Store.isDone(sel, h.id)).length;
-    html += group(`${r.icon} ${esc(r.name)}${r.time ? `<small class="t">${r.time}</small>` : ''}`, `${d}/${hs.length}`, hs.map(h => {
+    const rows = hs.map(h => {
       const sk = future ? 0 : streak(h, sel);
-      const cat = Store.cat(h.category);
       const moved = Store.partOn(h, sel) !== partOf(h) ? `<span class="snz">💤 from ${esc(routines(Store.settings()).find(p => p.id === partOf(h)).name)}</span> · ` : '';
-      return habitRow(h, `${moved}${esc(cat.name)}${kind(h) !== 'daily' ? ' · ' + esc(repeatLabel(h)) : h.time ? ' · ' + h.time : ''}${Store.isRestored(sel, h.id) ? ' · <span class="streak">♻️ restored</span>' : ''}${sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''}`, future, Store.isDone(sel, h.id))
-        .replace('data-edit=', 'data-more=').replace('aria-label="Edit ', 'aria-label="Options for ');
-    }).join(''));
+      const lead = `${moved}${esc(Store.cat(h.category).name)}`, often = kind(h) !== 'daily' ? ' · ' + esc(repeatLabel(h)) : '';
+      const tail = `${Store.isRestored(sel, h.id) ? ' · <span class="streak">♻️ restored</span>' : ''}${sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''}`;
+      const done = Store.isDone(sel, h.id);
+      return row(h, lead + (often || (h.time ? ' · ' + h.time : '')) + tail, {subNoTime: lead + (h.time ? often.replace(' · ' + h.time, '') : often) + tail, time: h.time || r.time || '', menu: 'more', done,
+        canSnooze: sel >= TODAY && !done && laterParts(h).some(p => p !== Store.partOn(h, sel))});
+    });
+    add(r.id, 'routine', {icon: r.icon, plainIcon: PARTS.some(p => p.id === r.id && p.icon === r.icon), name: r.name, time: r.time,
+      title: `${r.icon} ${esc(r.name)}${r.time ? `<small class="t">${r.time}</small>` : ''}`, right: `${rows.filter(x => x.done).length}/${rows.length}`}, rows);
   }
 
   // 3. flexible weekly / monthly goals
   const goals = all.filter(h => isGoal(h) && active(h, sel));
-  for (const [label, k] of [['🗓️ This week', 'weekly'], ['📅 This month', 'monthlyGoal']]){
+  for (const [id, icon, name, k] of [['week', '🗓️', 'This week', 'weekly'], ['month', '📅', 'This month', 'monthlyGoal']]){
     const hs = goals.filter(h => kind(h) === k);
     if (!hs.length) continue;
-    const met = hs.filter(h => { const p = goalProgress(h, sel); return p.done >= p.target; }).length;
-    html += group(label, `${met}/${hs.length} goals met`, hs.map(h => {
-      const p = goalProgress(h, sel), ok = p.done >= p.target;
-      return habitRow(h, `<span class="${ok ? 'met' : ''}">${p.done}/${p.target} ${p.weekly ? 'this week' : 'this month'}${ok ? ' ✓' : ''}</span> · ${esc(Store.cat(h.category).name)}`, future, Store.isDone(sel, h.id));
-    }).join(''));
+    let met = 0;
+    const rows = hs.map(h => {
+      const p = goalProgress(h, sel), ok = p.done >= p.target; if (ok) met++;
+      return row(h, `<span class="${ok ? 'met' : ''}">${p.done}/${p.target} ${p.weekly ? 'this week' : 'this month'}${ok ? ' ✓' : ''}</span> · ${esc(Store.cat(h.category).name)}`);
+    });
+    add(id, 'goal', {icon, name, title: `${icon} ${name}`, right: `${met}/${hs.length} goals met`}, rows);
   }
   // 4. nice-to-have: never missed, each tick earns bonus points
   const extras = all.filter(h => bonusOn(h, sel));
-  if (extras.length){
-    const wk = bonusPointsBetween(weekStart(sel), sel);
-    html += group('⭐ Nice to have', `${wk} ⭐ this week`, extras.map(h =>
-      { const sk = future ? 0 : streak(h, sel);
-      return habitRow(h, `<span class="met">+${bonusPoints(h)} ⭐</span> · ${esc(Store.cat(h.category).name)}${partLabel(h)}${sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''}`, future, Store.isDone(sel, h.id)); }).join(''));
-  }
-  const todayPts = bonusPointsBetween(sel, sel);
-  if (todayPts) $('#pctSub').textContent += ` · +${todayPts} ⭐`;
-  $('#groups').innerHTML = html ||
-    `<div class="card empty" style="margin-top:22px">Nothing scheduled for this day.<br>Tap <b>+</b> or ask your AI to add habits.</div>`;
+  if (extras.length) add('bonus', 'bonus', {icon: '⭐', name: 'Nice to have', title: '⭐ Nice to have', right: `${bonusPointsBetween(weekStart(sel), sel)} ⭐ this week`}, extras.map(h => {
+    const sk = future ? 0 : streak(h, sel);
+    return row(h, `<span class="met">+${bonusPoints(h)} ⭐</span> · ${esc(Store.cat(h.category).name)}${partLabel(h)}${sk >= 2 ? ` · <span class="streak">🔥 ${sk}</span>` : ''}`);
+  }));
+
+  // the routine you are in: the latest one already started that still has habits, else the next one (same rule as the widget)
+  const open = sections.filter(s => s.kind === 'routine' && s.done < s.rows.length), now = nowHM();
+  const next = sel === TODAY ? [...open].reverse().find(s => s.time && s.time <= now) || open.find(s => s.time && s.time > now) || open[0] : open[0];
+  return {sel, future, rest: restDay(sel), stats, sections, next: next?.id || null, points: bonusPointsBetween(sel, sel)};
+}
+// real numbers for the summary tiles; what was not measured stays null
+function measures(){
+  const day = Log.day(sel), hh = day.health || {}, w = weightSeries().filter(p => p.date <= sel).at(-1);
+  const sets = (day.workout || []).reduce((n, e) => n + e.sets.length, 0);
+  const best = Store.habits().filter(h => !isGoal(h) && !isCycle(h) && !isBonus(h) && active(h, sel)).map(h => ({n: sel > TODAY ? 0 : streak(h, sel), name: h.name})).sort((a, b) => b.n - a.n)[0];
+  return {steps: hh.steps ?? null, stepGoal: Store.habits().find(h => h.health?.steps && active(h, sel))?.health.steps || null,
+    stepWeek: Array.from({length: 7}, (_, i) => Log.day(addDays(sel, i - 6)).health?.steps ?? null),
+    food: dayFood(sel), targets: foodTargets(), weight: w ? {kg: w.kg, when: w.date === sel ? 'Weighed this day' : 'On ' + shortDate(w.date)} : null,
+    sets, workout: day.session?.name || plural(day.workout?.length || 0, 'exercise'), streak: best || {n: 0, name: ''}};
+}
+function weekPct(){
+  const from = weekStart(sel), end = addDays(from, 6) < TODAY ? addDays(from, 6) : TODAY;
+  return from > TODAY ? '–' : pctText(rangeStats(end, daysBetween(from, end) + 1).pct);
 }
 
 /* ---------- habits page ---------- */
@@ -1440,7 +1497,7 @@ function renderStats(){
   let k = weekStart(addDays(TODAY, -(weeks-1)*7)), cells = '';
   for (let i = 0; i < weeks*7; i++){
     const future = k > TODAY, st = future ? null : dayStats(k);
-    const bg = !st || !st.total || st.pct === 0 ? 'var(--chip)' : `color-mix(in srgb, #30d158 ${Math.round(25 + st.pct*75)}%, var(--chip))`;
+    const bg = !st || !st.total || st.pct === 0 ? 'var(--chip)' : `color-mix(in srgb, var(--ok) ${Math.round(25 + st.pct*75)}%, var(--chip))`;
     cells += `<div title="${k}${st && st.total ? ' · ' + Math.round(st.pct*100) + '%' : ''}" style="background:${bg};${future?'opacity:.3':''}"></div>`;
     k = addDays(k, 1);
   }
@@ -1526,7 +1583,7 @@ function renderLog(){
       </div>${burn && t.kcal && hh.restingKcal ? `<p class="tip">Eaten ${Math.round(t.kcal).toLocaleString()} − burned ${burn.toLocaleString()} = <b>${(Math.round(t.kcal) - burn).toLocaleString()} kcal</b> today. Your goal already counts your usual activity, so don’t eat this back.</p>` : ''}</section>`;
   }
 
-  html += `<section class="group"><div class="ghead"><h2>🏋️ Workout</h2><small>${day.session ? esc([day.session.name, day.session.minutes && day.session.minutes + ' min', day.session.rpe && 'RPE ' + day.session.rpe].filter(Boolean).join(' · ')) + ' · ' : ''}${(day.workout || []).reduce((n, e) => n + e.sets.length, 0) || ''}${day.workout?.length ? ' sets' : ''}</small></div>
+  html += `<section class="group" id="workoutBox"><div class="ghead"><h2>🏋️ Workout</h2><small>${day.session ? esc([day.session.name, day.session.minutes && day.session.minutes + ' min', day.session.rpe && 'RPE ' + day.session.rpe].filter(Boolean).join(' · ')) + ' · ' : ''}${(day.workout || []).reduce((n, e) => n + e.sets.length, 0) || ''}${day.workout?.length ? ' sets' : ''}</small></div>
     <div class="card">${(day.workout || []).map((e, i) => `<div class="ex"><div class="exhead"><b>${esc(e.name)}</b><button data-act="exdel" data-i="${i}" aria-label="Remove">✕</button></div>
       ${e.sets.map((s, j) => `<div class="set"><span class="n">Set ${j + 1}</span>
         <input type="number" inputmode="numeric" min="0" value="${s.reps ?? ''}" placeholder="reps" data-set="${i}.${j}.reps"><span class="u">reps</span>
@@ -1597,7 +1654,7 @@ function copyDay(from){
   toast(`Copied ${list.length} meal${list.length === 1 ? '' : 's'} from ${fmtDay(from)}`); renderFood();
 }
 function openFood(){
-  const f = $('#foodForm'); f.reset(); f.keep.checked = true; aiPending = null; $('#aiPreview').innerHTML = ''; $('#aiReply').hidden = true;
+  const f = $('#foodForm'); f.reset(); f.keep.checked = true; aiPending = null; $('#aiPreview').innerHTML = ''; $('#aiReply').hidden = true; clearAIPhoto(); $('#aiAway').hidden = true;
   sheetMeal = F.mealAt(sel === TODAY ? nowHM() : '13:00');
   paintFoodList(); $('#foodSheet').showModal();
   setTimeout(() => {                    // focus search, but never steal focus from another field already tapped
@@ -1607,8 +1664,8 @@ function openFood(){
 }
 
 /* ---------- food tab ---------- */
-const MACRO_UI = {kcal: ['🔥 Calories', 'kcal', '#ff9f0a', true], protein: ['💪 Protein', 'g', '#30d158', false],
-  carbs: ['🍚 Carbs', 'g', '#64d2ff', true], fat: ['🧈 Fat', 'g', '#ffd60a', true]};
+const MACRO_UI = {kcal: ['🔥 Calories', 'kcal', 'var(--m-kcal,#ff9f0a)', true], protein: ['💪 Protein', 'g', 'var(--m-protein,#30d158)', false],
+  carbs: ['🍚 Carbs', 'g', 'var(--m-carbs,#64d2ff)', true], fat: ['🧈 Fat', 'g', 'var(--m-fat,#ffd60a)', true]};
 const SRC = {photo: '📷 photo', text: '✍️ text', app: '📱 app', legacy: 'older log', habit: '✅ from ticked habits', 'apple-health': '🍏 MyFitnessPal'};
 const fmtDay = k => parseKey(k).toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
 function entryHTML(e){
@@ -1632,7 +1689,7 @@ function kcalChart(end, target){
     const tip = `${fmtDay(k)}: ${v == null ? 'nothing logged' : `${v.toLocaleString()} kcal · ${Math.round(by[k].protein)} g protein${target ? ` · ${Math.round(v / target * 100)}% of target` : ''}`}`;
     if (v != null && v > 0){
       const h = Math.max(2, base - y(v)), r = Math.min(4, bw / 2, h);
-      g += `<path d="M${x},${base} v${-(h - r)} q0,${-r} ${r},${-r} h${bw - 2 * r} q${r},0 ${r},${r} v${h - r} z" style="fill:#ff9f0a;opacity:${on ? 1 : .55}"/>`;
+      g += `<path d="M${x},${base} v${-(h - r)} q0,${-r} ${r},${-r} h${bw - 2 * r} q${r},0 ${r},${r} v${h - r} z" style="fill:var(--m-kcal,#ff9f0a);opacity:${on ? 1 : .55}"/>`;
     } else g += `<line x1="${x + 1}" x2="${x + bw - 1}" y1="${base - 1}" y2="${base - 1}" style="stroke:var(--muted);stroke-width:2;stroke-dasharray:2 2"/>`;
     g += `<text x="${x + bw / 2}" y="${base + 16}" text-anchor="middle" style="fill:${on ? 'var(--text)' : 'var(--muted)'};font-size:10px;font-weight:${on ? 700 : 500}">${parseKey(k).getDate()}</text>`;
     g += `<rect x="${left + i * step}" y="0" width="${step}" height="${H}" fill="transparent" data-tip="${esc(tip)}" data-k="${k}"/>`;
@@ -1663,7 +1720,7 @@ function bodyFatChart(){
     return `<rect x="${x0}" y="0" width="${Math.max(1, x1 - x0)}" height="${H}" fill="transparent" data-tip="${esc(`${fmtDay(p.date)}: ${p.bodyFat}% fat · ${F.fatKg(p)} kg fat${p.leanKg != null ? ` · ${p.leanKg} kg lean` : ''}`)}"/>`; }).join('');
   const f = pts[0], z = pts.at(-1);
   return `<div class="card chart" style="margin-top:10px"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Body fat percentage">${grid}
-    <path d="${line}" fill="none" style="stroke:#bf5af2;stroke-width:2;stroke-linejoin:round"/>${pts.map(p => `<circle cx="${x(p.date).toFixed(1)}" cy="${y(p.bodyFat).toFixed(1)}" r="3" style="fill:#bf5af2"/>`).join('')}${hits}</svg>
+    <path d="${line}" fill="none" style="stroke:var(--m-body,#bf5af2);stroke-width:2;stroke-linejoin:round"/>${pts.map(p => `<circle cx="${x(p.date).toFixed(1)}" cy="${y(p.bodyFat).toFixed(1)}" r="3" style="fill:var(--m-body,#bf5af2)"/>`).join('')}${hits}</svg>
     <div class="cap" data-cap>Body fat ${z.bodyFat}% · ${F.fatKg(z)} kg fat${z.leanKg != null ? ` · lean ${z.leanKg} kg` : ''}</div>
     <div class="sum">Since ${esc(fmtDay(f.date))}: fat ${r1(F.fatKg(z) - F.fatKg(f)) > 0 ? '+' : ''}${r1(F.fatKg(z) - F.fatKg(f))} kg${z.leanKg != null && f.leanKg != null ? `, lean ${r1(z.leanKg - f.leanKg) > 0 ? '+' : ''}${r1(z.leanKg - f.leanKg)} kg` : ''}. Scale estimates swing with hydration: read the trend over weeks.</div></div>`;
 }
@@ -1760,7 +1817,7 @@ function renderFood(){
     html += `<section class="group"><div class="ghead"><h2>${m.icon} ${m.name}</h2><small>${m.list.length ? `${Math.round(mt.kcal).toLocaleString()} kcal · ${Math.round(mt.protein)} g P` : ''}</small></div>
       <div class="card">${m.list.map(entryHTML).join('')}${m.id === 'legacy' || m.id === 'habits' || m.id === 'health' ? '' : `<button class="addrow" data-act="addfood" data-meal="${m.id}">＋ Add to ${m.name.toLowerCase()}</button>`}</div></section>`;
   }
-  html += `<p class="tip">📷 Not sure of the numbers? In “Add food”, tap ✨ Claude, ChatGPT or Gemini: attach a photo there, then paste its reply back. No API key needed.</p>`;
+  html += `<p class="tip">📷 Not sure of the numbers? In “Add food”, take a 📷 photo, or type the dish and tap an AI or Google, then paste its reply back.</p>`;
   html += `<section class="group"><div class="ghead"><h2>📈 Last 14 days</h2></div>${kcalChart(sel > TODAY ? TODAY : sel, g.kcal)}</section>`;
   if (cd) html += cutWeeksHTML();
   const w = (Weight.data.entries.find(e => e.date === sel) || weightSeries().find(p => p.date === sel));
@@ -1846,23 +1903,24 @@ async function renderSettings(){
   const CHAT_MODELS = [['claude-opus-5-5', 'Claude Opus 5.5 (best)'], ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (cheaper)'], ['claude-haiku-5-5', 'Claude Haiku 5.5 (cheapest)']];
   const ck = localStorage.getItem('ht.claudeKey'), cm = localStorage.getItem('ht.claudeModel') || CHAT_MODELS[0][0];
   $('#view-settings').innerHTML = `
-    <div class="section" style="margin-top:6px"><h3>✨ Ask Claude</h3>
+    ${UI ? '<div class="section" id="appearance" data-g="look"></div>' : ''}
+    <div class="section" data-g="apps"><h3>✨ Ask Claude</h3>
       <div class="field">
         <label><span class="k">API key</span><input type="password" id="claudeKey" autocomplete="off" placeholder="${ck ? '•••• saved ' + esc(ck.slice(-4)) : 'sk-ant-…'}" style="text-align:right"></label>
         <label><span class="k">Model</span><select id="claudeModel">${CHAT_MODELS.map(([id, n]) => `<option value="${id}"${id === cm ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>
       <p class="note">${ck ? 'Key saved on this device only. Tap ✨ at the top to chat. ' + '<a href="#" data-act="forgetKey">Remove key</a>' : 'Without a key, ✨ opens <b>Claude Code</b> in the Claude app on your subscription: pick the <b>habit-rings-data</b> repo and type what to change. An API key (platform.claude.com, billed per use) adds the chat inside this app instead.'}</p></div>
-    <div class="section" id="foodTargets"><h3>🍽️ Daily food targets</h3>
+    <div class="section" id="foodTargets" data-g="plan"><h3>🍽️ Daily food targets</h3>
       <div class="card">${F.MACROS.map(m => `<div class="lfield"><span class="k">${MACRO_UI[m][0]} (${MACRO_UI[m][1]})</span><input type="number" inputmode="numeric" min="0" data-target="${m}" value="${F.targetsOf(Food.data, Log.data, F.weightOn(weightSeries(), TODAY))[m] ?? ''}" placeholder="${{kcal: 'e.g. 2000', protein: 'e.g. 140', carbs: 'e.g. 200', fat: 'e.g. 65'}[m]}"></div>`).join('')}</div>
       ${Object.keys(Food.data.targets.byDay || {}).length ? `<p class="note">These are your Mon–Sat targets. Different on ${Object.entries(Food.data.targets.byDay).map(([d, o]) => `<b>${esc(d[0].toUpperCase() + d.slice(1))}</b>: ${Object.entries(o).map(([m, v]) => `${esc(String(v))}${m === 'kcal' ? ' kcal' : ' g ' + esc(m)}`).join(', ')}`).join(' · ')}. Ask Claude to change the day plan.</p>` : ''}
       <div class="card" style="margin-top:10px"><div class="lfield"><span class="k">💪 Protein per kg of body weight <small style="color:var(--muted);display:block">Sets the protein target from your 7-day average weight, so it drops as you lose weight. Overrides the fixed number above.</small></span><input type="number" inputmode="decimal" min="0" max="4" step="0.05" data-target="proteinPerKg" value="${Food.data.targets.proteinPerKg ?? ''}" placeholder="e.g. 1.8"></div>
         <div class="lfield"><span class="k">Currency for prices</span><input data-currency value="${esc(Food.data.currency || '₹')}" maxlength="4" style="width:60px;border:0;background:var(--chip);color:var(--text);font:inherit;font-size:16px;padding:7px 8px;border-radius:8px;text-align:right"></div></div>
       <p class="note">Shown on the Food tab, the widget and in the stats export. Calories, carbs and fat are budgets; protein is a minimum. Leave one empty to not track it. Saved to <code>food.json</code>.</p></div>
-    ${Food.data.meals.length ? `<div class="section"><h3>🍱 My meals</h3><div class="card">${Food.data.meals.map(m => `<div class="lrow"><span class="grow"><b>${m.staple ? '💊' : '🍱'} ${esc(m.name)}</b>
+    ${Food.data.meals.length ? `<div class="section" data-g="plan"><h3>🍱 My meals</h3><div class="card">${Food.data.meals.map(m => `<div class="lrow"><span class="grow"><b>${m.staple ? '💊' : '🍱'} ${esc(m.name)}</b>
       <small>${Math.round(F.entryTotals(m).kcal)} kcal · ${r1(F.entryTotals(m).protein)} g protein · ${plural(m.items.length, 'item')}${F.entryTotals(m).price ? ' · ' + money(F.entryTotals(m).price) : ''}</small></span>
       <button class="x" data-act="mealDel" data-id="${esc(m.id)}" aria-label="Remove ${esc(m.name)}" style="border:0;background:none;color:var(--muted);font-size:16px">✕</button></div>`).join('')}</div>
       <p class="note">Tap ☆ on any logged meal to save it here. 💊 = taken daily, listed first.</p></div>` : ''}
-    <div class="section" id="cutSettings"><h3>✂️ Cut</h3>
+    <div class="section" id="cutSettings" data-g="plan"><h3>✂️ Cut</h3>
       <div class="card">
         <div class="lfield"><span class="k">Name</span><input data-cut="name" value="${esc(Food.data.cut?.name || '')}" placeholder="${Food.data.cut?.days || 100}-day cut" style="width:150px;border:0;background:var(--chip);color:var(--text);font:inherit;font-size:16px;padding:7px 8px;border-radius:8px;text-align:right"></div>
         <div class="lfield"><span class="k">Started on</span><input type="date" data-cut="start" value="${Food.data.cut?.start || ''}" style="border:0;background:var(--chip);color:var(--text);font:inherit;padding:6px 8px;border-radius:8px"></div>
@@ -1870,14 +1928,14 @@ async function renderSettings(){
         <div class="lfield"><span class="k">Starting weight (kg) <small style="color:var(--muted);display:block">Empty = your weigh-in on the start day</small></span><input type="number" inputmode="decimal" step="0.1" data-cut="startKg" value="${Food.data.cut?.startKg ?? ''}" placeholder="kg"></div>
       </div>
       <p class="note">Shows “Day 37 / 100” on the Food tab and widget, and a week-by-week table of weight, change, average calories and protein. ${Food.data.cut ? '<a href="#" data-act="endCut">Remove the cut</a>' : 'Set a start date to begin.'}</p></div>
-    <div class="section"><h3>Routines & reminders</h3>
+    <div class="section" data-g="plan"><h3>Routines & reminders</h3>
       <div class="card">${routines(s).map(r => `<div class="inline"><span class="grow">${r.icon} ${esc(r.name)}</span>
           <input type="time" value="${r.time || ''}" data-rtime="${r.id}" aria-label="${esc(r.name)} time">
           <input type="checkbox" class="switch" data-rremind="${r.id}" ${r.remind === false ? '' : 'checked'} aria-label="Remind for ${esc(r.name)}"></div>`).join('')}
       </div>
       <p class="note">Each routine sends one reminder listing its habits. Open recurring tasks nudge you 3 times a day, at the Morning, Afternoon and Evening times above, from the day their window opens until you tick them or they close.</p></div>
 
-    <div class="section"><h3>Notifications on this device</h3>
+    <div class="section" data-g="apps"><h3>Notifications on this device</h3>
       <div class="card">
         ${pushOn ? `<div class="row"><span class="grow"><b>🔔 Reminders are on</b><small>${deviceName()} · ${esc(s.timezone || TZ)}</small></span></div>
           <button class="row blue" id="testPush">Show a test notification</button>
@@ -1887,7 +1945,7 @@ async function renderSettings(){
       <p class="note">${!pushSupported() && /iPhone|iPad/.test(navigator.userAgent) ? '<b>On iPhone:</b> tap Share → <b>Add to Home Screen</b>, open Habit Rings from the Home Screen, then turn reminders on. ' : ''}
         Needs Sync (below). Reminders are sent by a GitHub job every 15 minutes, so they can arrive a few minutes late.</p></div>
 
-    <div class="section"><h3>Home Screen & Lock Screen widget</h3>
+    <div class="section" data-g="apps"><h3>Home Screen & Lock Screen widget</h3>
       <div class="card">
         <a class="row blue" href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">1. Get Scriptable (free) from the App Store</a>
         <button class="row blue" id="copyWidget">2. Copy widget code</button>
@@ -1899,7 +1957,7 @@ async function renderSettings(){
         <li>Lock Screen: long-press it → <b>Customize</b> → Lock Screen → add Scriptable, choose <b>Habit Rings</b>.</li></ol>
         Widgets refresh about every 15 minutes (iOS decides exactly when). Tap a widget to open the app.</div></div>
 
-    <div class="section"><h3>Calendar</h3>
+    <div class="section" data-g="apps"><h3>Calendar</h3>
       ${!ics ? '<p class="note">Turn on Sync below to get your private calendar link.</p>' : `<div class="card">
         <a class="row blue" href="${esc(webcal)}">Apple Calendar (iPhone / Mac)</a>
         <a class="row blue" href="https://calendar.google.com/calendar/render?cid=${encodeURIComponent(webcal)}" target="_blank" rel="noopener">Google Calendar</a>
@@ -1908,7 +1966,7 @@ async function renderSettings(){
       <p class="note">The link is private: anyone who has it can see your habit names, so don't share it. Shows your routines, timed habits and recurring task due dates as repeating events. Apple Calendar can alert you too
         (keep “Remove alerts” off when subscribing). Google refreshes subscribed calendars slowly, up to a day.</p></div>
 
-    <div class="section" id="healthSetup"><h3>⌚ Apple Health &amp; Trainerize</h3>
+    <div class="section" id="healthSetup" data-g="apps"><h3>⌚ Apple Health &amp; Trainerize</h3>
       ${(() => { const hl = lastHealthDay(), n = Object.values(Log.data?.days || {}).filter(d => d.health).length;
         return `<div class="card"><div class="lrow"><span class="grow"><b>${hl ? '✅ Connected' : '⚪ Not connected yet'}</b>
           <small>${hl ? `${n} day${n === 1 ? '' : 's'} synced · last ${esc(shortDate(hl))}${hl < addDays(TODAY, -1) ? ' — not synced since then: check the automation below' : ''}` : 'No Apple Health data has reached your private repo yet.'}</small></span></div></div>`; })()}
@@ -1935,18 +1993,18 @@ async function renderSettings(){
           Shortcuts automation <b>Time of Day</b> (e.g. 23:30) → <b>Run Immediately</b> → <b>Trainerize Sync</b>. No Trainerize account? Use
           <b>Log → 📸 Import from Trainerize screenshot</b>.</p></details>`; })()}</div>
 
-    <div class="section"><h3>Ring style</h3>
+    <div class="section" data-g="look"><h3>Ring style</h3>
       <div class="card themes">${Object.entries(RING_THEMES).map(([id, t]) => `<button class="row${id === ringTheme() ? ' on' : ''}" data-ringtheme="${id}">
         <span class="sw">${[0, 1, 2, 3, 4].map(i => `<i style="background:${ringColor(id, i, cats[i]?.color || '#8e8e93', isDark())}"></i>`).join('')}</span>
         <span class="grow"><b>${esc(t.name)}</b></span>${id === ringTheme() ? '<span class="chev">✓</span>' : ''}</button>`).join('')}</div>
       <p class="note">Only changes how rings and dots are drawn, on this app and the widget. Your categories keep their own colours.</p></div>
 
-    <div class="section"><h3>Categories</h3>
+    <div class="section" data-g="plan"><h3>Categories</h3>
       <div class="card">${cats.map(c => `<button class="row" data-cat="${esc(c.id)}"><span class="dot" style="background:${col(c)};width:12px;height:12px;flex-basis:12px"></span>
         <span class="grow"><b>${esc(c.icon)} ${esc(c.name)}</b></span><span class="chev">›</span></button>`).join('')}
         <button class="row blue" id="newCat">＋ Add category</button></div></div>
 
-    <div class="section"><h3>Sync</h3>
+    <div class="section" data-g="data"><h3>Sync</h3>
       ${GH.on() ? `<div class="card">
           ${syncStatusRows()}
           ${pending || Sync.overall().pending ? `<button class="row blue" id="pushPending">Upload ${pending + REMOTE_STORES.reduce((n, s) => n + s.q.length, 0)} waiting change(s)</button>` : ''}
@@ -1963,13 +2021,14 @@ async function renderSettings(){
           <li>Generate, copy and paste it above. It stays on this device only.</li></ol></div>`}
     </div>
 
-    <div class="section"><h3>Backup</h3>
+    <div class="section" data-g="data"><h3>Backup</h3>
       <div class="card">
         <button class="row blue" id="exportBtn">Export backup (.json)</button>
         <button class="row blue" id="importBtn">Import backup…</button>
         <button class="row blue" id="reload">↻ Reload habits</button></div>
       <p class="note">A backup has your habits, ticks, food, weight, workouts, streak restores and snoozes, and changes still waiting to upload. It never has your token, keys or calendar link. It is personal health data: keep it private.</p></div>
     ${recoverySection()}`;
+  UI?.paintSection(); UI?.arrange();
   if (!widgetCode) fetch('widget-loader.js', {cache: 'no-store'}).then(r => r.ok ? r.text() : null).then(t => { widgetCode = t; }).catch(() => {});
   if (!trainerizeCode) fetch('trainerize-loader.js', {cache: 'no-store'}).then(r => r.ok ? r.text() : null)
     .then(t => { trainerizeCode = t && t.replace(/const CODE_URL = '[^']*';/, `const CODE_URL = '${SITE_BASE}trainerize-sync.js';`); }).catch(() => {});
@@ -1989,8 +2048,8 @@ function render(center){
   ({today: renderToday, food: renderFood, log: renderLog, habits: renderHabits, stats: renderStats, settings: renderSettings})[view](center);
 }
 function go(v){
-  view = v;
-  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x.dataset.view === v));
+  view = v; document.body.dataset.view = v;
+  document.querySelectorAll('.tab').forEach(x => { x.classList.toggle('on', x.dataset.view === v); x.dataset.view === v ? x.setAttribute('aria-current', 'page') : x.removeAttribute('aria-current'); });
   ['today','food','log','habits','stats','settings'].forEach(n => $('#view-' + n).hidden = n !== v);
   window.scrollTo(0, 0);
   render('instant');
@@ -1998,7 +2057,12 @@ function go(v){
 
 /* ---------- toast ---------- */
 let toastT;
-function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
+function toast(msg, action){            // action: {label, run}, one tap and it is gone
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('act', !!action);
+  if (action){ const b = document.createElement('button'); b.type = 'button'; b.textContent = action.label;
+    b.addEventListener('click', () => { t.classList.remove('show', 'act'); b.remove(); action.run(); }, {once: true}); t.append(b); }
+  t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show', 'act'), action ? 5000 : 2600);
+}
 
 /* ---------- habit sheet ---------- */
 const H = {editing:null, rep:'daily', part:'anytime', days:new Set(), dates:new Set(), wk:3, mo:2, iv:2, lead:1, grace:1};
@@ -2291,7 +2355,7 @@ $('#syncBtn').addEventListener('click', async () => {
 });
 $('#chatBtn').addEventListener('click', async () => {
   // no API key: chat through the Claude app instead (uses the Claude subscription, no API billing)
-  if (!localStorage.getItem('ht.claudeKey')){ window.open('https://claude.ai/code', '_blank'); return; }
+  if (!localStorage.getItem('ht.claudeKey')){ leaveTo('https://claude.ai/code'); return; }
   try {
     const m = await import('./chat.js');
     const ctx = {Store, Log, Food, Weight, F, foodEntries, foodTargets, nowHM, addDays, repeatLabel, CYCLES, cycleAt, routines, today: () => TODAY, render: () => render(),
@@ -2302,27 +2366,37 @@ $('#chatBtn').addEventListener('click', async () => {
 });
 $('#addBtn').addEventListener('click', () => view === 'settings' ? openCat(null) : view === 'food' ? openFood() : openHabit(null));
 $('#groups').addEventListener('click', e => {
+  if (e.target.closest('summary, select, [data-lay]')) return;             // a layout's own controls
   const ed = e.target.closest('[data-edit]');
   if (ed){ e.stopPropagation(); openHabit(ed.dataset.edit); return; }
   const mo = e.target.closest('[data-more]');
   if (mo){ e.stopPropagation(); openMore(mo.dataset.more); return; }
-  const row = e.target.closest('.habit'); if (!row) return;
+  const cta = e.target.closest('[data-tick]');                            // “Mark as done” only ever ticks, however fast it is tapped
+  if (cta){ if (!Store.isDone(sel, cta.dataset.tick)) tickRow(cta, cta.dataset.tick); return; }
+  const row = e.target.closest('.habit'); if (row) tickRow(row, row.dataset.id, row.dataset.due);
+});
+function setTick(k, id, due){ return due ? Store.toggleCycle(Store.habits().find(x => x.id === id), due) : Store.toggle(k, id); }
+function tickRow(row, id, due){
   if (sel > TODAY){ toast("You can't tick a future day"); return; }
-  let on;
-  if (row.dataset.due){
-    const h = Store.habits().find(x => x.id === row.dataset.id);
-    on = Store.toggleCycle(h, row.dataset.due);
-    if (on) toast('Task done ✓ · next one is scheduled');
-  } else on = Store.toggle(sel, row.dataset.id);
+  const k = sel, on = setTick(k, id, due), h = Store.habits().find(x => x.id === id);
+  const undo = styled() && on ? {label: 'Undo', run(){ if (due ? Store.isCycleDone(Store.habits().find(x => x.id === id), due) : Store.isDone(k, id)) setTick(k, id, due); toast('Undone'); if (view === 'today') renderToday(false); }} : null;
+  if (due && on) toast('Task done ✓ · next one is scheduled', undo);
   try { navigator.vibrate?.(8); } catch {}
   row.classList.toggle('done', on);
-  row.setAttribute('aria-checked', on);
+  (row.querySelector('[role=checkbox]') || row).setAttribute('aria-checked', on);
   const st = dayStats(sel);
   renderRings(st);
   renderStrip(false);
-  if (!row.dataset.due && st.total && st.done === st.total && on) toast('🎉 All rings closed!');
+  if (styled()) try { UI.summary(todayModel()); } catch (e) { console.error(e); }
+  if (!due && st.total && st.done === st.total && on) toast('🎉 All rings closed!', undo);
+  else if (!due && undo) toast(`${h?.name || 'Habit'} done`, undo);
   clearTimeout(window._rt); window._rt = setTimeout(() => renderToday(false), 450);
+}
+$('#view-today').addEventListener('click', e => {
+  if (UI?.onToday(e)) return;
+  const g = e.target.closest('#todayHero [data-goto]'); if (g) goto(g.dataset.goto);
 });
+$('#lookBtn').addEventListener('click', () => go('settings'));
 $('#groups').addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && e.target.classList.contains('habit')){ e.preventDefault(); e.target.click(); } });
 // "settings#ghRepo" → open Settings and scroll to that element
 function goto(target){
@@ -2338,6 +2412,7 @@ $('#view-habits').addEventListener('click', e => {
 });
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => go(t.dataset.view)));
 $('#view-settings').addEventListener('change', async e => {
+  if (UI?.onSettings(e)) return;
   if (e.target.dataset.hopt){ LS.set('ht.healthOpts', {...healthOpts(), [e.target.dataset.hopt]: e.target.checked}); return render(); }
   const t = e.target;
   if (t.id === 'claudeKey'){ const v = t.value.trim(); if (v){ localStorage.setItem('ht.claudeKey', v); toast('Claude key saved on this device'); renderSettings(); } return; }
@@ -2346,6 +2421,7 @@ $('#view-settings').addEventListener('change', async e => {
   else if (t.dataset.rremind){ await Store.saveSettings({routines: {[t.dataset.rremind]: {...(Store.settings().routines?.[t.dataset.rremind] || {}), remind: t.checked ? null : false}}}, `${t.checked ? 'Enable' : 'Disable'} ${t.dataset.rremind} reminder`); toast(t.checked ? 'Reminder on' : 'Reminder off'); }
 });
 $('#view-settings').addEventListener('click', async e => {
+  if (UI?.onSettings(e)) return;
   if (e.target.closest('[data-act="forgetKey"]')){ e.preventDefault(); if (confirm('Remove the Claude API key from this device?')){ localStorage.removeItem('ht.claudeKey'); renderSettings(); } return; }
   const rt = e.target.closest('[data-ringtheme]');
   if (rt){ await Store.saveSettings({ringTheme: rt.dataset.ringtheme}, `Ring style: ${RING_THEMES[rt.dataset.ringtheme].name}`); toast('Ring style saved'); render(); return; }
@@ -2549,17 +2625,76 @@ $('#foodForm').addEventListener('submit', e => {
   if (f.keep.checked) Log.change({food: clean({id: slug(name), ...x})});
   $('#foodSheet').close(); addFood(x);
 });
-// AI relay: no API key. Copy a prompt, open the user's AI app, paste its JSON reply back.
+// Leave for another site or app. In the iPhone Home Screen app, window.open puts an in-app browser on top of Habit Rings;
+// when the link is then handed to another app (Claude, Google…) an empty layer stays behind and the app looks frozen.
+// So there the link goes straight to Safari and this page is left as it was.
+function leaveTo(url){
+  if (!(isIOS() && isStandalone())){ window.open(url, '_blank'); return; }
+  const a = document.createElement('a'); a.href = 'x-safari-' + url; document.body.append(a); a.click(); a.remove();
+}
+// AI relay: no API key. Open the user's AI with the question and the answer format, paste its JSON reply back.
 const AI_URL = {claude: p => 'https://claude.ai/new?q=' + encodeURIComponent(p), chatgpt: p => 'https://chatgpt.com/?q=' + encodeURIComponent(p),
-  gemini: () => 'https://gemini.google.com/app', google: (p, q) => 'https://www.google.com/search?q=' + encodeURIComponent(`calories protein carbs fat in ${q || 'food'}`)};
-let aiPending = null;
+  gemini: () => 'https://gemini.google.com/app', google: p => 'https://www.google.com/search?udm=50&q=' + encodeURIComponent(p)};    // udm=50: Google's AI Mode
+const AI_NAME = {claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', google: 'Google'};
+let aiPending = null, aiShot = null, aiRun = 0;
+// iOS may close the app while you are in the other one: remember the open sheet for 30 minutes
+const DRAFT = 'ht.foodDraft', DRAFT_MS = 30 * 60e3;
+function restoreFoodDraft(){
+  const d = LS.get(DRAFT, null); if (!d) return;
+  if (!(Date.now() - d.at < DRAFT_MS) || !/^\d{4}-\d{2}-\d{2}$/.test(d.k)){ localStorage.removeItem(DRAFT); return; }
+  if (document.querySelector('dialog[open]')) return;
+  sel = d.k; go('food'); openFood();
+  $('#foodForm').q.value = d.q || ''; if (F.MEALS.some(m => m.id === d.meal)) sheetMeal = d.meal;
+  paintFoodList();
+}
+$('#foodSheet').addEventListener('close', () => { localStorage.removeItem(DRAFT); clearAIPhoto(); });
+const foodQuestion = opts => { const q = $('#foodForm').q.value.trim();
+  return F.aiPrompt(q, {kcalLeft: F.dayStatus(dayFood(sel), foodTargets(sel)).kcalLeft, ...opts}); };
+function clearAIPhoto(){ aiRun++; if (aiShot) URL.revokeObjectURL(aiShot.url); aiShot = null; $('#aiPhoto').innerHTML = ''; }
+function paintAIPhoto(html){ $('#aiPhoto').innerHTML = `<div class="aiphoto"><img src="${aiShot.url}" alt="Your food photo"><div>${html}</div></div>`; }
+$('#aiFile').addEventListener('change', e => {
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  clearAIPhoto(); aiPending = null; $('#aiPreview').innerHTML = '';
+  aiShot = {file, url: URL.createObjectURL(file)};
+  if (localStorage.getItem('ht.claudeKey')) return estimatePhoto();
+  const can = navigator.canShare?.({files: [file]});
+  paintAIPhoto(`${can ? '<button type="button" class="linkbtn" data-act="aishare">Send photo to my AI app ›</button><br>' : ''}<small>To get the numbers here automatically, add a Claude API key in Settings → ✨ Ask Claude (billed per use).</small>`);
+});
+// with an API key: photo in, numbers out, nothing to copy
+async function estimatePhoto(){
+  const run = ++aiRun, shot = aiShot;
+  paintAIPhoto('Working out calories and protein…');
+  try {
+    const m = await import('./chat.js');
+    const reply = await m.estimateFood(shot.file, foodQuestion({ask: false, photo: true}));
+    if (run !== aiRun) return;                       // sheet closed or another photo picked meanwhile
+    paintAIPhoto('Check the numbers, then add them:'); showAI(reply);
+  } catch (err) {
+    if (run !== aiRun) return;
+    paintAIPhoto(`${esc(err.message)}<br><button type="button" class="linkbtn" data-act="airetry">Try again</button>`);
+  }
+}
 $('#aiBox').addEventListener('click', async e => {
   const b = e.target.closest('[data-ai]'), f = $('#foodForm');
+  if (e.target.closest('[data-act="aiphoto"]')){ $('#aiFile').click(); return; }
+  if (e.target.closest('[data-act="airetry"]') && aiShot) return estimatePhoto();
+  if (e.target.closest('[data-act="aishare"]') && aiShot){
+    const text = foodQuestion({ask: false, photo: true});
+    navigator.clipboard?.writeText(text).catch(() => {});          // some apps take only the photo: the question can be pasted
+    LS.set(DRAFT, {k: sel, meal: sheetMeal, q: f.q.value.trim(), at: Date.now()});
+    try { await navigator.share({files: [aiShot.file], text}); toast('If the question isn’t there, paste it: it’s copied'); }
+    catch (err) { if (err.name !== 'AbortError') toast('Couldn’t share the photo: ' + err.message); }
+    return;
+  }
   if (b){
-    const q = f.q.value.trim(), st = F.dayStatus(dayFood(sel), foodTargets(sel));
-    const prompt = F.aiPrompt(q, {kcalLeft: st.kcalLeft});
-    if (b.dataset.ai !== 'google') try { await navigator.clipboard.writeText(prompt); toast('Prompt copied — attach your photo there, then copy its JSON reply'); } catch {}
-    window.open(AI_URL[b.dataset.ai](prompt, q), '_blank');
+    const ai = b.dataset.ai, q = f.q.value.trim();
+    if (ai === 'google' && !q){ toast('Type the dish first, then tap Google'); f.q.focus(); return; }
+    const prompt = foodQuestion({ask: ai !== 'google'});
+    LS.set(DRAFT, {k: sel, meal: sheetMeal, q, at: Date.now()});
+    let copied = true; try { await navigator.clipboard.writeText(prompt); } catch { copied = false; }
+    const url = AI_URL[ai](prompt), away = $('#aiAway');
+    away.innerHTML = `${ai === 'gemini' && copied ? 'Paste the question in Gemini (it’s copied). ' : ''}Didn’t open? <a href="${esc(url)}" target="_blank" rel="noopener">Open ${AI_NAME[ai]}</a>`; away.hidden = false;
+    leaveTo(url);
     return;
   }
   if (e.target.closest('[data-act="aipaste"]')){
@@ -2593,7 +2728,7 @@ let woPending = null;
 $('#woSheet').addEventListener('click', async e => {
   const b = e.target.closest('[data-wai]');
   if (b){ try { await navigator.clipboard.writeText(F.workoutPrompt()); toast('Prompt copied: attach your Trainerize screenshots there'); } catch {}
-    window.open(AI_URL[b.dataset.wai](F.workoutPrompt()), '_blank'); return; }
+    leaveTo(AI_URL[b.dataset.wai](F.workoutPrompt())); return; }
   if (e.target.closest('[data-act="wopaste"]')){
     let t = $('#woReply').value;
     if (!t.trim()) try { t = await navigator.clipboard.readText(); } catch {}
@@ -2651,10 +2786,28 @@ document.addEventListener('visibilitychange', async () => {
   await Store.load(); render();
 });
 
+/* ---------- look (appearance.js: what is chosen; layouts.js: how Today is laid out). Without them: Classic ---------- */
+let UI = null;
+const styled = () => !!UI && UI.active();
+try { if (window.HRLook) UI = LAY.createLayouts({$, esc, L: window.HRLook, col, cat: id => Store.cat(id), measures, weekPct, toast, repaint: () => renderToday(false)}); }
+catch (e) { console.error(e); }
+if (!UI){ $('#lookBtn').hidden = true; delete document.documentElement.dataset.ui; }
+UI?.dress();
+const lookKey = () => { const l = window.HRLook.look; return [l.layout, l.art, l.tiles].join('|'); };
+let lookWas = UI && lookKey();
+window.addEventListener('ht-look', () => {
+  if (!UI) return;
+  UI.dress();
+  const moved = lookKey() !== lookWas; lookWas = lookKey();
+  if (view === 'settings'){ renderHeader(); UI.paintSection(); if (moved) UI.arrange(); }     // moves the sections, so half-typed fields stay
+  else if (moved) render();                                                                   // colours alone need no redraw
+});
+addEventListener('scroll', () => document.documentElement.classList.toggle('scrolled', scrollY > 8), {passive: true});
+
 // show what this device has at once (a slow or failing network must not leave a blank screen), then refresh
 { const cache = LS.get('ht.fileCache', null);
-  if (GH.on() && cache && Array.isArray(cache.habits)) { Store.file = cache; render('instant'); Store.load().then(() => render()); }
-  else Store.load().then(() => render('instant')); }
+  if (GH.on() && cache && Array.isArray(cache.habits)) { Store.file = cache; render('instant'); restoreFoodDraft(); Store.load().then(() => render()); }
+  else Store.load().then(() => { render('instant'); restoreFoodDraft(); }); }
 </script>
 </body>
 </html>

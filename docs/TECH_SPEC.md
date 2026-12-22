@@ -34,6 +34,7 @@ How the product in [PRODUCT_SPEC.md](PRODUCT_SPEC.md) is built, as of December 2
 | File | Role |
 |---|---|
 | `index.html` | The whole UI (≈2.4k lines): views, sheets, `Store`/`Gh`/`fileStore` persistence and rendering. No build step. |
+| `appearance.js`, `layouts.js`, `themes.css`, `art/`, `fonts/` | How the app looks: six layouts and Classic, see [APPEARANCE.md](APPEARANCE.md). No data logic. |
 | `core.js` | Dates, routines, habit kinds, scheduling, Sundays, streaks, restores, cycles, the day summary, reminders and ring themes. |
 | `food.js` | Food and weight schema, validation, edits, source merging, targets, totals, the cut, the daily tracker, the weight trend, the progress report, and the AI prompts and parsers. |
 | `chat.js` | The ✨ Ask Claude chat: Anthropic SDK in the browser, a system prompt, and tools that act on the app's stores. |
@@ -156,7 +157,11 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
 - **`progressReport`:** `{trend, week, tips[]}` using the rules in Product spec 3.7. The app's Progress card, the
   export's Progress sheet and alerts all call it.
 - **AI relay (no key):** `aiPrompt` / `parseAIReply` and `workoutPrompt` / `parseWorkoutReply`. `extractJSON`
-  accepts code fences, smart quotes and trailing commas, then the result goes through the same validation.
+  accepts code fences, smart quotes and trailing commas, then the result goes through the same validation. Photo
+  estimates with a key use `estimateFood` (chat.js) and the same parser.
+- **Leaving the app (`leaveTo`):** in the iPhone Home Screen app, links to AI sites open in Safari (`x-safari-https:`),
+  not with `window.open`, which leaves an empty in-app browser over the app. `ht.foodDraft` reopens the Add food sheet
+  if iOS closed the app within 30 minutes.
 
 ## 7. Integrations
 
@@ -263,6 +268,7 @@ All tests use synthetic data; none reads the private repo or a real token.
 - `npm run test:e2e`: Playwright, Chromium and iPhone 13 WebKit, against an in-memory fake GitHub
   (`tests/e2e/helpers.mjs`). This is a browser simulation: it does not prove that iOS Shortcuts, Apple Health,
   Scriptable or push notifications work on a real iPhone.
+- `LOOK=bento npm run test:e2e` runs the shared browser tests in one of the six layouts.
 - `.github/workflows/test.yml` runs all of the above on pull requests; `deploy.yml` runs it before deploying.
 - `scripts/screenshots.mjs OUT` captures 60 screens (5 widths × light/dark × 6 tabs) for visual comparison.
 - `scripts/log-entry.mjs check data` validates the live data files.

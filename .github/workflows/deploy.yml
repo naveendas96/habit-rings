@@ -40,7 +40,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p _site/cal
-          cp index.html core.js food.js sync.js sw.js widget.js widget-loader.js health-sync.js health-loader.js trainerize-sync.js trainerize-loader.js chat.js habits.sample.json manifest.json icon.svg calendar.ics _site/ && cp -r vendor _site/ && cp -r shortcuts _site/
+          cp index.html appearance.js layouts.js themes.css core.js food.js sync.js sw.js widget.js widget-loader.js health-sync.js health-loader.js trainerize-sync.js trainerize-loader.js chat.js habits.sample.json manifest.json icon.svg calendar.ics _site/ && cp -r vendor _site/ && cp -r shortcuts _site/ && cp -r fonts _site/ && cp -r art _site/
           touch _site/.nojekyll
       - name: Check nothing the app needs is missing
         run: node scripts/check-site.mjs _site     # a missing module = blank app; fail the deploy instead of shipping it

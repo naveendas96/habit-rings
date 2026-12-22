@@ -1,6 +1,6 @@
 // P0-02, P0-03, P0-04, P1-03 in a real browser, against a fake GitHub (helpers.mjs). Synthetic data only.
 import { test, expect } from '@playwright/test';
-import { fakeGitHub, seedDevice, synced, REPO, TOKEN, TODAY, toastText } from './helpers.mjs';
+import { fakeGitHub, seedDevice, synced, REPO, TOKEN, TODAY, toastText, habitRow } from './helpers.mjs';
 
 const waitFor = async (fn, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await fn()) return true; await new Promise(r => setTimeout(r, 100)); } return false; };
 
@@ -8,7 +8,7 @@ test('a tick reaches checks.json; another device\'s tick on the same day survive
   const repo = await fakeGitHub(page, {'checks.json': {[TODAY]: ['walk']}});
   await seedDevice(page, synced());
   await page.goto('/');
-  await page.locator('.habit[data-id="water"]').first().click();
+  await habitRow(page, 'water').click();
   expect(await waitFor(() => repo.files['checks.json'][TODAY]?.includes('water'))).toBe(true);
   expect(repo.files['checks.json'][TODAY]).toContain('walk');
 });
@@ -102,8 +102,8 @@ test('two tabs tick while GitHub is down; one tab syncing later uploads both (sh
   for (const p of [a, b]) await seedDevice(p, synced());
   await a.goto('/'); await b.goto('/');
   repo.fail['checks.json'] = 503;
-  await a.locator('.habit[data-id="water"]').first().click();
-  await b.locator('.habit[data-id="walk"]').first().click();
+  await habitRow(a, 'water').click();
+  await habitRow(b, 'walk').click();
   await a.waitForTimeout(2500);                           // both uploads fail and stay queued
   expect(repo.files['checks.json']).toEqual({});
   await b.close();
