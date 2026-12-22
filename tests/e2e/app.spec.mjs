@@ -2,11 +2,10 @@
 // Every GitHub call goes to the in-memory fake (helpers.mjs); data is synthetic. This simulates a browser, not an
 // iPhone: Shortcuts, Apple Health, Scriptable and push notifications are NOT exercised here (see docs/TESTING).
 import { test, expect } from '@playwright/test';
-import { fakeGitHub, seedDevice, synced, sampleHabits, TODAY, REPO, TOKEN, toastText } from './helpers.mjs';
+import { fakeGitHub, seedDevice, synced, sampleHabits, TODAY, REPO, TOKEN, toastText, habitRow as habit, ticked } from './helpers.mjs';
 
 const ls = (page, k) => page.evaluate(key => JSON.parse(localStorage.getItem(key) || 'null'), k);
 const errors = page => { const out = []; page.on('pageerror', e => out.push(e.message)); page.on('console', m => m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text()) && out.push(m.text())); return out; };
-const habit = (page, id) => page.locator(`#groups .habit[data-id="${id}"]`).first();
 const tab = (page, v) => page.click(`.tab[data-view="${v}"]`);
 const YESTERDAY = '2026-12-15', TOMORROW = '2026-12-17';
 
@@ -23,20 +22,20 @@ test.describe('startup', () => {
   test('existing local data (no sync) renders from this device', async ({page}) => {
     await seedDevice(page, {'ht.fileCache': sampleHabits(), 'ht.checks': {[TODAY]: ['water']}});
     await page.goto('/');
-    await expect(habit(page, 'water')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => ticked(page, 'water')).toBe('true');
   });
   test('synced data loads from GitHub', async ({page}) => {
     await fakeGitHub(page, {'checks.json': {[TODAY]: ['walk']}});
     await seedDevice(page, synced());
     await page.goto('/');
-    await expect(habit(page, 'walk')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => ticked(page, 'walk')).toBe('true');
   });
   test('network down: cached data shows, status says so, nothing crashes', async ({page}) => {
     const errs = errors(page);
     await page.context().route(/api\.github\.com/, r => r.abort('internetdisconnected'));
     await seedDevice(page, synced({'ht.fileCache': sampleHabits(), 'ht.checks': {[TODAY]: ['water']}}));
     await page.goto('/');
-    await expect(habit(page, 'water')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => ticked(page, 'water')).toBe('true');
     await expect(page.locator('#syncBtn')).toHaveAttribute('data-state', /failed|partial|offline/);
     expect(errs).toEqual([]);
   });
@@ -80,10 +79,10 @@ test.describe('habits', () => {
 
   test('tick and untick', async ({page}) => {
     await habit(page, 'water').click();
-    await expect(habit(page, 'water')).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => ticked(page, 'water')).toBe('true');
     expect((await ls(page, 'ht.checks'))[TODAY]).toContain('water');
     await habit(page, 'water').click();
-    await expect(habit(page, 'water')).toHaveAttribute('aria-checked', 'false');
+    await expect.poll(() => ticked(page, 'water')).toBe('false');
   });
   test('future days can\'t be ticked', async ({page}) => {
     await page.click(`.day[data-k="${TOMORROW}"]`);
@@ -143,7 +142,7 @@ test('weekly goal, monthly goal, bonus habit and recurring task show on Today', 
   await habit(page, 'guitar').click();
   await expect(page.locator('#groups')).toContainText('+2 ⭐');
   await habit(page, 'rent').click();
-  await expect(habit(page, 'rent')).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => ticked(page, 'rent')).toBe('true');
   expect((await ls(page, 'ht.local')).cdone.rent['2026-12-16']).toBe(true);
 });
 
@@ -244,7 +243,7 @@ test('invalid token: sign-in needed, data stays', async ({page}) => {
   await seedDevice(page, {'ht.gh': {repo: REPO, token: 'github_pat_WRONG'}, 'ht.syncRepo': REPO, 'ht.fileCache': sampleHabits(), 'ht.checks': {[TODAY]: ['water']}});
   await page.goto('/');
   await expect(page.locator('#syncBtn')).toHaveAttribute('data-state', 'auth');
-  await expect(habit(page, 'water')).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => ticked(page, 'water')).toBe('true');
 });
 test('failed PUT keeps the change queued; it uploads on retry', async ({page}) => {
   const repo = await fakeGitHub(page, {'checks.json': {}});
@@ -272,7 +271,7 @@ test('a stale read finishing after an upload doesn\'t undo the tick', async ({pa
   await habit(page, 'water').click();
   await expect.poll(() => repo.files['checks.json'][TODAY] ?? []).toContain('water');
   await page.waitForTimeout(2600);
-  await expect(habit(page, 'water')).toHaveAttribute('aria-checked', 'true');
+  await expect.poll(() => ticked(page, 'water')).toBe('true');
 });
 test('offline edits with the app open upload when back online', async ({page, context}) => {
   const repo = await fakeGitHub(page, {'checks.json': {}});
@@ -290,7 +289,7 @@ test('storage full: the user is told, nothing claims "saved"', async ({page}) =>
   await page.evaluate(() => { Storage.prototype.setItem = function(){ throw new DOMException('full', 'QuotaExceededError'); }; });
   await habit(page, 'water').click();
   await expect(page.locator('#toast')).toContainText(/could not save/i);
-  await expect(habit(page, 'water')).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(() => ticked(page, 'water')).toBe('false');
 });
 test('reconnect to the same repo is not a first sync; a different repo keeps the old data in Recovery', async ({page}) => {
   const repo = await fakeGitHub(page, {'checks.json': {}, 'weight.json': {version: 1, entries: [{date: '2026-12-01', kg: 90}]},

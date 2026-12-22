@@ -5,7 +5,7 @@ import path from 'node:path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const port = +(process.argv[2] || process.env.PORT || 4173);
 const TYPES = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
-  '.svg': 'image/svg+xml', '.ics': 'text/calendar', '.png': 'image/png', '.css': 'text/css'};
+  '.svg': 'image/svg+xml', '.ics': 'text/calendar', '.png': 'image/png', '.css': 'text/css', '.woff2': 'font/woff2', '.webp': 'image/webp'};
 http.createServer((req, res) => {
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   let file = path.join(root, url.endsWith('/') ? url + 'index.html' : url);

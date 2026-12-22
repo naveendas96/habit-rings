@@ -21,6 +21,7 @@ const lang = (g, sourceType = 'module') => ({ecmaVersion: 'latest', sourceType, 
 const eslint = new ESLint({overrideConfigFile: true, overrideConfig: [
   {files: ['**/*.mjs', '**/*.js'], languageOptions: lang({...globals.node, ...globals.browser}), rules},
   {files: ['sw.js'], languageOptions: lang({...globals.serviceworker}, 'script'), rules},
+  {files: ['appearance.js'], languageOptions: lang({...globals.browser}, 'script'), rules},
   {files: ['scriptable/**'], languageOptions: lang({...globals.es2021, ...SCRIPTABLE}), rules},
   {files: ['tests/e2e/**', 'playwright.config.mjs'], languageOptions: lang({...globals.node, ...globals.browser}), rules},
 ]});
@@ -29,7 +30,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..')
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const files = [];
 // 1. browser and node modules as they are
-for (const f of ['core.js', 'food.js', 'chat.js', 'sw.js', ...fs.readdirSync(path.join(root, 'scripts')).filter(x => x.endsWith('.mjs')).map(x => 'scripts/' + x),
+for (const f of ['core.js', 'food.js', 'chat.js', 'sw.js', 'appearance.js', 'layouts.js', ...fs.readdirSync(path.join(root, 'scripts')).filter(x => x.endsWith('.mjs')).map(x => 'scripts/' + x),
   ...(fs.existsSync(path.join(root, 'tests/e2e')) ? fs.readdirSync(path.join(root, 'tests/e2e')).filter(x => /\.m?js$/.test(x)).map(x => 'tests/e2e/' + x) : [])])
   files.push({name: f, text: read(f), offset: 0});
 // 2. the app's inline module script

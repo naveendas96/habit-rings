@@ -33,6 +33,10 @@ and each user's data lives in their own private GitHub repository.
 The tab bar has six tabs: **Today · Food · Log · Habits · Stats · Settings**. A date strip at the top moves
 between days.
 
+The app has seven looks: **Bento** (default for new installs), **Pulse, Zen, Journey, Aura, Mono**, and **Classic** (what
+existing devices keep until they choose). They differ in how Today is arranged and in colour and type; every feature
+is in all of them. The descriptions below are of Classic. See [APPEARANCE.md](APPEARANCE.md).
+
 ### 2.1 Today
 - **Rings:** one ring per category (outer to inner). Each fills with ticked ÷ scheduled habits for the day. The
   centre shows the day's %.
@@ -85,6 +89,7 @@ between days.
   monthly goals, recurring-task history, brownie points and the streak-restore ledger.
 
 ### 2.6 Settings
+- **🎨 Appearance:** look, light/dark/system, 12 accent colours, density, illustrations, Bento tiles, presets. Preview first, then Apply. Kept on this device only.
 - **✨ Ask Claude:** your own API key and a model choice (the key is stored on this device only).
 - **Food targets** (base and per weekday, protein per kg), **saved meals**, **cut** (name, start date, days, start
   weight).

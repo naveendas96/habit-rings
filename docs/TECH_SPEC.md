@@ -34,6 +34,7 @@ How the product in [PRODUCT_SPEC.md](PRODUCT_SPEC.md) is built, as of December 2
 | File | Role |
 |---|---|
 | `index.html` | The whole UI (≈2.4k lines): views, sheets, `Store`/`Gh`/`fileStore` persistence and rendering. No build step. |
+| `appearance.js`, `layouts.js`, `themes.css`, `art/`, `fonts/` | How the app looks: six layouts and Classic, see [APPEARANCE.md](APPEARANCE.md). No data logic. |
 | `core.js` | Dates, routines, habit kinds, scheduling, Sundays, streaks, restores, cycles, the day summary, reminders and ring themes. |
 | `food.js` | Food and weight schema, validation, edits, source merging, targets, totals, the cut, the daily tracker, the weight trend, the progress report, and the AI prompts and parsers. |
 | `chat.js` | The ✨ Ask Claude chat: Anthropic SDK in the browser, a system prompt, and tools that act on the app's stores. |
@@ -267,6 +268,7 @@ All tests use synthetic data; none reads the private repo or a real token.
 - `npm run test:e2e`: Playwright, Chromium and iPhone 13 WebKit, against an in-memory fake GitHub
   (`tests/e2e/helpers.mjs`). This is a browser simulation: it does not prove that iOS Shortcuts, Apple Health,
   Scriptable or push notifications work on a real iPhone.
+- `LOOK=bento npm run test:e2e` runs the shared browser tests in one of the six layouts.
 - `.github/workflows/test.yml` runs all of the above on pull requests; `deploy.yml` runs it before deploying.
 - `scripts/screenshots.mjs OUT` captures 60 screens (5 widths × light/dark × 6 tabs) for visual comparison.
 - `scripts/log-entry.mjs check data` validates the live data files.
