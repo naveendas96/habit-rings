@@ -443,12 +443,15 @@ export function dayStatus(totals, targets){
 
 // ---- AI relay: no API key. The app hands any chat AI (Claude, ChatGPT, Gemini app) a prompt, the AI answers
 // with one JSON block, the user pastes it back; we parse and validate it like any other entry.
+// ctx.ask false: no questions back (Google, automatic photo estimate); ctx.photo: a photo is attached.
 export function aiPrompt(desc = '', ctx = {}){
+  const photo = ctx.photo || !desc, ask = ctx.ask !== false;
   return [
-    `Estimate the nutrition of ${desc ? `this meal: "${desc}"` : 'this meal'}${desc ? '' : ' (photo attached)'}. If I attached a photo, use it.`,
-    'Assume Indian home/restaurant portions unless I say otherwise (katori ≈ 150 g). If something that changes the total by 100+ kcal is unclear (portion, oil/ghee, fried vs grilled, sugar), ask me up to 3 short questions first.',
+    `Estimate the nutrition of this meal${desc ? `: "${desc}"` : ''}${photo ? ' (photo attached)' : ''}.${photo ? '' : ' If I attached a photo, use it.'}`,
+    'Assume Indian home/restaurant portions unless I say otherwise (katori ≈ 150 g). If something that changes the total by 100+ kcal is unclear (portion, oil/ghee, fried vs grilled, sugar), ' +
+      (ask ? 'ask me up to 3 short questions first.' : 'do not ask: pick the most likely, say so in "note" and lower "confidence".'),
     ctx.kcalLeft != null ? `For context, I have ${ctx.kcalLeft} kcal left today.` : '',
-    'Then reply with ONLY one JSON code block, numbers for the amount actually eaten (not per 100 g):',
+    (ask ? 'Then reply' : 'Reply') + ' with ONLY one JSON code block, numbers for the amount actually eaten (not per 100 g):',
     '{"source":"photo or text","confidence":"high|medium|low","note":"what you assumed","items":[{"name":"Dal","grams":150,"portion":"1 katori","kcal":0,"protein":0,"carbs":0,"fat":0}]}'
   ].filter(Boolean).join('\n');
 }

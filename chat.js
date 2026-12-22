@@ -283,6 +283,27 @@ async function shrink(file){
   return {type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.82).split(',')[1]};
 }
 
+const errorText = e => e instanceof Anthropic.AuthenticationError ? 'Your Claude API key was rejected. Check it in Settings.'
+  : e instanceof Anthropic.PermissionDeniedError ? 'This API key can’t use that model.'
+  : e instanceof Anthropic.RateLimitError ? 'Too many requests right now. Try again in a minute.'
+  : e instanceof Anthropic.APIConnectionError ? 'Couldn’t reach Claude. Check your connection.'
+  : e instanceof Anthropic.APIError ? `Claude API error ${e.status ?? ''}: ${e.message}`
+  : 'Couldn’t reach Claude: ' + e.message;
+
+// one photo + the food question (food.js aiPrompt) → Claude's reply text, for parseAIReply. Nothing is saved here.
+export async function estimateFood(file, prompt){
+  let img; try { img = await shrink(file); } catch { throw new Error('This photo can’t be read. Try another one.'); }
+  const client = new Anthropic({apiKey: chatKey(), dangerouslyAllowBrowser: true});
+  let msg;
+  try {
+    msg = await client.beta.messages.create({model: chatModel(), max_tokens: 8000,
+      betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default', output_config: {effort: 'medium'},
+      messages: [{role: 'user', content: [{type: 'image', source: {type: 'base64', media_type: img.type, data: img.data}}, {type: 'text', text: prompt}]}]});
+  } catch (e) { throw new Error(errorText(e)); }
+  if (msg.stop_reason === 'refusal') throw new Error('Claude declined this photo. Try another one.');
+  return msg.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
+}
+
 async function submit(){
   const text = ui.input.value.trim();
   if (busy || (!text && !photo)) return;
@@ -336,12 +357,7 @@ async function run(){
     }
   } catch (e) {
     ui.msgs.querySelector('.typing')?.remove();
-    const msg = e instanceof Anthropic.AuthenticationError ? 'Your Claude API key was rejected. Check it in Settings.'
-      : e instanceof Anthropic.PermissionDeniedError ? 'This API key can’t use that model.'
-      : e instanceof Anthropic.RateLimitError ? 'Too many requests right now. Try again in a minute.'
-      : e instanceof Anthropic.APIError ? `Claude API error ${e.status ?? ''}: ${e.message}`
-      : 'Couldn’t reach Claude: ' + e.message;
-    bubble('act err', esc(msg));
+    bubble('act err', esc(errorText(e)));
     // keep the conversation valid: drop the unanswered turn
     while (history.length && history.at(-1).role === 'user' && !history.at(-1).content.some?.(c => c.type === 'tool_result')) history.pop();
   } finally { busy = false; ui.send.disabled = false; }

@@ -302,6 +302,8 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .mealseg{margin:0 0 12px}
 .aibtns{display:flex;gap:6px;flex-wrap:wrap;padding:0 2px}
 .aibtns button{flex:1 1 0;min-width:70px;padding:9px 6px;border-radius:12px;border:0;background:var(--card);color:var(--text);font:600 14px/1.2 inherit;cursor:pointer}
+.photobtn{margin-bottom:8px}
+.aiphoto{display:flex;gap:10px;align-items:center;margin:0 2px 8px;font-size:14px;color:var(--muted)}.aiphoto img{width:64px;height:64px;object-fit:cover;border-radius:10px;flex:none}.aiphoto button{margin-top:4px}
 .pastebtn{width:100%;border-radius:14px;background:var(--card)}
 #aiReply,#woReply{width:100%;box-sizing:border-box;margin-top:8px;border-radius:12px;border:.5px solid var(--line);background:var(--card);color:var(--text);padding:10px;font:13px/1.35 ui-monospace,monospace}
 #aiPreview .err,#woPreview .err{color:#ff453a;font-size:13px;padding:8px 4px}
@@ -480,12 +482,16 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
     <div class="field"><label><input name="q" placeholder="Search saved foods or type a new one" autocomplete="off"></label></div>
     <div class="card picklist" id="foodList"></div>
     <div class="aibox" id="aiBox">
-      <div class="flabel" style="margin-top:14px">✨ Estimate with AI <small>— no API key: uses your own AI app</small></div>
+      <div class="flabel" style="margin-top:14px">✨ Estimate with AI</div>
+      <button type="button" class="addrow pastebtn photobtn" data-act="aiphoto">📷 Photo of my food</button>
+      <input type="file" id="aiFile" accept="image/*" hidden>
+      <div id="aiPhoto"></div>
       <div class="aibtns">
         <button type="button" data-ai="claude">Claude</button><button type="button" data-ai="chatgpt">ChatGPT</button>
         <button type="button" data-ai="gemini">Gemini</button><button type="button" data-ai="google">🔎 Google</button>
       </div>
-      <p class="tip" style="margin:6px 4px">1 · Type the dish above (or leave blank) and tap an AI. The prompt is copied. 2 · Attach your photo there, answer its questions. 3 · Copy its JSON reply and come back:</p>
+      <p class="tip" id="aiAway" style="margin:6px 4px" hidden></p>
+      <p class="tip" style="margin:6px 4px">Or type the dish above and tap an AI or Google: the question and the answer format go with it. Copy the whole reply, come back here and paste:</p>
       <button type="button" class="addrow pastebtn" data-act="aipaste">📋 Paste AI reply</button>
       <textarea name="aireply" id="aiReply" rows="4" placeholder="…or paste the AI's reply here" hidden></textarea>
       <div id="aiPreview"></div>
@@ -1597,7 +1603,7 @@ function copyDay(from){
   toast(`Copied ${list.length} meal${list.length === 1 ? '' : 's'} from ${fmtDay(from)}`); renderFood();
 }
 function openFood(){
-  const f = $('#foodForm'); f.reset(); f.keep.checked = true; aiPending = null; $('#aiPreview').innerHTML = ''; $('#aiReply').hidden = true;
+  const f = $('#foodForm'); f.reset(); f.keep.checked = true; aiPending = null; $('#aiPreview').innerHTML = ''; $('#aiReply').hidden = true; clearAIPhoto(); $('#aiAway').hidden = true;
   sheetMeal = F.mealAt(sel === TODAY ? nowHM() : '13:00');
   paintFoodList(); $('#foodSheet').showModal();
   setTimeout(() => {                    // focus search, but never steal focus from another field already tapped
@@ -1760,7 +1766,7 @@ function renderFood(){
     html += `<section class="group"><div class="ghead"><h2>${m.icon} ${m.name}</h2><small>${m.list.length ? `${Math.round(mt.kcal).toLocaleString()} kcal · ${Math.round(mt.protein)} g P` : ''}</small></div>
       <div class="card">${m.list.map(entryHTML).join('')}${m.id === 'legacy' || m.id === 'habits' || m.id === 'health' ? '' : `<button class="addrow" data-act="addfood" data-meal="${m.id}">＋ Add to ${m.name.toLowerCase()}</button>`}</div></section>`;
   }
-  html += `<p class="tip">📷 Not sure of the numbers? In “Add food”, tap ✨ Claude, ChatGPT or Gemini: attach a photo there, then paste its reply back. No API key needed.</p>`;
+  html += `<p class="tip">📷 Not sure of the numbers? In “Add food”, take a 📷 photo, or type the dish and tap an AI or Google, then paste its reply back.</p>`;
   html += `<section class="group"><div class="ghead"><h2>📈 Last 14 days</h2></div>${kcalChart(sel > TODAY ? TODAY : sel, g.kcal)}</section>`;
   if (cd) html += cutWeeksHTML();
   const w = (Weight.data.entries.find(e => e.date === sel) || weightSeries().find(p => p.date === sel));
@@ -2291,7 +2297,7 @@ $('#syncBtn').addEventListener('click', async () => {
 });
 $('#chatBtn').addEventListener('click', async () => {
   // no API key: chat through the Claude app instead (uses the Claude subscription, no API billing)
-  if (!localStorage.getItem('ht.claudeKey')){ window.open('https://claude.ai/code', '_blank'); return; }
+  if (!localStorage.getItem('ht.claudeKey')){ leaveTo('https://claude.ai/code'); return; }
   try {
     const m = await import('./chat.js');
     const ctx = {Store, Log, Food, Weight, F, foodEntries, foodTargets, nowHM, addDays, repeatLabel, CYCLES, cycleAt, routines, today: () => TODAY, render: () => render(),
@@ -2549,17 +2555,76 @@ $('#foodForm').addEventListener('submit', e => {
   if (f.keep.checked) Log.change({food: clean({id: slug(name), ...x})});
   $('#foodSheet').close(); addFood(x);
 });
-// AI relay: no API key. Copy a prompt, open the user's AI app, paste its JSON reply back.
+// Leave for another site or app. In the iPhone Home Screen app, window.open puts an in-app browser on top of Habit Rings;
+// when the link is then handed to another app (Claude, Google…) an empty layer stays behind and the app looks frozen.
+// So there the link goes straight to Safari and this page is left as it was.
+function leaveTo(url){
+  if (!(isIOS() && isStandalone())){ window.open(url, '_blank'); return; }
+  const a = document.createElement('a'); a.href = 'x-safari-' + url; document.body.append(a); a.click(); a.remove();
+}
+// AI relay: no API key. Open the user's AI with the question and the answer format, paste its JSON reply back.
 const AI_URL = {claude: p => 'https://claude.ai/new?q=' + encodeURIComponent(p), chatgpt: p => 'https://chatgpt.com/?q=' + encodeURIComponent(p),
-  gemini: () => 'https://gemini.google.com/app', google: (p, q) => 'https://www.google.com/search?q=' + encodeURIComponent(`calories protein carbs fat in ${q || 'food'}`)};
-let aiPending = null;
+  gemini: () => 'https://gemini.google.com/app', google: p => 'https://www.google.com/search?udm=50&q=' + encodeURIComponent(p)};    // udm=50: Google's AI Mode
+const AI_NAME = {claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', google: 'Google'};
+let aiPending = null, aiShot = null, aiRun = 0;
+// iOS may close the app while you are in the other one: remember the open sheet for 30 minutes
+const DRAFT = 'ht.foodDraft', DRAFT_MS = 30 * 60e3;
+function restoreFoodDraft(){
+  const d = LS.get(DRAFT, null); if (!d) return;
+  if (!(Date.now() - d.at < DRAFT_MS) || !/^\d{4}-\d{2}-\d{2}$/.test(d.k)){ localStorage.removeItem(DRAFT); return; }
+  if (document.querySelector('dialog[open]')) return;
+  sel = d.k; go('food'); openFood();
+  $('#foodForm').q.value = d.q || ''; if (F.MEALS.some(m => m.id === d.meal)) sheetMeal = d.meal;
+  paintFoodList();
+}
+$('#foodSheet').addEventListener('close', () => { localStorage.removeItem(DRAFT); clearAIPhoto(); });
+const foodQuestion = opts => { const q = $('#foodForm').q.value.trim();
+  return F.aiPrompt(q, {kcalLeft: F.dayStatus(dayFood(sel), foodTargets(sel)).kcalLeft, ...opts}); };
+function clearAIPhoto(){ aiRun++; if (aiShot) URL.revokeObjectURL(aiShot.url); aiShot = null; $('#aiPhoto').innerHTML = ''; }
+function paintAIPhoto(html){ $('#aiPhoto').innerHTML = `<div class="aiphoto"><img src="${aiShot.url}" alt="Your food photo"><div>${html}</div></div>`; }
+$('#aiFile').addEventListener('change', e => {
+  const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+  clearAIPhoto(); aiPending = null; $('#aiPreview').innerHTML = '';
+  aiShot = {file, url: URL.createObjectURL(file)};
+  if (localStorage.getItem('ht.claudeKey')) return estimatePhoto();
+  const can = navigator.canShare?.({files: [file]});
+  paintAIPhoto(`${can ? '<button type="button" class="linkbtn" data-act="aishare">Send photo to my AI app ›</button><br>' : ''}<small>To get the numbers here automatically, add a Claude API key in Settings → ✨ Ask Claude (billed per use).</small>`);
+});
+// with an API key: photo in, numbers out, nothing to copy
+async function estimatePhoto(){
+  const run = ++aiRun, shot = aiShot;
+  paintAIPhoto('Working out calories and protein…');
+  try {
+    const m = await import('./chat.js');
+    const reply = await m.estimateFood(shot.file, foodQuestion({ask: false, photo: true}));
+    if (run !== aiRun) return;                       // sheet closed or another photo picked meanwhile
+    paintAIPhoto('Check the numbers, then add them:'); showAI(reply);
+  } catch (err) {
+    if (run !== aiRun) return;
+    paintAIPhoto(`${esc(err.message)}<br><button type="button" class="linkbtn" data-act="airetry">Try again</button>`);
+  }
+}
 $('#aiBox').addEventListener('click', async e => {
   const b = e.target.closest('[data-ai]'), f = $('#foodForm');
+  if (e.target.closest('[data-act="aiphoto"]')){ $('#aiFile').click(); return; }
+  if (e.target.closest('[data-act="airetry"]') && aiShot) return estimatePhoto();
+  if (e.target.closest('[data-act="aishare"]') && aiShot){
+    const text = foodQuestion({ask: false, photo: true});
+    navigator.clipboard?.writeText(text).catch(() => {});          // some apps take only the photo: the question can be pasted
+    LS.set(DRAFT, {k: sel, meal: sheetMeal, q: f.q.value.trim(), at: Date.now()});
+    try { await navigator.share({files: [aiShot.file], text}); toast('If the question isn’t there, paste it: it’s copied'); }
+    catch (err) { if (err.name !== 'AbortError') toast('Couldn’t share the photo: ' + err.message); }
+    return;
+  }
   if (b){
-    const q = f.q.value.trim(), st = F.dayStatus(dayFood(sel), foodTargets(sel));
-    const prompt = F.aiPrompt(q, {kcalLeft: st.kcalLeft});
-    if (b.dataset.ai !== 'google') try { await navigator.clipboard.writeText(prompt); toast('Prompt copied — attach your photo there, then copy its JSON reply'); } catch {}
-    window.open(AI_URL[b.dataset.ai](prompt, q), '_blank');
+    const ai = b.dataset.ai, q = f.q.value.trim();
+    if (ai === 'google' && !q){ toast('Type the dish first, then tap Google'); f.q.focus(); return; }
+    const prompt = foodQuestion({ask: ai !== 'google'});
+    LS.set(DRAFT, {k: sel, meal: sheetMeal, q, at: Date.now()});
+    let copied = true; try { await navigator.clipboard.writeText(prompt); } catch { copied = false; }
+    const url = AI_URL[ai](prompt), away = $('#aiAway');
+    away.innerHTML = `${ai === 'gemini' && copied ? 'Paste the question in Gemini (it’s copied). ' : ''}Didn’t open? <a href="${esc(url)}" target="_blank" rel="noopener">Open ${AI_NAME[ai]}</a>`; away.hidden = false;
+    leaveTo(url);
     return;
   }
   if (e.target.closest('[data-act="aipaste"]')){
@@ -2593,7 +2658,7 @@ let woPending = null;
 $('#woSheet').addEventListener('click', async e => {
   const b = e.target.closest('[data-wai]');
   if (b){ try { await navigator.clipboard.writeText(F.workoutPrompt()); toast('Prompt copied: attach your Trainerize screenshots there'); } catch {}
-    window.open(AI_URL[b.dataset.wai](F.workoutPrompt()), '_blank'); return; }
+    leaveTo(AI_URL[b.dataset.wai](F.workoutPrompt())); return; }
   if (e.target.closest('[data-act="wopaste"]')){
     let t = $('#woReply').value;
     if (!t.trim()) try { t = await navigator.clipboard.readText(); } catch {}
@@ -2653,8 +2718,8 @@ document.addEventListener('visibilitychange', async () => {
 
 // show what this device has at once (a slow or failing network must not leave a blank screen), then refresh
 { const cache = LS.get('ht.fileCache', null);
-  if (GH.on() && cache && Array.isArray(cache.habits)) { Store.file = cache; render('instant'); Store.load().then(() => render()); }
-  else Store.load().then(() => render('instant')); }
+  if (GH.on() && cache && Array.isArray(cache.habits)) { Store.file = cache; render('instant'); restoreFoodDraft(); Store.load().then(() => render()); }
+  else Store.load().then(() => { render('instant'); restoreFoodDraft(); }); }
 </script>
 </body>
 </html>

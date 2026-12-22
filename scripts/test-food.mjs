@@ -149,6 +149,9 @@ console.log('food tests passed');
   assert.match(F.parseAIReply('I think it is about 400 kcal').errors[0], /no JSON/);
   assert.match(F.parseAIReply('```json\n{"items":[{"name":"Dal"').errors[0], /cut off/);
   assert.match(F.aiPrompt('2 dosas', {kcalLeft: 600}), /"2 dosas"[\s\S]*600 kcal left[\s\S]*"items"/);
+  assert.match(F.aiPrompt('2 dosas'), /ask me up to 3/);
+  const auto = F.aiPrompt('2 dosas', {ask: false, photo: true});
+  assert.match(auto, /"2 dosas" \(photo attached\)[\s\S]*do not ask[\s\S]*"items"/); assert.doesNotMatch(auto, /ask me/);
   console.log('sheet-tracker + AI relay tests passed');
 }
 

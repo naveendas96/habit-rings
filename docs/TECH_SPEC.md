@@ -156,7 +156,11 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
 - **`progressReport`:** `{trend, week, tips[]}` using the rules in Product spec 3.7. The app's Progress card, the
   export's Progress sheet and alerts all call it.
 - **AI relay (no key):** `aiPrompt` / `parseAIReply` and `workoutPrompt` / `parseWorkoutReply`. `extractJSON`
-  accepts code fences, smart quotes and trailing commas, then the result goes through the same validation.
+  accepts code fences, smart quotes and trailing commas, then the result goes through the same validation. Photo
+  estimates with a key use `estimateFood` (chat.js) and the same parser.
+- **Leaving the app (`leaveTo`):** in the iPhone Home Screen app, links to AI sites open in Safari (`x-safari-https:`),
+  not with `window.open`, which leaves an empty in-app browser over the app. `ht.foodDraft` reopens the Add food sheet
+  if iOS closed the app within 30 minutes.
 
 ## 7. Integrations
 
