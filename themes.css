@@ -360,7 +360,7 @@ body.drafting{padding-bottom:calc(156px + env(safe-area-inset-bottom)) !importan
   .tile .tv b{font-size:22px}
 }
 @media (orientation:landscape) and (max-height:480px){ [data-ui] .top{position:static} .scene{height:120px} }
-@media (prefers-reduced-motion:reduce){ [data-ui] *,[data-ui] *::before,[data-ui] *::after{transition-duration:.01ms !important;animation-duration:.01ms !important;scroll-behavior:auto !important} }
+@media (prefers-reduced-motion:reduce){ [data-ui] *,[data-ui] *::before,[data-ui] *::after{transition:none !important;animation-duration:.01ms !important;scroll-behavior:auto !important} }
 .sgroup+#appearance>h3:first-child{display:none}
 .sjump+.sgroup{margin-top:14px}
 [data-ui] .entry .eh{flex-wrap:wrap}
@@ -370,3 +370,4 @@ body.drafting{padding-bottom:calc(156px + env(safe-area-inset-bottom)) !importan
 [data-ui] select:not(.pick select){-webkit-appearance:none;appearance:none;min-height:44px;padding-right:22px;
   background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
   background-size:5px 5px;background-position:right 9px center,right 4px center;background-repeat:no-repeat}
+[data-ui] :is(.ex .addset,.linkbtn,.set .x){min-width:44px}
