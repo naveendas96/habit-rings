@@ -229,14 +229,15 @@ export function healthFoodEntries(log){
 //                   a share (3 of 6 ticked = half). Habits with their own food, and weekly/monthly goals, don't count.
 //   food.until    = last day it counts (e.g. once shakes are logged in MyFitnessPal instead): later ticks add nothing.
 // dueOn(h, k): is habit h on its schedule on day k (core.js plannedOn, Sundays included). One read-only entry per day, source 'habit'.
-export function habitFoodEntries(file, checks, dueOn, upTo){
-  const habits = file?.habits || [], cats = (file?.categories || []).filter(c => c.food), out = [];
-  if (!habits.some(h => h.food) && !cats.length) return out;
+// versionOn(h, k): the habit as it was on day k (core.js habitOn), so a changed food amount or category doesn't rewrite past days.
+export function habitFoodEntries(file, checks, dueOn, upTo, versionOn = h => h){
+  const all = file?.habits || [], cats = (file?.categories || []).filter(c => c.food), out = [];
+  if (!all.some(h => h.food || h.history?.some(x => x.food)) && !cats.length) return out;
   const amount = (f, share = 1) => Object.fromEntries(MACROS.filter(m => isNum(f?.[m]))
     .map(m => [m, m === 'kcal' ? Math.round(f[m] * share) : r1(f[m] * share)]));
   for (const [date, ids] of Object.entries(checks || {})){
     if (!validDate(date) || (upTo && date > upTo)) continue;
-    const on = new Set(ids || []), items = [];
+    const on = new Set(ids || []), items = [], habits = all.map(h => versionOn(h, date));
     const live = f => f && !(validDate(f.until) && date > f.until);
     for (const h of habits) if (live(h.food) && on.has(h.id)) items.push({name: h.name, portion: 'ticked ✓', ...amount(h.food)});
     for (const c of cats){

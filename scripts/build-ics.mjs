@@ -1,14 +1,16 @@
-// Builds an iCalendar feed (calendar.ics) from habits.json.
+// Builds an iCalendar feed from habits.json. Apple Calendar, Google Calendar and Outlook can all subscribe to it.
 // Usage: node scripts/build-ics.mjs [habits.json] [calendar.ics]
-// Apple Calendar, Google Calendar and Outlook can all subscribe to the resulting URL.
+//        import { buildICS } from './build-ics.mjs'  → {text, count}
+// Privacy: the output path of the private feed contains the secret calendar key, and this repo's Actions logs are
+// public, so nothing here ever prints a path, a URL or an event: only the event count.
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { kind, isGoal, isCycle, partOf, onInterval, routines, CYCLES, leadOf, graceOf, DAYS, addDays, keyOf } from '../core.js';
 
-const [, , src = 'habits.json', out = 'calendar.ics'] = process.argv;
-const data = JSON.parse(fs.readFileSync(src, 'utf8'));
+export function buildICS(data, TODAY = keyOf(new Date())){
 const cats = Object.fromEntries((data.categories || []).map(c => [c.id, c]));
 const BY = { mon: 'MO', tue: 'TU', wed: 'WE', thu: 'TH', fri: 'FR', sat: 'SA', sun: 'SU' };
-const TODAY = keyOf(new Date());
 
 const d8 = k => k.replace(/-/g, '');
 const esc = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -120,5 +122,14 @@ for (const h of habits) {
 }
 
 lines.push('END:VCALENDAR');
-fs.writeFileSync(out, lines.map(fold).join('\r\n') + '\r\n');
-console.log(`calendar.ics: ${count} recurring events written to ${out}`);
+return {text: lines.map(fold).join('\r\n') + '\r\n', count};
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [, , src = 'habits.json', out = 'calendar.ics'] = process.argv;
+  if (!out.endsWith('.ics') || out.includes('..')) { console.error('build-ics: the output must be a .ics path inside this folder'); process.exit(2); }
+  const {text, count} = buildICS(JSON.parse(fs.readFileSync(src, 'utf8')));
+  fs.mkdirSync(path.dirname(out), {recursive: true});
+  fs.writeFileSync(out, text);
+  console.log(`calendar: ${count} recurring events written`);   // never the path: it can hold the secret key
+}

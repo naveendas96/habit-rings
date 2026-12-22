@@ -104,7 +104,7 @@ const pct = S ? Math.round(S.pct * 100) : 0;
 // today's food: totals, targets (protein can follow weight), what's left, day of the cut
 const FOOD = (() => {
   if (!FD || !core) return null;
-  const extra = FD.habitFoodEntries && data ? FD.habitFoodEntries(data, {[today]: checks[today] || []}, core.plannedOn || core.scheduled, today) : [];   // shakes & supplements ticked
+  const extra = FD.habitFoodEntries && data ? FD.habitFoodEntries(data, {[today]: checks[today] || []}, core.plannedOn || core.scheduled, today, core.habitOn) : [];   // shakes & supplements ticked
   const t = FD.sumTotals(FD.allFoodEntries(food, logFile, extra).filter(e => e.date === today));
   const g = FD.targetsOf(food, logFile, FD.weightOn(FD.weightSeries(weightFile, logFile), today), today);
   if (!g.kcal && !t.entries) return null;                       // not tracking food: keep the habit-only layout
