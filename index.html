@@ -587,6 +587,18 @@ import * as LAY from './layouts.js?v=1';
 /* ---------- utils ---------- */
 const $ = s => document.querySelector(s);
 const PALETTE = ['#ff375f','#ff9f0a','#ffd60a','#30d158','#64d2ff','#0a84ff','#5e5ce6','#bf5af2','#ff6482','#ac8e68'];
+// status.json: written by the Trainerize script on every run (when, and why it failed). Read-only here, never blocks.
+async function loadSyncStatus(){
+  if (!GH.on()) return;
+  try { const {data} = await GH.get('status.json'); if (JSON.stringify(data) === JSON.stringify(LS.get('ht.status', null))) return;
+    LS.set('ht.status', data); if (view === 'log') render(); } catch {}
+}
+function trainerizeStatus(){                               // → {ok, text} | null when Trainerize isn't used
+  const t = LS.get('ht.status', null)?.trainerize, at = x => new Date(x).toLocaleString(undefined, {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'});
+  if (t?.at) return {ok: !!t.ok, text: t.ok ? `Checked ${at(t.at)}` : `Failed ${at(t.at)}: ${t.note || 'unknown reason'}`};
+  const last = Object.entries(Log.data?.days || {}).filter(([, d]) => d.session?.source === 'trainerize').map(([k]) => k).sort().at(-1);
+  return last ? {ok: true, text: `Last workout synced ${shortDate(last)}`} : null;
+}
 const lastHealthDay = () => Object.entries(Log.data?.days || {}).filter(([k, d]) => d.health && k <= TODAY).map(([k]) => k).sort().at(-1) || null;
 const OTHER = {id:'other', name:'Other', icon:'•', color:'#8e8e93'};
 // ring theme: categories are drawn from a curated palette (habits.json colours stay as they are; 'classic' uses them)
@@ -845,6 +857,7 @@ const Store = {
     }
     if (GH.on() && LS.get('ht.firstSyncPending', []).length) await firstSync();
     await Promise.all(REMOTE_STORES.map(s => s.pull()));
+    loadSyncStatus();
     if (GH.on() && this.pendingCount()) { try { await this.pushPending(); } catch {} }
   },
   saveLocalState(){ return LS.set('ht.local', this.local); },
@@ -1592,7 +1605,7 @@ function renderLog(){
       <button class="addset" data-act="addset" data-i="${i}">＋ Set</button></div>`).join('')}
       ${!day.workout?.length && last ? `<button class="addrow" data-act="repeat">↻ Repeat ${esc(parseKey(last[0]).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'}))}’s workout</button>` : ''}
       <button class="addrow" data-act="addex">＋ Add exercise</button>
-      <button class="addrow" data-act="woimport">📸 Import from Trainerize screenshot</button></div></section>`;
+      <button class="addrow" data-act="woimport">📸 Import from Trainerize screenshot</button></div>${(() => { const t = sel === TODAY && trainerizeStatus(); return t ? `<p class="tip" id="tzStatus">${t.ok ? '🔄' : '⚠️'} Trainerize: ${esc(t.text)}${day.workout?.length ? '' : '. Only workouts marked complete there come in.'}</p>` : ''; })()}</section>`;
 
   html += `<section class="group"><div class="ghead"><h2>💼 Work</h2><small>${w.hours ? w.hours + ' h' : ''}</small></div>
     <div class="card"><div class="chips" style="padding:12px 14px 6px">${types.map(x => `<button data-act="wtype" data-v="${esc(x)}" class="${w.type === x ? 'on' : ''}">${esc(x)}</button>`).join('')}</div>
@@ -1969,7 +1982,10 @@ async function renderSettings(){
     <div class="section" id="healthSetup" data-g="apps"><h3>⌚ Apple Health &amp; Trainerize</h3>
       ${(() => { const hl = lastHealthDay(), n = Object.values(Log.data?.days || {}).filter(d => d.health).length;
         return `<div class="card"><div class="lrow"><span class="grow"><b>${hl ? '✅ Connected' : '⚪ Not connected yet'}</b>
-          <small>${hl ? `${n} day${n === 1 ? '' : 's'} synced · last ${esc(shortDate(hl))}${hl < addDays(TODAY, -1) ? ' — not synced since then: check the automation below' : ''}` : 'No Apple Health data has reached your private repo yet.'}</small></span></div></div>`; })()}
+          <small>${hl ? `${n} day${n === 1 ? '' : 's'} synced · last ${esc(shortDate(hl))}${hl < addDays(TODAY, -1) ? ' — not synced since then: check the automation below' : ''}` : 'No Apple Health data has reached your private repo yet.'}</small></span></div>${(() => {
+          const w = weightSeries().filter(x => x.source === 'apple-health').at(-1), t = trainerizeStatus();
+          return (w ? `<div class="lrow"><span class="grow"><b>⚖️ ${esc(w.via || 'Scale')}</b><small>Last weigh-in ${esc(shortDate(w.date))} · ${w.kg} kg</small></span></div>` : '') +
+            (t ? `<div class="lrow"><span class="grow"><b>${t.ok ? '🏋️' : '⚠️'} Trainerize</b><small>${esc(t.text)}</small></span></div>` : ''); })()}</div>`; })()}
       ${(() => { const o = healthOpts(), file = 'shortcuts/habit-rings-sync' + ['scale', 'food', 'cycling'].filter(k => o[k]).map(k => '-' + k).join('') + '.shortcut';
         return `<details class="card howto"${lastHealthDay() ? '' : ' open'}><summary>Set up Apple Health sync (5 min, once)</summary><ol>
         <li><b>Scriptable</b> (free, <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener">App Store</a>):

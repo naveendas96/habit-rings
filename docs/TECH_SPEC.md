@@ -207,6 +207,9 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
 - Backfills 45 days the first time, then 14.
 - Writes `days[date].workout` + `session{source: 'trainerize', name, start, minutes, rpe}` and weigh-ins with
   `source: 'trainerize'`.
+- Copies only workouts marked complete in Trainerize.
+- Every run, also a failed one, writes `status.json` → `trainerize {at, ok, note, lastOk}` in the data repo, in fixed wording
+  (never the login or a server message). The app shows it on Log and in Settings.
 - Replaces a day's workout only if it came from Trainerize or is empty.
 - Set up from Settings → Apple Health & Trainerize: copy `trainerize-loader.js` into Scriptable as "Trainerize Sync", add
   `shortcuts/trainerize-sync.shortcut` (one step: run that script) and a Time of Day automation. The coach's group
@@ -216,6 +219,8 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
 - Reads the private files with the Keychain token.
 - `cached()` keeps the last good copy on disk for offline use.
 - Renders `core.daySummary` for every widget family, including the Sunday rest-day state.
+- Medium and large use the app's Bento look: tiles for the rings, calories, protein, the latest weigh-in and the last workout.
+  `sizeOf()` picks the tile sizes from the phone's screen; `test-widget.mjs` checks that they fit on four phone sizes.
 
 ### 7.4 ✨ Ask Claude (`chat.js`)
 - The browser Anthropic SDK with the user's key. The model can be chosen (Opus, Sonnet or Haiku 5.5).

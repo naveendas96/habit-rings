@@ -103,6 +103,14 @@ const github = {
   }
 };
 
+// A sync that finds nothing new changes no file, and one that fails left no trace at all. This note tells the app when
+// it last ran and why it failed. Fixed wording only: never the login or a server's message.
+async function saveStatus(ok, note){
+  try { await github.apply('status.json', d => { d = d || {}; const at = new Date().toISOString();
+    d.trainerize = {at, ok, ...(note ? {note} : {}), ...(ok ? {lastOk: at} : d.trainerize?.lastOk ? {lastOk: d.trainerize.lastOk} : {})}; return d; }, `Status: Trainerize ${ok ? 'checked' : 'failed'}`); } catch (e) {}
+}
+const reason = m => m === 'NO_LOGIN' ? 'no login saved in Scriptable' : /login/i.test(m) ? 'Trainerize refused the login' : /GitHub/i.test(m) ? 'GitHub did not accept the data' : /HTTP \d+/.test(m) ? 'Trainerize answered ' + m.match(/HTTP \d+/)[0] : 'no connection, or an unexpected answer';
+
 try {
   if (!kc(TOKEN_KEY)) throw new Error('No GitHub token yet: run the Habit Rings widget script in Scriptable once and paste your token.');
   if (config.runsInApp) {
@@ -170,6 +178,7 @@ try {
     return w;
   }, 'Weight: from Trainerize');
 
+  await saveStatus(true, dates.length ? `last completed workout ${dates.at(-1)}` : 'no completed workouts');
   const sets = dates.reduce((n, k) => n + found[k].workout.reduce((m, e) => m + e.sets.length, 0), 0);
   await out(dates.length
     ? `Trainerize: ${dates.map(k => `${k.slice(5)} ${found[k].session.names.join(' + ')}`).join(' · ')} (${sets} sets)` +
@@ -178,6 +187,7 @@ try {
     : `Trainerize: no completed workouts in the last ${DAYS_BACK} days` + (addedW.length ? ` · ${addedW.length} weigh-in(s) saved` : ''));
   Keychain.set('trainerize-backfilled', ymd(end));
 } catch (e) {
+  await saveStatus(false, reason(String(e.message)));
   await out('Trainerize Sync failed: ' + (e.message === 'NO_LOGIN' ? 'open "Trainerize Sync" in Scriptable once to enter your login.' : e.message));
 }
 Script.complete();
