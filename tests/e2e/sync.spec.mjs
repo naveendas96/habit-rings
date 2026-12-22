@@ -112,3 +112,18 @@ test('two tabs tick while GitHub is down; one tab syncing later uploads both (sh
   expect(await waitFor(() => ['water', 'walk'].every(id => repo.files['checks.json'][TODAY]?.includes(id)))).toBe(true);
   await ctx.close();
 });
+
+test('the app shows when Trainerize last ran, why it failed, and the last scale weigh-in', async ({page}) => {
+  const at = '2026-12-15T18:00:00Z';
+  const repo = await fakeGitHub(page, {'status.json': {trainerize: {at, ok: true}}, 'weight.json': {version: 1, entries: [{date: TODAY, kg: 80, source: 'apple-health', via: 'RENPHO Health'}]}});
+  await seedDevice(page, synced());
+  await page.goto('/');
+  await page.click('.tab[data-view=log]');
+  await expect(page.locator('#tzStatus')).toContainText('Trainerize: Checked');
+  await page.click('.tab[data-view=settings]');
+  await expect(page.locator('#healthSetup')).toContainText('RENPHO Health'); await expect(page.locator('#healthSetup')).toContainText('80 kg');
+  repo.files['status.json'] = {trainerize: {at, ok: false, note: 'Trainerize refused the login <b>'}};
+  await page.reload(); await page.click('.tab[data-view=log]');
+  await expect(page.locator('#tzStatus')).toContainText('refused the login <b>');
+  expect(repo.puts).toEqual([]);
+});

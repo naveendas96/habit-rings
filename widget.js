@@ -74,20 +74,16 @@ try {
 }
 
 /* ---------- look ---------- */
-const BG = Color.dynamic(new Color('#ffffff'), new Color('#1c1c1e'));
-function background(){                          // soft top-to-bottom sheen
-  const g = new LinearGradient();
-  g.colors = [Color.dynamic(new Color('#ffffff'), new Color('#24242a')), Color.dynamic(new Color('#f2f2f7'), new Color('#0b0b0d'))];
-  g.locations = [0, 1];
-  g.startPoint = new Point(0, 0); g.endPoint = new Point(0, 1);
-  return g;
-}
-const TEXT = Color.dynamic(new Color('#000000'), new Color('#ffffff'));
-const MUTED = new Color('#8e8e93');
-const ACCENT = new Color('#0a84ff');
-const ORANGE = new Color('#ff9f0a');
-const RED = new Color('#ff453a');
-const GREEN = new Color('#30d158');
+// the app's Bento look: porcelain page, tinted tiles; follows the phone's light/dark by itself
+const dyn = (light, dark) => Color.dynamic(new Color(light), new Color(dark));
+const BG = dyn('#f3f5fa', '#10131c');
+const TEXT = dyn('#151a2d', '#f3f5fa');
+const MUTED = dyn('#4d5468', '#b9bfd0');
+const ACCENT = dyn('#0b59ea', '#8db4ff');
+const ORANGE = dyn('#9a4a00', '#ffb35c');
+const RED = dyn('#b3261e', '#ff9d94');
+const GREEN = dyn('#17693a', '#5fd68a');
+const TILE = {rings: dyn('#dbe6ff', '#2a3350'), kcal: dyn('#fff0bd', '#3b3018'), protein: dyn('#ffe1d6', '#472a22'), plain: dyn('#ffffff', '#1e2232')};
 
 const now = new Date();
 const today = core ? core.keyOf(now) : '';
@@ -114,9 +110,6 @@ const fmt = n => Math.round(n).toLocaleString('en-US');
 const kcalLine = () => FOOD.kcalLeft == null ? `${fmt(FOOD.t.kcal)} kcal eaten`
   : FOOD.kcalLeft >= 0 ? `${fmt(FOOD.kcalLeft)} kcal left` : `${fmt(-FOOD.kcalLeft)} kcal over`;
 const kcalColor = () => FOOD.kcalLeft != null && FOOD.kcalLeft < 0 ? RED : TEXT;
-const proteinLine = () => FOOD.g.protein ? (FOOD.proteinMet ? `💪 ${fmt(FOOD.t.protein)} g protein ✓` : `💪 ${FOOD.proteinToGo} g protein to go`) : `💪 ${fmt(FOOD.t.protein)} g protein`;
-const cutTag = () => FOOD.cut && !FOOD.cut.done ? ` · day ${FOOD.cut.n}/${FOOD.cut.of}` : '';
-const asOf = () => stale ? 'offline' : hhmm;
 
 function dueLabel(d){
   if (d.done) return 'done ✓';
@@ -190,11 +183,79 @@ const stars = () => S.bonus?.points ? ` · +${S.bonus.points} ⭐` : '';
 const nextText = () => S.next ? `${S.next.icon} ${S.next.name} · ${S.next.left} left` : S.total ? 'All done 🎉' : core.restDay && core.restDay(today) ? 'Sunday · rest day ⭐' : 'Nothing today';
 const label = (stack, s) => line(stack, s.toUpperCase(), 10, MUTED, 'semibold');
 
-/* ---------- widget layouts: rings first, one number, one hint ---------- */
+// weight and workout, only when they are tracked at all
+const WEIGHT = (() => {
+  if (!FD || !core) return null;
+  const e = FD.weightSeries(weightFile, logFile).filter(x => x.date <= today).at(-1);
+  return e ? {kg: e.kg, when: e.date === today ? 'today' : shortDay(e.date), fat: e.bodyFat} : null;
+})();
+const WORKOUT = (() => {
+  const days = logFile?.days || {}, has = k => days[k]?.workout?.length || days[k]?.session;
+  const last = Object.keys(days).filter(k => k <= today && has(k)).sort().at(-1);
+  if (!last) return null;
+  const d = days[last], sets = (d.workout || []).reduce((n, e) => n + (e.sets?.length || 0), 0);
+  return {name: d.session?.name || `${(d.workout || []).length} exercises`, sets, today: last === today, when: last === today ? 'today' : shortDay(last)};
+})();
+function shortDay(k){ const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', {day: 'numeric', month: 'short'}); }
+
+/* ---------- widget layouts: the app's Bento, rings on the left and small tiles beside them ---------- */
+// iOS gives each phone its own widget size; tiles need real numbers to line up
+function sizeOf(family){
+  let sw = 375, sh = 812; try { const z = Device.screenSize(); sw = Math.min(z.width, z.height); sh = Math.max(z.width, z.height); } catch {}
+  const [m, h, l] = sw >= 428 ? [364, 170, 382] : sw >= 414 ? (sh >= 896 ? [360, 169, 379] : [348, 157, 351]) : sw >= 390 ? [338, 158, 354] : sw >= 375 ? (sh >= 812 ? [329, 155, 345] : [321, 148, 324]) : [292, 141, 311];
+  return {w: family === 'small' ? h : m, h: family === 'large' || family === 'extraLarge' ? l : h};
+}
+const PAD = 10, GAP = 7;
+function tile(parent, w, h, color, url){
+  const t = parent.addStack();
+  t.layoutVertically(); t.size = new Size(w, h); t.cornerRadius = 14; t.backgroundColor = color; const v = h < 62 ? 5 : 8; t.setPadding(v, 10, v, 10);
+  if (url) t.url = SITE + url;
+  return t;
+}
+// name, one number, one hint
+function metric(parent, w, h, color, name, value, hint, {tone = MUTED, bar = null} = {}){
+  const t = tile(parent, w, h, color);
+  line(t, name, 10, MUTED, 'semibold');
+  t.addSpacer();
+  line(t, value, h > 75 ? 20 : h < 62 ? 15 : 16, TEXT, 'bold');
+  if (bar){ t.addSpacer(3); const b = row(t); b.addImage(barImage(bar[0], bar[1], w - 20, 5)).imageSize = new Size(w - 20, 5); b.addSpacer(); t.addSpacer(3); }
+  line(t, hint, 10, tone, 'semibold');
+  return t;
+}
+const kcalTile = (p, w, h) => { const over = FOOD.kcalLeft != null && FOOD.kcalLeft < 0;
+  return metric(p, w, h, TILE.kcal, '🔥 Calories', FOOD.kcalLeft == null ? fmt(FOOD.t.kcal) : fmt(Math.abs(FOOD.kcalLeft)), FOOD.kcalLeft == null ? 'kcal eaten' : over ? 'kcal over' : 'kcal left',
+    {tone: over ? RED : MUTED, bar: FOOD.g.kcal && h > 75 ? [FOOD.t.kcal / FOOD.g.kcal, over ? '#d9534a' : '#c98200'] : null}); };
+const proteinTile = (p, w, h) => { const g = FOOD.g.protein;
+  return metric(p, w, h, TILE.protein, '💪 Protein', `${fmt(FOOD.t.protein)} g`, !g ? 'eaten' : FOOD.proteinMet ? 'goal met ✓' : `${FOOD.proteinToGo} g to go`,
+    {tone: FOOD.proteinMet ? GREEN : MUTED, bar: g && h > 75 ? [FOOD.t.protein / g, '#d2552b'] : null}); };
+const weightTile = (p, w, h) => metric(p, w, h, TILE.plain, '⚖️ Weight', WEIGHT ? `${WEIGHT.kg} kg` : '–', WEIGHT ? WEIGHT.when : 'no weigh-in yet');
+const workoutTile = (p, w, h) => metric(p, w, h, TILE.plain, '🏋️ Workout', !WORKOUT ? '–' : WORKOUT.name, !WORKOUT ? 'none yet' : [WORKOUT.sets ? `${WORKOUT.sets} sets` : '', WORKOUT.when].filter(Boolean).join(' · '), {tone: WORKOUT?.today ? GREEN : MUTED});
+const nextTile = (p, w, h) => { const t = tile(p, w, h, TILE.plain); label(t, 'Up next'); t.addSpacer(); line(t, nextText(), 13, S.next ? TEXT : GREEN, 'semibold', 2); return t; };
+const taskTile = (p, w, h) => { const d = openTasks()[0], t = tile(p, w, h, TILE.plain); line(t, '📌 ' + dueLabel(d), 10, dueColor(d), 'semibold'); t.addSpacer(); line(t, d.name, 13, TEXT, 'semibold', 2); return t; };
+const cutText = () => FOOD?.cut && !FOOD.cut.done ? `day ${FOOD.cut.n}/${FOOD.cut.of}` : '';
+function ringsTile(parent, w, h){
+  const t = tile(parent, w, h, TILE.rings);
+  const d = Math.min(w - 20, h - 48);
+  const r = row(t); r.addSpacer(); r.addImage(ringsImage(130)).imageSize = new Size(d, d); r.addSpacer();
+  t.addSpacer();
+  const n = row(t); n.bottomAlignContent(); n.addSpacer(); text(n, `${pct}%`, 17, TEXT, 'bold'); n.addSpacer(4); text(n, `${S.done}/${S.total}${stars()}`, 11, MUTED, 'semibold'); n.addSpacer();
+  if (cutText()){ const c = row(t); c.addSpacer(); text(c, cutText(), 10, MUTED, 'semibold'); c.addSpacer(); }
+}
+// a grid of tiles, two per row; a last one alone takes the whole row
+function grid(parent, makers, w, h, rowsWanted){
+  const rows = []; for (let i = 0; i < makers.length; i += 2) rows.push(makers.slice(i, i + 2));
+  const n = Math.min(rows.length, rowsWanted), th = Math.floor((h - GAP * (n - 1)) / n);
+  rows.slice(0, n).forEach((r, i) => {
+    if (i) parent.addSpacer(GAP);
+    const line = parent.addStack(); line.layoutHorizontally();
+    const tw = Math.floor((w - GAP * (r.length - 1)) / r.length);
+    r.forEach((make, j) => { if (j) line.addSpacer(GAP); make(line, tw, th); });
+  });
+}
 function small(w){
   w.setPadding(12, 12, 12, 12);
   const top = row(w); top.addSpacer();
-  const img = top.addImage(ringsImage(110)); const sz = FOOD ? 78 : 96; img.imageSize = new Size(sz, sz);
+  const side = sizeOf('small').w, sz = side < 150 ? (FOOD ? 64 : 84) : FOOD ? 78 : 96, bw = Math.min(120, side - 26); top.addImage(ringsImage(110)).imageSize = new Size(sz, sz);
   top.addSpacer();
   w.addSpacer();
   const r = row(w); r.bottomAlignContent(); r.addSpacer();
@@ -204,67 +265,51 @@ function small(w){
   if (FOOD){
     w.addSpacer(4);
     const f = row(w); f.addSpacer(); text(f, '🔥 ' + kcalLine(), 13, kcalColor(), 'semibold'); f.addSpacer();
-    if (FOOD.g.kcal){ w.addSpacer(3); const b = row(w); b.addSpacer(); b.addImage(barImage(FOOD.t.kcal / FOOD.g.kcal, '#ff9f0a', 120, 5)).imageSize = new Size(120, 5); b.addSpacer(); }
+    if (FOOD.g.kcal){ w.addSpacer(3); const b = row(w); b.addSpacer(); b.addImage(barImage(FOOD.t.kcal / FOOD.g.kcal, '#ff9f0a', bw, 5)).imageSize = new Size(bw, 5); b.addSpacer(); }
   }
 }
-// food block for medium / large: kcal left of the target, a bar, protein, freshness
-function foodBlock(col, barW){
-  label(col, `🔥 Calories${cutTag()} · ${asOf()}`);
-  const r = row(col); r.bottomAlignContent();
-  text(r, kcalLine(), 16, kcalColor(), 'bold');
-  if (FOOD.g.kcal){ r.addSpacer(4); text(r, `of ${fmt(FOOD.g.kcal)}`, 11, MUTED, 'semibold'); }
-  r.addSpacer();
-  if (FOOD.g.kcal){ col.addSpacer(4); const b = row(col); b.addImage(barImage(FOOD.t.kcal / FOOD.g.kcal, FOOD.kcalLeft < 0 ? '#ff453a' : '#ff9f0a', barW, 6)).imageSize = new Size(barW, 6); b.addSpacer(); }
-  col.addSpacer(6);
-  line(col, proteinLine(), 11, FOOD.proteinMet ? GREEN : MUTED, 'semibold');
+function medium(w, note){
+  w.setPadding(PAD, PAD, PAD, PAD);
+  const z = sizeOf('medium'), h = z.h - 2 * PAD - (note ? 13 : 0), left = Math.round((z.w - 2 * PAD) * .36), rest = z.w - 2 * PAD - left - GAP;
+  const r = w.addStack(); r.layoutHorizontally();
+  ringsTile(r, left, h);
+  r.addSpacer(GAP);
+  const col = r.addStack(); col.layoutVertically(); col.size = new Size(rest, h);
+  const makers = FOOD ? [kcalTile, proteinTile] : [openTasks().length ? taskTile : nextTile];
+  if (WEIGHT || WORKOUT) makers.splice(FOOD ? 2 : 0, 0, weightTile, workoutTile);
+  grid(col, makers, rest, h, 2);
 }
-function medium(w){
-  w.setPadding(16, 18, 16, 18);
-  const r = row(w);
-  const img = r.addImage(ringsImage(130)); img.imageSize = new Size(118, 118);
-  r.addSpacer(20);
-  const col = r.addStack(); col.layoutVertically();
-  line(col, `${pct}%`, FOOD ? 28 : 38, TEXT, 'bold');
-  line(col, `${S.done} of ${S.total} habits${stars()}`, 13, MUTED, 'semibold');
-  if (FOOD){ col.addSpacer(8); foodBlock(col, 150); return; }       // calories take the "up next" slot
-  col.addSpacer(12);
-  const t = openTasks()[0];
-  if (t){ label(col, '📌 ' + dueLabel(t)); line(col, t.name, 14, TEXT, 'semibold'); }
-  else { label(col, 'Up next'); line(col, nextText(), 14, S.next ? TEXT : GREEN, 'semibold'); }
-}
-function large(w){
-  w.setPadding(18, 18, 18, 18);
-  const head = row(w);
-  const img = head.addImage(ringsImage(130)); img.imageSize = new Size(112, 112);
-  head.addSpacer(20);
-  const hc = head.addStack(); hc.layoutVertically();
-  label(hc, now.toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'}));
-  line(hc, `${pct}%`, 40, TEXT, 'bold');
-  line(hc, `${S.done} of ${S.total} habits${stars()}`, 13, MUTED, 'semibold');
-  w.addSpacer();
-  // one slim bar per category
-  if (FOOD){ foodBlock(w, 280); w.addSpacer(10); }
-  for (const c of S.byCat.slice(0, FOOD ? 3 : 5)){
-    const r = row(w);
-    const name = r.addStack(); name.size = new Size(132, 0);
-    text(name, `${c.icon} ${c.name}`, 12, TEXT, 'semibold'); name.addSpacer();
-    r.addSpacer(8);
-    r.addImage(barImage(c.done / c.total, c.color, 104)).imageSize = new Size(104, 6);
+function large(w, note){
+  w.setPadding(PAD, PAD, PAD, PAD);
+  const z = sizeOf('large'), W = z.w - 2 * PAD, half = Math.floor((W - GAP) / 2), left = z.h - 2 * PAD - (note ? 13 : 0);
+  const body = WEIGHT || WORKOUT, footH = 48, rowH = body ? 56 : 0;
+  let cats = S.byCat.slice(0, body ? 3 : 5), listH, topH;
+  for (;;){                                                       // a small phone: fewer category bars, never squeezed tiles
+    listH = cats.length ? 16 + cats.length * 17 : 0;
+    topH = left - footH - GAP - (cats.length ? listH + GAP : 0) - (body ? rowH + GAP : 0);
+    if (topH >= 120 || !cats.length) break;
+    cats = cats.slice(0, -1);
+  }
+  const top = w.addStack(); top.layoutHorizontally();
+  ringsTile(top, half, topH); top.addSpacer(GAP);
+  const col = top.addStack(); col.layoutVertically(); col.size = new Size(half, topH);
+  if (FOOD){ const th = Math.floor((topH - GAP) / 2); kcalTile(col, half, th); col.addSpacer(GAP); proteinTile(col, half, th); }
+  else { const t = tile(col, half, topH, TILE.plain); label(t, now.toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'})); t.addSpacer(); line(t, `${pct}%`, 34, TEXT, 'bold'); line(t, `${S.done} of ${S.total} habits`, 12, MUTED, 'semibold'); }
+  if (body){ w.addSpacer(GAP); const b = w.addStack(); b.layoutHorizontally(); weightTile(b, half, rowH); b.addSpacer(GAP); workoutTile(b, half, rowH); }
+  w.addSpacer(GAP);
+  const list = cats.length ? tile(w, W, listH, TILE.plain) : null;   // one slim bar per category
+  cats.forEach((c, i) => {
+    if (i) list.addSpacer(3);
+    const r = row(list);
+    const name = r.addStack(); name.size = new Size(140, 14); text(name, `${c.icon} ${c.name}`, 11, TEXT, 'semibold'); name.addSpacer();
+    r.addSpacer(6);
+    r.addImage(barImage(c.done / c.total, c.color, 90)).imageSize = new Size(90, 6);
     r.addSpacer();
     text(r, `${c.done}/${c.total}`, 11, MUTED, 'semibold');
-    w.addSpacer(9);
-  }
-  w.addSpacer();
-  const t = openTasks()[0];
-  const foot = row(w);
-  const a = foot.addStack(); a.layoutVertically();
-  label(a, 'Up next'); line(a, nextText(), 13, S.next ? TEXT : GREEN, 'semibold');
-  if (t){
-    foot.addSpacer(12);
-    const b = foot.addStack(); b.layoutVertically();
-    label(b, '📌 ' + dueLabel(t)); line(b, t.name, 13, TEXT, 'semibold');
-  }
-  foot.addSpacer();
+  });
+  if (list) w.addSpacer(GAP);
+  const foot = w.addStack(); foot.layoutHorizontally();
+  if (openTasks().length){ nextTile(foot, half, footH); foot.addSpacer(GAP); taskTile(foot, half, footH); } else nextTile(foot, W, footH);
 }
 function lockCircular(w){
   w.addAccessoryWidgetBackground = true;
@@ -288,7 +333,7 @@ function build(family){
   // ask iOS to refresh in 5 min (it decides; usually 5–15 min). Tapping the widget opens the app.
   w.refreshAfterDate = new Date(Date.now() + (FOOD ? 5 : 15) * 60e3);
   const lock = family.startsWith('accessory');
-  if (!lock){ w.backgroundColor = BG; w.backgroundGradient = background(); }
+  if (!lock) w.backgroundColor = BG;
   if (!S){
     line(w, lock ? '◎ –' : 'Habit Rings', lock ? 14 : 15, lock ? Color.white() : TEXT, 'bold');
     if (!lock) line(w, problem || 'No data yet', 12, MUTED, 'regular', 3);
@@ -298,10 +343,10 @@ function build(family){
   if (family === 'accessoryCircular') lockCircular(w);
   else if (family === 'accessoryRectangular') lockRect(w);
   else if (family === 'small') small(w);
-  else if (family === 'large' || family === 'extraLarge') large(w);
-  else medium(w);
+  else if (family === 'large' || family === 'extraLarge') large(w, problem || stale);
+  else medium(w, problem || stale);
   if (!lock && (problem || stale)){
-    const f = row(w); f.addSpacer();
+    w.addSpacer(2); const f = row(w); f.addSpacer();
     text(f, problem ? '⚠︎ ' + problem : 'offline · last saved', 9, problem ? ORANGE : MUTED);
   }
   return w;
