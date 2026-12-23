@@ -339,6 +339,31 @@ export function restoreBackup(current, backup, mode = 'merge'){
   return {state: next, conflicts};
 }
 
+/* ---------- ⟳ one button: every source ----------
+   The iPhone runs Habit Rings Sync (Watch, scale, food app), then Trainerize Sync, also when the first one stops halfway. */
+export function syncShortcutsURL({health, trainerize}){
+  const run = (name, input, next) => `shortcuts://x-callback-url/run-shortcut?name=${encodeURIComponent(name)}` +
+    (input ? `&input=text&text=${encodeURIComponent(input)}` : '') + (next ? ['x-success', 'x-error'].map(k => `&${k}=${encodeURIComponent(next)}`).join('') : '');
+  const tz = trainerize ? run('Trainerize Sync') : null;
+  return health ? run('Habit Rings Sync', 'force', tz) : tz;
+}
+// what each source did since `asked` (ms). status = status.json, written by the phone's scripts.
+export function sourceResults(status, asked, {health, food, scale, trainerize} = {}, {over = false} = {}){
+  const one = (key, icon, name, done, hint) => {
+    const s = status?.[key], fresh = s?.at && Date.parse(s.at) >= asked;
+    if (!fresh) return {key, icon, name, state: over ? 'missing' : 'waiting', text: over ? hint : 'Waiting…'};
+    return s.ok ? {key, icon, name, state: 'ok', ...done(s)} : {key, icon, name, state: 'failed', text: 'Failed: ' + (s.note || 'could not save')};
+  };
+  const stopped = 'No answer. Unlock the phone, open Shortcuts and run Habit Rings Sync to see why';
+  return [
+    health && one('health', '⌚', 'Apple Watch', () => ({text: 'Up to date'}), stopped),
+    scale && one('scale', '⚖️', 'Scale', () => ({text: 'Up to date'}), stopped),
+    food && one('food', '🍏', 'MyFitnessPal', s => s.diary === 'signed-out' ? {state: 'failed', text: 'Signed out. Run Habit Rings Health in Scriptable to sign in'}
+      : s.items ? {text: `${s.items} food${s.items === 1 ? '' : 's'} today`} : s.kcal ? {text: `${s.kcal.toLocaleString('en-US')} kcal today`} : {text: 'Nothing logged for today there'}, stopped),
+    trainerize && one('trainerize', '🏋️', 'Trainerize', s => ({text: s.note ? s.note[0].toUpperCase() + s.note.slice(1) : 'Up to date'}), 'No answer. Run Trainerize Sync in Shortcuts to see why')
+  ].filter(Boolean);
+}
+
 /* ---------- sync status ----------
    stores: {name: {state, error, pending, lastOk, lastTry, required}} → one overall line. "Up to date" only when every
    store finished, none failed and nothing is waiting. */

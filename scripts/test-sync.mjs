@@ -157,4 +157,16 @@ const mem = () => { const m = new Map(); return {m, get: (k, d) => m.has(k) ? JS
   assert.equal(S.overallStatus({habits: {...ok, pending: 2}}).text, '2 changes waiting to upload');
   assert.equal(S.overallStatus({habits: ok}, {online: false}).state, 'offline');
   assert.equal(S.overallStatus({habits: ok}, {on: false}).state, 'local'); }
+// 10. ⟳: Trainerize runs after Habit Rings Sync whether that one works or stops; the panel only believes answers newer than the tap
+{ const u = new URL(S.syncShortcutsURL({health: true, trainerize: true}));
+  assert.equal(u.searchParams.get('text'), 'force'); assert.match(u.searchParams.get('x-error'), /Trainerize%20Sync/); assert.equal(u.searchParams.get('x-error'), u.searchParams.get('x-success'));
+  assert.ok(!S.syncShortcutsURL({health: true}).includes('x-error')); assert.equal(S.syncShortcutsURL({}), null);
+  const t = Date.parse('2026-12-23T05:00:00Z'), now = '2026-12-23T05:01:00Z', all = {health: true, food: true, scale: true, trainerize: true};
+  const st = {health: {at: now, ok: true}, scale: {at: '2026-12-22T05:00:00Z', ok: true}, food: {at: now, ok: true, kcal: 0}, trainerize: {at: now, ok: false, note: 'Trainerize refused the login'}};
+  assert.deepEqual(S.sourceResults(st, t, all).map(r => r.state), ['ok', 'waiting', 'ok', 'failed']);
+  assert.match(S.sourceResults(st, t, all)[2].text, /Nothing logged for today/);
+  assert.equal(S.sourceResults(st, t, all, {over: true})[1].state, 'missing');
+  assert.equal(S.sourceResults({food: {at: now, ok: true, diary: 'signed-out', kcal: 500}}, t, {food: true})[0].state, 'failed');
+  assert.equal(S.sourceResults({food: {at: now, ok: true, diary: 'read', items: 5}}, t, {food: true})[0].text, '5 foods today');
+  assert.equal(S.sourceResults(null, t, {health: true}).length, 1); }
 console.log('sync tests passed');

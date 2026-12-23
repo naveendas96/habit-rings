@@ -137,10 +137,12 @@ const cutWeekly = cutWeeks(FOOD, L, WEIGHT, TODAY, habitFood).map(w => ({week: w
 const weight = withMovingAvg(weightSeries(WEIGHT, L).filter(w => w.date <= TODAY)).map(w => ({date: w.date, weekday: DAYS[parseKey(w.date).getDay()],
   kg: w.kg, avg_7d: w.avg, body_fat_pct: w.bodyFat ?? null, fat_kg: fatKg(w), lean_kg: w.leanKg ?? null, bmi: w.bmi ?? null,
   time: w.time || null, source: w.source || null, note: w.note || null}));
+const cardio = [];
 for (const [k, d] of logDays) {
   const wd = DAYS[parseKey(k).getDay()];
   (d.workout || []).forEach(e => e.sets.forEach((st, i) => sets.push({date: k, weekday: wd, exercise: e.name, set: i + 1,
     reps: st.reps ?? null, kg: st.kg ?? null, volume: st.reps && st.kg ? st.reps * st.kg : null})));
+  (d.cardio || []).forEach(c => cardio.push({date: k, weekday: wd, name: c.name, minutes: c.minutes ?? null, km: c.km ?? null}));
   if (d.work) work.push({date: k, weekday: wd, type: d.work.type || null, hours: d.work.hours ?? null, focus: d.work.focus ?? null, notes: d.work.notes || null});
   if (d.health) { const h = d.health, burn = (h.activeKcal || 0) + (h.restingKcal || 0) || null, eaten = byDay[k] ? Math.round(byDay[k].kcal) : null;
     healthRows.push({date: k, weekday: wd, steps: h.steps ?? null, active_kcal: h.activeKcal ?? null, resting_kcal: h.restingKcal ?? null,
@@ -195,6 +197,7 @@ table('nutrition_daily', nutrition, [['date', 'TEXT PRIMARY KEY'], ['weekday', '
 table('cut_weekly', cutWeekly, [['week', 'INTEGER PRIMARY KEY'], ['from', 'TEXT'], ['to', 'TEXT'], ['partial', 'INTEGER'], ['kg', 'REAL'], ['loss', 'REAL'],
   ['total_loss', 'REAL'], ['days_logged', 'INTEGER'], ['avg_kcal', 'REAL'], ['avg_protein', 'REAL'], ['protein_goal', 'REAL'], ['spend', 'REAL'], ['notes', 'TEXT']]);
 table('workout_sets', sets, [['date', 'TEXT'], ['weekday', 'TEXT'], ['exercise', 'TEXT'], ['set', 'INTEGER'], ['reps', 'INTEGER'], ['kg', 'REAL'], ['volume', 'REAL']]);
+table('cardio', cardio, [['date', 'TEXT'], ['weekday', 'TEXT'], ['name', 'TEXT'], ['minutes', 'REAL'], ['km', 'REAL']]);
 table('work_log', work, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['type', 'TEXT'], ['hours', 'REAL'], ['focus', 'INTEGER'], ['notes', 'TEXT']]);
 table('weight', weight, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['kg', 'REAL'], ['avg_7d', 'REAL'], ['body_fat_pct', 'REAL'], ['fat_kg', 'REAL'], ['lean_kg', 'REAL'], ['bmi', 'REAL'], ['time', 'TEXT'], ['source', 'TEXT'], ['note', 'TEXT']]);
 table('health', healthRows, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['steps', 'INTEGER'], ['active_kcal', 'REAL'], ['resting_kcal', 'REAL'],
@@ -301,6 +304,7 @@ const sessions = workoutDaily.map(w => { const d = L.days[w.date] || {}, s = d.s
 if (sessions.length) sheet('Workouts', sessions, [['date', 'Date'], ['weekday', 'Day'], ['name', 'Workout'], ['minutes', 'Minutes'], ['rpe', 'RPE (1-10)'],
   ['n_ex', 'Exercises'], ['sets', 'Sets'], ['volume', 'Volume (kg)'], ['exercises', 'What you did'], ['source', 'Source']],
   {widths: {date: 12, name: 24, exercises: 80}, note: `${sessions.length} workouts · ${sessions.filter(s => s.date > addDays(TODAY, -7)).length} in the last 7 days · volume = reps × kg over all sets. Every set is on the "Workout sets" sheet.`});
+if (cardio.length) sheet('Cardio', cardio.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['name', 'What'], ['minutes', 'Minutes'], ['km', 'Km']], {widths: {date: 12, name: 24}});
 if (cutWeekly.length) sheet('Cut weekly', cutWeekly, [['week', 'Week'], ['from', 'From'], ['to', 'To'], ['kg', 'Avg kg'], ['loss', 'Lost this week'], ['total_loss', 'Lost in total'],
   ['avg_kcal', 'Avg kcal'], ['avg_protein', 'Avg protein'], ['protein_goal', 'Protein goal'], ['days_logged', 'Days logged'], ['spend', 'Spend'], ['notes', 'Notes']],
   {widths: {from: 12, to: 12, notes: 40}, note: 'Week weight = mean of that week\'s weigh-ins. Loss is negative when weight went up.'});

@@ -127,3 +127,21 @@ test('the app shows when Trainerize last ran, why it failed, and the last scale 
   await expect(page.locator('#tzStatus')).toContainText('refused the login <b>');
   expect(repo.puts).toEqual([]);
 });
+
+test('back from ⟳: the panel shows each source, waits for the slow one, and Log shows cardio', async ({page}) => {
+  const now = TODAY + 'T04:31:00Z', asked = Date.parse(TODAY + 'T04:29:00Z');
+  const repo = await fakeGitHub(page, {'status.json': {health: {at: now, ok: true}, food: {at: now, ok: true, kcal: 0}},
+    'log.json': {days: {[TODAY]: {health: {steps: 100}, nutrition: {kcal: 5, source: 'apple-health'}, session: {source: 'trainerize', name: 'X'}, cardio: [{name: 'Cycling', minutes: 11}]}}}});
+  await seedDevice(page, synced({'ht.syncAsked': asked}));
+  await page.goto('/');
+  const row = k => page.locator(`#syncPanel [data-source=${k}]`);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(row('food')).toContainText('Nothing logged for today');
+  await expect(row('trainerize')).toHaveAttribute('data-state', 'waiting');
+  repo.files['status.json'] = {...repo.files['status.json'], trainerize: {at: now, ok: true, note: 'last completed workout ' + TODAY}};
+  await expect(row('trainerize')).toHaveAttribute('data-state', 'ok', {timeout: 15000});
+  await expect(page.locator('#syncPanel')).toContainText('Everything synced');
+  await page.click('[data-close-sync]'); await expect(page.locator('#syncPanel')).toBeHidden();
+  await page.click('.tab[data-view=log]');
+  await expect(page.locator('#workoutBox')).toContainText('Cycling'); await expect(page.locator('#workoutBox')).toContainText('11 min');
+});

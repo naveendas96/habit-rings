@@ -489,6 +489,8 @@ export function parseAIReply(text){
   const out = {source: v.source === 'photo' ? 'photo' : 'text', confidence: ['high', 'medium', 'low'].includes(v.confidence) ? v.confidence : 'medium',
     ...(v.note ? {note: String(v.note)} : {}), items};
   if (!items.length) return {...out, errors: ['the reply has no items']};
+  // the question's own example pasted back instead of the answer
+  if (v.note === 'what you assumed' && items.every(i => !i.kcal)) return {...out, errors: ['this is the question for the AI, not its answer — send it to the AI, then copy its reply']};
   const c = checkFoodEntry({id: 'ai-check', date: '2026-01-01', time: '12:00', meal: 'lunch', ...out});
   return {...out, errors: c.errors, warnings: c.warnings};
 }

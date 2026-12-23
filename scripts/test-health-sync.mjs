@@ -167,4 +167,19 @@ assert.equal(r.files['weight.json'].entries.length, 2);
   const setup = await run(undefined, {'habits.json': habits, 'log.json': {days: {}}}, {}, {WebView, keys, inApp: true});
   assert.ok(keys.includes('habit-rings-mfp')); assert.match(setup.output, /MyFitnessPal connected ✓ 2 food items/);
   assert.equal(setup.files['log.json'].days[TODAY].mfp.items.length, 2); }
+// 14. food moved from one day to another in the food app: the old day's total goes; other sources and older days stay
+{ const old = {kcal: 567, protein: 63, source: 'apple-health'}, before = '2026-01-05';
+  const log = {days: {[D2]: {health: {steps: 5}, nutrition: old}, [before]: {nutrition: old}}};
+  r = await run({kcal: `${TODAY}=567`, mealKcal: `${TODAY} 09:24=567`}, {'habits.json': habits, 'log.json': log});
+  const days = r.files['log.json'].days;
+  assert.equal(days[D2].nutrition, undefined); assert.equal(days[D2].health.steps, 5); assert.equal(days[TODAY].nutrition.kcal, 567);
+  assert.equal(days[before].nutrition.kcal, 567, 'older than the week that is sent');
+  r = await run({kcal: `${TODAY}=567`}, {'habits.json': habits, 'log.json': log});
+  assert.equal(r.files['log.json'].days[D2].nutrition.kcal, 567, 'an older shortcut never removes food'); }
+// 15. status.json: what each run read, for the app's sync panel; other sources' lines stay
+{ const st = {trainerize: {at: 'x', ok: true}};
+  r = await run({steps: 100}, {'habits.json': habits, 'log.json': {days: {}}, 'status.json': st});
+  assert.equal(r.files['status.json'].health.ok, true); assert.equal(r.files['status.json'].food, undefined); assert.deepEqual(r.files['status.json'].trainerize, st.trainerize);
+  r = await run({kcal: `${Y}=900`}, {'habits.json': habits, 'log.json': {days: {}}});
+  assert.equal(r.files['status.json'].food.kcal, 0, 'nothing logged today'); }
 console.log('health-sync (Scriptable) tests passed');

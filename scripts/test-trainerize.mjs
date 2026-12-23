@@ -4,7 +4,7 @@ import fs from 'node:fs';
 const code = fs.readFileSync(new URL('../trainerize-sync.js', import.meta.url), 'utf8');
 const Fn = Object.getPrototypeOf(async function(){}).constructor;
 const SECRET = 'pw-synthetic', EMAIL = 'someone@example.test';
-async function run({files = {}, login = 200, calendar = 200, items = [], keys = {}, offline = false}){
+async function run({start = null, stats = 200, planned = '2026-12-21', files = {}, login = 200, calendar = 200, items = [], keys = {}, offline = false}){
   const kc = new Map(Object.entries({'habit-rings-token': 'test-token', 'trainerize-email': EMAIL, 'trainerize-password': SECRET, ...keys})), commits = []; let output = '';
   class Request {
     constructor(url){ this.url = url; this.response = {statusCode: 200}; this.headers = {}; }
@@ -18,8 +18,9 @@ async function run({files = {}, login = 200, calendar = 200, items = [], keys = 
       }
       if (offline) throw new Error('offline');
       if (u.endsWith('user/login')){ this.response.statusCode = login; return login === 200 ? {token: {access_token: 'a'}, userid: 1} : {message: `bad password ${SECRET} for ${EMAIL}`}; }
-      if (u.endsWith('calendar/getList')){ this.response.statusCode = calendar; return {calendar: [{date: '2026-12-21', items}]}; }
-      if (u.endsWith('dailyWorkout/get')) return {dailyWorkouts: [{id: 7, name: 'Push Day', duration: 3000, exercises: [{def: {name: 'Bench'}, stats: [{reps: 8, weight: 60}]}]}]};
+      if (u.endsWith('calendar/getList')){ this.response.statusCode = calendar; return {calendar: [{date: planned, items}]}; }
+      if (u.endsWith('dailyWorkout/get')) return {dailyWorkouts: [{id: 7, name: 'Push Day', startTime: start, duration: 3000, exercises: [{def: {name: 'Bench'}, stats: [{reps: 8, weight: 60}]}]}]};
+      if (stats !== 200) this.response.statusCode = stats;
       return {points: [], unit: 'kg'};
     }
   }
@@ -43,4 +44,22 @@ assert.deepEqual([r.status.ok, r.status.note, r.status.lastOk, r.files['status.j
 assert.ok(!JSON.stringify([r.files, r.commits]).includes(SECRET) && !JSON.stringify([r.files, r.commits]).includes(EMAIL), 'the login never reaches the repo');
 r = await run({calendar: 500}); assert.equal(r.status.note, 'Trainerize answered HTTP 500');
 r = await run({offline: true, keys: {'trainerize-access': 'a', 'trainerize-user': '1'}}); assert.equal(r.status.ok, false);
+// done on another day than planned: it goes on the day it was started, and the copy on the planned day is removed
+const pad = n => String(n).padStart(2, '0'), ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, ago = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
+const PLAN = ymd(ago(5)), DONE = ymd(ago(3)), utc = ago(3).toISOString().slice(0, 19).replace('T', ' ');
+const saved = {workout: [{name: 'Bench', sets: [{reps: 8, kg: 60}]}], session: {name: 'Push Day', source: 'trainerize', trainerizeIds: [7]}, health: {steps: 5}};
+r = await run({planned: PLAN, start: utc, items: tracked, files: {'log.json': {days: {[PLAN]: structuredClone(saved)}}}});
+assert.deepEqual(r.files['log.json'].days[PLAN], {health: {steps: 5}}); assert.deepEqual(r.files['log.json'].days[DONE].session.trainerizeIds, [7]);
+r = await run({planned: PLAN, start: utc, items: tracked, files: r.files}); assert.deepEqual(r.commits.map(c => c[0]), ['status.json'], 'a second run changes nothing');
+// a workout typed by hand on the real day is kept, and then the planned day keeps its copy
+r = await run({planned: PLAN, start: utc, items: tracked, files: {'log.json': {days: {[PLAN]: structuredClone(saved), [DONE]: {workout: [{name: 'Mine', sets: []}]}}}}});
+assert.equal(r.files['log.json'].days[DONE].workout[0].name, 'Mine'); assert.equal(r.files['log.json'].days[PLAN].session.trainerizeIds[0], 7);
+// a start time that makes no sense: the planned day
+r = await run({planned: PLAN, start: '2020-01-01 00:00:00', items: tracked}); assert.ok(r.files['log.json'].days[PLAN].workout);
+// cardio: minutes and km; not the empty planned walk, not the Watch's copy of the gym session, not a scheduled one
+const c = (title, time, distance, status = 'tracked') => ({id: 1, type: 'cardio', title, status, detail: {time, distance}});
+r = await run({planned: PLAN, items: [c('Cycling', 634, 0), c('Walking', 2667, 2.888), c('Walking', null, null), c('Traditional strength training', 3488, 0), c('Walking', 900, 1, 'scheduled')]});
+assert.deepEqual(r.files['log.json'].days[PLAN], {cardio: [{name: 'Cycling', minutes: 11}, {name: 'Walking', minutes: 44, km: 2.9}]});
+// workouts saved but body stats fail: still a good sync
+r = await run({planned: PLAN, items: tracked, stats: 500}); assert.equal(r.status.ok, true);
 console.log('trainerize-sync tests passed');

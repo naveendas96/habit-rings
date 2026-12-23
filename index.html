@@ -363,6 +363,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
   </div>
 </header>
 
+<div class="wrap" id="syncPanel" role="status" hidden></div>
 <main class="wrap" id="view-today">
   <div id="syncBanner"></div>
   <!-- the empty slots (#todayTop, #ringSide, #ringCenter, #todayMid) are filled by layouts.js; Classic leaves them empty -->
@@ -582,7 +583,7 @@ import {
 } from './core.js';
 import * as F from './food.js';
 import * as SY from './sync.js';
-import * as LAY from './layouts.js?v=1';
+import * as LAY from './layouts.js?v=2';
 
 /* ---------- utils ---------- */
 const $ = s => document.querySelector(s);
@@ -1457,7 +1458,7 @@ function measures(){
   return {steps: hh.steps ?? null, stepGoal: Store.habits().find(h => h.health?.steps && active(h, sel))?.health.steps || null,
     stepWeek: Array.from({length: 7}, (_, i) => Log.day(addDays(sel, i - 6)).health?.steps ?? null),
     food: dayFood(sel), targets: foodTargets(), weight: w ? {kg: w.kg, when: w.date === sel ? 'Weighed this day' : 'On ' + shortDate(w.date)} : null,
-    sets, workout: day.session?.name || plural(day.workout?.length || 0, 'exercise'), streak: best || {n: 0, name: ''}};
+    sets, cardio: (day.cardio || []).reduce((n, c) => n + (c.minutes || 0), 0), workout: day.session?.name || plural(day.workout?.length || 0, 'exercise'), streak: best || {n: 0, name: ''}};
 }
 function weekPct(){
   const from = weekStart(sel), end = addDays(from, 6) < TODAY ? addDays(from, 6) : TODAY;
@@ -1603,6 +1604,7 @@ function renderLog(){
         <input type="number" inputmode="decimal" min="0" step="any" value="${s.kg ?? ''}" placeholder="kg" data-set="${i}.${j}.kg"><span class="u">kg</span>
         <button class="x" data-act="setdel" data-i="${i}" data-j="${j}" aria-label="Remove set">✕</button></div>`).join('')}
       <button class="addset" data-act="addset" data-i="${i}">＋ Set</button></div>`).join('')}
+      ${(day.cardio || []).map(c => `<div class="lrow"><span class="grow"><b>${/cycl|bike/i.test(c.name) ? '🚴' : /walk/i.test(c.name) ? '🚶' : '🏃'} ${esc(c.name)}</b><small>${[c.minutes && c.minutes + ' min', c.km && c.km + ' km'].filter(Boolean).join(' · ')}</small></span></div>`).join('')}
       ${!day.workout?.length && last ? `<button class="addrow" data-act="repeat">↻ Repeat ${esc(parseKey(last[0]).toLocaleDateString(undefined, {weekday: 'long', day: 'numeric', month: 'short'}))}’s workout</button>` : ''}
       <button class="addrow" data-act="addex">＋ Add exercise</button>
       <button class="addrow" data-act="woimport">📸 Import from Trainerize screenshot</button></div>${(() => { const t = sel === TODAY && trainerizeStatus(); return t ? `<p class="tip" id="tzStatus">${t.ok ? '🔄' : '⚠️'} Trainerize: ${esc(t.text)}${day.workout?.length ? '' : '. Only workouts marked complete there come in.'}</p>` : ''; })()}</section>`;
@@ -2352,17 +2354,40 @@ $('#goToday').addEventListener('click', () => { sel = TODAY; renderDay(true); })
 // skipping the shortcut's 30-minute cooldown. They write to the data repo; coming back to the app reloads it.
 // Elsewhere (or with nothing set up) it just reloads the data.
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-function syncShortcutsURL(){
+function syncSources(){
   const days = Object.values(Log.data?.days || {});
-  const run = (name, input, next) => `shortcuts://x-callback-url/run-shortcut?name=${encodeURIComponent(name)}` +
-    (input ? `&input=text&text=${encodeURIComponent(input)}` : '') + (next ? `&x-success=${encodeURIComponent(next)}` : '');
-  const health = !!lastHealthDay(), trainerize = days.some(d => d.session?.source === 'trainerize');
-  const tz = trainerize ? run('Trainerize Sync') : null;
-  return health ? run('Habit Rings Sync', 'force', tz) : tz;
+  return {health: !!lastHealthDay(), food: days.some(d => d.mfp || d.nutrition), scale: weightSeries().some(w => w.source === 'apple-health'),
+    trainerize: days.some(d => d.session?.source === 'trainerize')};
 }
+// back from Shortcuts: say what each source did, and keep reloading until all have answered (about 90 s)
+let syncWatch = 0;
+function paintSyncPanel(rows, busy){
+  const el = $('#syncPanel'); el.hidden = false;
+  el.innerHTML = `<div class="card"><div class="lrow"><span class="grow"><b>${busy ? '⟳ Syncing…' : rows.every(r => r.state === 'ok') ? '✅ Everything synced' : '⚠️ Not everything synced'}</b></span><button type="button" class="iconbtn" data-close-sync aria-label="Close sync result">✕</button></div>
+    ${rows.map(r => `<div class="lrow" data-source="${r.key}" data-state="${r.state}"><span class="grow"><b>${r.icon} ${esc(r.name)}</b><small>${esc(r.text)}</small></span><span aria-hidden="true">${{ok: '✓', waiting: '…'}[r.state] || '!'}</span></div>`).join('')}</div>`;
+}
+async function watchSync(){
+  const asked = LS.get('ht.syncAsked', 0), run = ++syncWatch;
+  if (!asked || !GH.on()) return;
+  if (Date.now() - asked > 15 * 60e3){ localStorage.removeItem('ht.syncAsked'); return; }
+  for (let i = 0; ; i++){
+    await loadSyncStatus();
+    if (run !== syncWatch) return;
+    const rows = SY.sourceResults(LS.get('ht.status', null), asked, syncSources(), {over: i >= 15}), busy = rows.some(r => r.state === 'waiting');
+    paintSyncPanel(rows, busy);
+    if (!busy){
+      localStorage.removeItem('ht.syncAsked');
+      if (i){ await Store.load(); if (!document.querySelector('dialog[open]') && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName)) render(); }
+      return;
+    }
+    await new Promise(r => setTimeout(r, 6000));
+    if (run !== syncWatch || document.visibilityState !== 'visible') return;      // coming back starts it again
+  }
+}
+$('#syncPanel').addEventListener('click', e => { if (e.target.closest('[data-close-sync]')){ syncWatch++; localStorage.removeItem('ht.syncAsked'); $('#syncPanel').hidden = true; } });
 $('#syncBtn').addEventListener('click', async () => {
-  const url = GH.on() && isIOS() ? syncShortcutsURL() : null;
-  if (url){ toast('Syncing in Shortcuts… come back here when it’s done'); location.href = url; return; }
+  const url = GH.on() && isIOS() ? SY.syncShortcutsURL(syncSources()) : null;
+  if (url){ LS.set('ht.syncAsked', Date.now()); toast('Syncing in Shortcuts… come back here when it’s done'); location.href = url; return; }
   const b = $('#syncBtn'); b.disabled = true;
   try {
     await Store.load(); await flushAll(); render();
@@ -2799,7 +2824,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || document.querySelector('dialog[open]')) return;
   const now = keyOf(new Date());
   if (now !== TODAY){ if (sel === TODAY) sel = now; TODAY = now; }
-  await Store.load(); render();
+  await Store.load(); render(); watchSync();
 });
 
 /* ---------- look (appearance.js: what is chosen; layouts.js: how Today is laid out). Without them: Classic ---------- */
@@ -2822,7 +2847,7 @@ addEventListener('scroll', () => document.documentElement.classList.toggle('scro
 
 // show what this device has at once (a slow or failing network must not leave a blank screen), then refresh
 { const cache = LS.get('ht.fileCache', null);
-  if (GH.on() && cache && Array.isArray(cache.habits)) { Store.file = cache; render('instant'); restoreFoodDraft(); Store.load().then(() => render()); }
+  if (GH.on() && cache && Array.isArray(cache.habits)) { Store.file = cache; render('instant'); restoreFoodDraft(); Store.load().then(() => { render(); watchSync(); }); }
   else Store.load().then(() => { render('instant'); restoreFoodDraft(); }); }
 </script>
 </body>
