@@ -4,8 +4,9 @@
 //   log.json   days[date].workout + days[date].session {source: "trainerize", ...}
 //   log.json   days[date].cardio [{name, minutes, km}]: walks, cycling, … (time-only and strength doubles are left out)
 //   weight.json  entries with source "trainerize"
-// Trainerize files a workout under its PLANNED day; here it goes on the day you started it (startTime, UTC).
-// A day's workout is replaced only when it came from Trainerize or is empty (a workout you logged by hand is kept).
+// Days are kept exactly as Trainerize shows them (a workout done late stays on its planned day there, and here too).
+// A day's workout is replaced when it came from Trainerize, is empty, or is an untouched "Repeat" copy of a Trainerize
+// workout from another day. A workout you logged by hand is kept.
 // Run it once in the Scriptable app to enter your login; after that a Shortcuts automation can run it every night.
 const DATA_REPO = 'naveendas96/habit-rings-data';
 const TOKEN_KEY = 'habit-rings-token';                         // GitHub token, already saved by the Habit Rings widget
@@ -131,12 +132,6 @@ try {
   const end = new Date(), start = new Date(); start.setDate(end.getDate() - (DAYS_BACK - 1));
   const cal = await call('calendar/getList', user => ({userid: user, startDate: ymd(start), endDate: ymd(end), unitDistance: 'km', unitWeight: 'kg'}));
   const found = {}, cardio = {};                             // date → {workout, session} · date → [{name, minutes, km}]
-  // the day it was really done; the planned day when there is no start time or it makes no sense
-  const doneOn = (dw, planned) => {
-    const t = dw.startTime ? new Date(String(dw.startTime).replace(' ', 'T') + 'Z') : null;
-    if (!t || isNaN(t) || t > new Date() || Math.abs(t - new Date(planned + 'T12:00:00')) > 14 * 864e5) return planned;
-    return ymd(t);
-  };
   for (const day of cal.calendar || []) {
     const items = (day.items || []).filter(i => /^workout/.test(i.type) && i.status === 'tracked');
     for (const it of (day.items || []).filter(i => i.type === 'cardio' && i.status === 'tracked')) {
@@ -150,8 +145,7 @@ try {
       if (!dw) continue;
       const ex = toExercises(dw);
       if (!ex.length) continue;
-      const on = doneOn(dw, day.date);
-      const f = found[on] = found[on] || {workout: [], session: {source: 'trainerize', names: [], minutes: 0, ids: []}};
+      const f = found[day.date] = found[day.date] || {workout: [], session: {source: 'trainerize', names: [], minutes: 0, ids: []}};
       f.workout.push(...ex);
       f.session.names.push(dw.name || it.title);
       f.session.ids.push(dw.id);
@@ -165,9 +159,10 @@ try {
   if (all.length) await github.apply('log.json', d => {
     d = d || {}; d.days = d.days || {};
     changed.length = 0;
+    const isCopy = (k, day) => !day.session && Object.entries(d.days).some(([o, x]) => o !== k && x.session?.source === 'trainerize' && JSON.stringify(x.workout) === JSON.stringify(day.workout));
     for (const k of dates) {
       const day = d.days[k] = d.days[k] || {};
-      const mine = !(day.workout && day.workout.length) || day.session?.source === 'trainerize';
+      const mine = !(day.workout && day.workout.length) || day.session?.source === 'trainerize' || isCopy(k, day);
       if (!mine) continue;
       const s = found[k].session;
       const session = {name: s.names.join(' + '), source: 'trainerize', ...(day.session?.start ? {start: day.session.start} : {}),
@@ -178,13 +173,6 @@ try {
     for (const [k, list] of Object.entries(cardio)) {
       const day = d.days[k] = d.days[k] || {};
       if (JSON.stringify(day.cardio) !== JSON.stringify(list)) { day.cardio = list; if (!changed.includes(k)) changed.push(k); }
-    }
-    // a workout now saved on the day it was done: take the old copy off its planned day
-    const home = {};
-    for (const k of dates) if (d.days[k].session?.source === 'trainerize') for (const id of d.days[k].session.trainerizeIds || []) home[id] = k;
-    for (const [k, day] of Object.entries(d.days)) {
-      const ids = day.session?.source === 'trainerize' ? day.session.trainerizeIds || [] : [];
-      if (!found[k] && ids.length && ids.every(id => home[id] && home[id] !== k)) { delete day.workout; delete day.session; changed.push(k); }
     }
     return changed.length ? d : false;
   }, `Trainerize: ${all.join(', ')}`);
