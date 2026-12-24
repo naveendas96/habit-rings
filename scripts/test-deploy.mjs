@@ -17,4 +17,9 @@ for (const f of list){
 for (const r of rest){ const m = r.match(/^cp -r (\S+) _site\/?$/); if (m) fs.cpSync(m[1], path.join(site, m[1]), {recursive: true}); }
 try { execFileSync('node', ['scripts/check-site.mjs', site], {stdio: 'inherit'}); }
 finally { fs.rmSync(site, {recursive: true, force: true}); }
+// one version number, in the app, package.json and the changelog
+const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+const inApp = fs.readFileSync('index.html', 'utf8').match(/const APP_VERSION = '([^']+)'/)?.[1];
+const inLog = fs.readFileSync('CHANGELOG.md', 'utf8').match(/^## (\d+\.\d+\.\d+)/m)?.[1];
+if (version !== inApp || version !== inLog) throw new Error(`versions differ: package.json ${version}, index.html ${inApp}, CHANGELOG.md ${inLog}`);
 console.log('deploy test passed');

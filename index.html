@@ -1042,7 +1042,7 @@ function localState(){
   return {file: Store.file, local: Store.local, checks: Ticks.data, restores: Restores.data, snoozes: Snoozes.data,
     log: Log.data, food: Food.data, weight: Weight.data, queues: Object.fromEntries(REMOTE_STORES.map(s => [s.name, s.q.list()]))};
 }
-const APP_VERSION = '2026.12-stability';
+const APP_VERSION = '1.1.0';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
 // one row per file: what synced, what failed and why, what waits
 function syncStatusRows(){
   const st = Sync.stores(), o = Sync.overall();
@@ -2045,7 +2045,8 @@ async function renderSettings(){
         <button class="row blue" id="importBtn">Import backup…</button>
         <button class="row blue" id="reload">↻ Reload habits</button></div>
       <p class="note">A backup has your habits, ticks, food, weight, workouts, streak restores and snoozes, and changes still waiting to upload. It never has your token, keys or calendar link. It is personal health data: keep it private.</p></div>
-    ${recoverySection()}`;
+    ${recoverySection()}
+    <p class="note" id="appVersion" style="text-align:center">Habit Rings ${APP_VERSION}</p>`;
   UI?.paintSection(); UI?.arrange();
   if (!widgetCode) fetch('widget-loader.js', {cache: 'no-store'}).then(r => r.ok ? r.text() : null).then(t => { widgetCode = t; }).catch(() => {});
   if (!trainerizeCode) fetch('trainerize-loader.js', {cache: 'no-store'}).then(r => r.ok ? r.text() : null)

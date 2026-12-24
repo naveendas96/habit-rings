@@ -229,14 +229,17 @@ test('Bento: a missing measurement says so, it is never zero', async ({page}) =>
   await page.goto('/');
   await expect(page.locator('.tile').nth(0)).toContainText('No steps yet'); await expect(page.locator('.tile').nth(1)).toContainText('No weigh-in yet');
 });
-for (const l of ['bento', 'pulse', 'zen', 'journey', 'aura', 'mono'])
-  test(`${l}: habits without a time and leftovers from earlier are not hidden behind the current routine`, async ({page}) => {
+// the rule for every layout: whatever is open and already due, or has no time, is on screen without a tap
+const DUE_BY = {'05:00': ['steps', 'water', 'long'], '09:00': ['steps', 'water', 'long'], '14:00': ['steps', 'water', 'long'],
+  '20:30': ['steps', 'water', 'long', 'walk', 'read'], '22:30': ['steps', 'water', 'long', 'walk', 'read', 'mag']};
+for (const l of [...LAYOUTS, 'classic'])
+  test(`${l}: nothing that is open now is hidden, at any time of day`, async ({page}) => {
     await seedDevice(page, {...fullDay(), 'ht.checks': {}, ...look(l)});
-    await page.clock.setFixedTime(new Date(TODAY + 'T20:30:00+05:30'));
-    await page.goto('/');
-    for (const id of ['read', 'steps', 'long']) await expect(row(page, id)).toBeVisible();     // evening now, no time, morning
-    await row(page, 'steps').locator('.check').click();
-    await expect.poll(async () => (await ls(page, 'ht.checks'))[TODAY] || []).toContain('steps');
+    for (const [time, ids] of Object.entries(DUE_BY)){
+      await page.clock.setFixedTime(new Date(`${TODAY}T${time}:00+05:30`));
+      await page.goto('/');
+      for (const id of ids) await expect(row(page, id).or(page.locator(`.feature [data-tick="${id}"]`)), `${id} at ${time}`).toBeVisible();
+    }
   });
 test('Pulse: a category filters the list and lets go again', async ({page}) => {
   await seedDevice(page, {...fullDay(), ...look('pulse')});
