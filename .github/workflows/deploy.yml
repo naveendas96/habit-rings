@@ -71,3 +71,21 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  # after a deploy of a new version: tag it, with its part of CHANGELOG.md as the release notes
+  release:
+    needs: deploy
+    if: github.event_name == 'push' && needs.deploy.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Tag the version if it is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is already released"; exit 0; fi
+          awk -v v="$v" '/^## /{on=($2==v)} on && !/^## /' CHANGELOG.md > notes.md
+          gh release create "v$v" --target "$GITHUB_SHA" --title "v$v" --notes-file notes.md

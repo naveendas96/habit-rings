@@ -86,16 +86,22 @@ export function createLayouts(ctx){
     const lost = now !== 'all' && !secs.some(s => s.id === now);
     return `<label class="pick${lost ? '' : ' on'}"><span class="vh">${label}</span><select data-lay="part">${lost ? `<option value="" selected disabled>More</option>` : ''}${opts.join('')}<option value="all"${now === 'all' ? ' selected' : ''}>All routines</option></select>${icon('down')}</label>`;
   }
+  // open habits that must not wait behind the routine you are in: the ones without a time, and what earlier routines left
+  function alsoOpen(m){
+    const main = m.sections.filter(isMain), at = main.findIndex(s => s.id === m.next);
+    return main.filter((s, i) => s.id !== m.next && left(s).length && (s.id === 'anytime' || i < at));
+  }
   // the chosen routine's open habits (or every routine's)
   function upNext(m, o, filter = () => true){
     const now = partNow(m), secs = m.sections.filter(s => isMain(s) && (now === 'all' || s.id === now));
     if (!secs.length) return '';
-    const shown = secs.map(s => ({s, rows: left(s).filter(filter)})).filter(x => x.rows.length);
+    const also = ui.part === 'auto' && now !== 'all' ? alsoOpen(m) : [];       // a routine picked by hand shows only itself
+    const shown = [...secs, ...also].map(s => ({s, rows: left(s).filter(filter)})).filter(x => x.rows.length);
     if (!shown.length){
       const all = m.stats.total && m.stats.done === m.stats.total;
       return `<div class="card alldone">${icon('check')}<span><b>${all ? 'Everything is done' : `${now === 'all' ? 'Nothing left here' : esc(secs[0].name) + ' is done'}`}</b><small>${all ? 'All rings closed.' : 'Pick another routine to see what is left.'}</small></span></div>`;
     }
-    return shown.map(({s, rows}) => `${now === 'all' ? `<h3 class="subh">${partIcon(s)} ${esc(s.name)} <small>${s.done}/${s.rows.length}</small></h3>` : ''}${list(rows, m, o)}`).join('');
+    return shown.map(({s, rows}) => `${now === 'all' || also.includes(s) ? `<h3 class="subh">${partIcon(s)} ${esc(s.name)} <small>${s.done}/${s.rows.length}</small></h3>` : ''}${list(rows, m, o)}`).join('');
   }
   const empty = m => m.sections.length ? '' : `<div class="card empty">Nothing scheduled for this day.<br>Tap <b>+</b> or ask your AI to add habits.</div>`;
 
@@ -107,7 +113,7 @@ export function createLayouts(ctx){
     if (k === 'protein') return {to: 'food', big: n(d.food.protein), unit: d.targets.protein ? `/ ${n(d.targets.protein)} g` : 'g', small: d.targets.protein ? (d.food.protein >= d.targets.protein ? 'Target met' : `${n(d.targets.protein - d.food.protein)} g to go`) : 'No target set', p: d.targets.protein ? d.food.protein / d.targets.protein : null};
     if (k === 'calories') return {to: 'food', big: n(d.food.kcal), unit: 'kcal', small: d.targets.kcal ? (d.food.kcal <= d.targets.kcal ? `${n(d.targets.kcal - d.food.kcal)} left of ${n(d.targets.kcal)}` : `${n(d.food.kcal - d.targets.kcal)} over ${n(d.targets.kcal)}`) : 'No target set', p: d.targets.kcal ? d.food.kcal / d.targets.kcal : null};
     if (k === 'weight') return {to: 'food#weightBox', big: d.weight ? String(d.weight.kg) : '–', unit: d.weight ? 'kg' : '', small: d.weight ? d.weight.when : 'No weigh-in yet', p: null};
-    if (k === 'workout') return {to: 'log#workoutBox', big: d.sets ? String(d.sets) : '–', unit: d.sets ? (d.sets === 1 ? 'set' : 'sets') : '', small: d.sets ? d.workout : 'No workout logged', p: null};
+    if (k === 'workout') return {to: 'log#workoutBox', big: String(d.sets || d.cardio || '–'), unit: d.sets ? (d.sets === 1 ? 'set' : 'sets') : d.cardio ? 'min' : '', small: d.sets ? d.workout : d.cardio ? 'Cardio' : 'No workout logged', p: null};
     return {to: 'stats', big: String(d.streak.n), unit: d.streak.n === 1 ? 'day' : 'days', small: d.streak.n ? d.streak.name : 'No streak yet', p: null};
   }
   const spark = w => { const top = Math.max(1, ...w.map(x => x || 0)); return `<span class="spark" aria-hidden="true">${w.map(x => `<i style="height:${x ? Math.max(12, Math.round(x / top * 100)) : 6}%"${x ? '' : ' class="none"'}></i>`).join('')}</span>`; };
@@ -138,19 +144,21 @@ export function createLayouts(ctx){
     },
     zen: {
       summary: m => ({side: `<b class="hd">${doneText(m)}</b><span class="of">${m.stats.total ? pct(m) + ' complete' : ''}</span>`, mid: stepsLine()}),
-      groups: m => `<div class="timeline">${m.sections.map(s => {
+      groups: m => { const also = alsoOpen(m); return `<div class="timeline">${m.sections.map(s => {
         const rest = left(s).length, full = !rest && !isExtra(s);
         const now = s.kind === 'due' ? rest > 0 : isMain(s) ? s.id === m.next : !m.sections.some(isMain);
-        return fold(s.id, now, `<span class="node">${partIcon(s)}</span><span class="nm">${esc(s.name)}</span>`, `${isExtra(s) ? esc(s.right) : `${s.done}/${s.rows.length}`}${full ? `<i class="ok">${TICK}</i>` : ''}`, list(s.rows, m, {time: true}), (now ? 'now' : '') + (full ? ' full' : ''));
-      }).join('')}</div>` + empty(m) + (L.look.art ? '<img class="land" src="art/zen.webp" alt="" loading="lazy" width="900" height="298">' : ''),
+        return fold(s.id, now || also.includes(s), `<span class="node">${partIcon(s)}</span><span class="nm">${esc(s.name)}</span>`, `${isExtra(s) ? esc(s.right) : `${s.done}/${s.rows.length}`}${full ? `<i class="ok">${TICK}</i>` : ''}`, list(s.rows, m, {time: true}), (now ? 'now' : '') + (full ? ' full' : ''));
+      }).join('')}</div>` + empty(m) + (L.look.art ? '<img class="land" src="art/zen.webp" alt="" loading="lazy" width="900" height="298">' : ''); },
     },
     journey: {
       summary: m => ({top: `<div class="scene" aria-hidden="true">${L.look.art ? '<img src="art/coast.webp" alt="" decoding="async">' : ''}</div>`,
         side: `<b class="hd">${doneText(m)}</b><span class="of">${pct(m)}</span>`}),
       groups: m => {
         const main = m.sections.filter(isMain), at = Math.max(0, main.findIndex(s => s.id === m.next));
-        const rows = [...main.slice(at), ...main.slice(0, at)].flatMap(s => left(s).map(r => ({...r, s})));      // from the routine you are in, then what was left before it
-        const f = m.future ? null : rows[0], rest = f ? rows.slice(1) : rows, later = rest.slice(0, 3), more = rest.slice(3);
+        const also = alsoOpen(m), first = main.length ? [main[at], ...also] : [];
+        const rows = [...first, ...main.filter(s => !first.includes(s))].flatMap(s => left(s).map(r => ({...r, s})));      // the routine you are in, what is also open now, then later routines
+        const due = first.reduce((k, s) => k + left(s).length, 0);
+        const f = m.future ? null : rows[0], rest = f ? rows.slice(1) : rows, cut = Math.max(3, due - (f ? 1 : 0)), later = rest.slice(0, cut), more = rest.slice(cut);
         const feat = f ? `<section class="feature" aria-label="Up next"><p class="kick">Up next · ${esc(f.time || f.s.name)}</p>
             <div class="fhead"><h2>${f.h.icon ? `<span aria-hidden="true">${esc(f.h.icon)}</span> ` : ''}${esc(f.h.name)}</h2><button type="button" class="more" data-${f.menu}="${esc(f.id)}" aria-label="Options for ${esc(f.h.name)}">⋯</button></div>
             <p class="fsub">${f.subNoTime}</p>

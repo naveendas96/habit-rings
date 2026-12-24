@@ -189,6 +189,8 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
   - a 30-minute cooldown file;
   - asks for the token in the app on first run (secure field, saved to the Keychain);
   - silent output for the automation;
+  - `status.json` → `health`, `food {kcal, items, diary}`, `scale` `{at, ok}` for what each run read (the app's sync panel);
+  - food moved off a day in the food app: that day's `nutrition` is removed (only within the week the shortcut sends);
   - `{check: 1, input: 'force'}` skips the cooldown: the shortcut takes text input ("Receive Text"), which the app's
     ⟳ button sends;
   - MyFitnessPal diary (opt-in, Keychain `habit-rings-mfp`): opened in Scriptable with no input, the script shows a
@@ -196,7 +198,7 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
     run it loads `/food/diary?date=` for today and yesterday in a hidden WebView, parses `tr.meal_header` tables
     (`mfpPage`, `mfpItems`) and writes `days[date].mfp = {items, updated}` when changed. Errors never fail the sync;
     "0 items" reports the columns and rows it saw.
-- **⟳ Sync button (`index.html`, `syncShortcutsURL`)** on iOS opens
+- **⟳ Sync button (`sync.js`, `syncShortcutsURL`)** on iOS opens
   `shortcuts://x-callback-url/run-shortcut?name=Habit Rings Sync&input=text&text=force` with x-success → Trainerize
   Sync (only if a day has a Trainerize session). No callback to the PWA is possible; `visibilitychange` reloads data.
 - **Trigger:** a Shortcuts automation, App → Is Opened → Run Immediately. Night-time automations can't read Health
@@ -207,10 +209,13 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
 - Backfills 45 days the first time, then 14.
 - Writes `days[date].workout` + `session{source: 'trainerize', name, start, minutes, rpe}` and weigh-ins with
   `source: 'trainerize'`.
-- Copies only workouts marked complete in Trainerize.
+- Copies only workouts marked complete in Trainerize, on the **day Trainerize shows them**. One done late stays on its
+  planned day, as it does there.
+- Completed cardio with a duration goes to `days[date].cardio [{name, minutes, km}]`.
 - Every run, also a failed one, writes `status.json` → `trainerize {at, ok, note, lastOk}` in the data repo, in fixed wording
   (never the login or a server message). The app shows it on Log and in Settings.
-- Replaces a day's workout only if it came from Trainerize or is empty.
+- Replaces a day's workout only if it came from Trainerize, is empty, or is an untouched ↻ Repeat copy of another day's
+  Trainerize workout.
 - Set up from Settings → Apple Health & Trainerize: copy `trainerize-loader.js` into Scriptable as "Trainerize Sync", add
   `shortcuts/trainerize-sync.shortcut` (one step: run that script) and a Time of Day automation. The coach's group
   (`GROUP` in `trainerize-sync.js`) is hard-coded for now.

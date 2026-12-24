@@ -1,0 +1,18 @@
+# Changelog
+
+Versions are MAJOR.MINOR.PATCH: PATCH = fixes only, MINOR = something new, MAJOR = saved data changes shape.
+The version is shown at the bottom of Settings.
+
+## 1.1.0 (2026-12-24)
+### New
+- ⟳ syncs Apple Health, the scale, MyFitnessPal and Trainerize, then lists what each one brought, or why not.
+- Cardio completed in Trainerize shows in Log, the widget and the Excel export.
+- The app shows its version in Settings.
+### Fixed
+- Today: in five layouts, open habits without a time, or left from an earlier routine, were hidden behind the current one.
+- Trainerize: a completed workout replaces an untouched "Repeat" copy on that day.
+- Food moved to another day in the food app no longer counts on the old day too.
+- Pasting the AI question instead of its answer no longer saves a 0 kcal food.
+
+## 1.0.0 (2026-12-22)
+- Everything up to pull request 31: habits, food, weight, workouts, sync, backups, six layouts, the Bento widget.

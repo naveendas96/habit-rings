@@ -148,6 +148,7 @@ console.log('food tests passed');
   assert.ok(F.parseAIReply('{"items":[{"name":"X","grams":10,"kcal":500,"protein":50,"carbs":50,"fat":50}]}').errors.some(e => /more than its weight/.test(e)));
   assert.match(F.parseAIReply('I think it is about 400 kcal').errors[0], /no JSON/);
   assert.match(F.parseAIReply('```json\n{"items":[{"name":"Dal"').errors[0], /cut off/);
+  assert.match(F.parseAIReply(F.aiPrompt('dal')).errors[0], /question for the AI/, 'the prompt pasted back is not food');
   assert.match(F.aiPrompt('2 dosas', {kcalLeft: 600}), /"2 dosas"[\s\S]*600 kcal left[\s\S]*"items"/);
   assert.match(F.aiPrompt('2 dosas'), /ask me up to 3/);
   const auto = F.aiPrompt('2 dosas', {ask: false, photo: true});

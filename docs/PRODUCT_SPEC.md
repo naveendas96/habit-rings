@@ -177,6 +177,8 @@ while on target suggests more steps (if calories are already ≤ 1,900) or 150 k
 | Smart scale (weight, body fat %, lean mass, BMI) | same, through Apple Health | `weight.json` on the weigh-in's own date |
 | Trainerize (workouts, weigh-ins) | Scriptable script, nightly automation | `days[date].workout` + `session`, `weight.json` |
 
+**After ⟳**, a panel in the app lists each source (Watch, scale, MyFitnessPal, Trainerize) with what it brought, or why not.
+
 **⟳ Sync now** (header button, iPhone): runs Habit Rings Sync without the 30-minute wait, then Trainerize Sync if
 Trainerize is in use, and reloads the data on return. iOS opens the Shortcuts app while it runs (a web app can't run
 shortcuts in the background). On other devices ⟳ just reloads the latest data.

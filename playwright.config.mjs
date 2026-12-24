@@ -5,7 +5,8 @@ export default defineConfig({
   timeout: 30_000,
   retries: process.env.CI ? 1 : 0,
   reporter: [['list']],
-  use: { baseURL: 'http://localhost:4173/', trace: 'off', screenshot: 'off', serviceWorkers: 'block' },
+  // timezoneId: the app goes by the device's clock, so 20:30 must be evening on a Mac and on GitHub (UTC) alike
+  use: { baseURL: 'http://localhost:4173/', timezoneId: 'Asia/Kolkata', trace: 'off', screenshot: 'off', serviceWorkers: 'block' },
   webServer: { command: 'node scripts/serve.mjs 4173', url: 'http://localhost:4173/', reuseExistingServer: !process.env.CI },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },

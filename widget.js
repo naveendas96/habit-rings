@@ -190,10 +190,12 @@ const WEIGHT = (() => {
   return e ? {kg: e.kg, when: e.date === today ? 'today' : shortDay(e.date), fat: e.bodyFat} : null;
 })();
 const WORKOUT = (() => {
-  const days = logFile?.days || {}, has = k => days[k]?.workout?.length || days[k]?.session;
+  const days = logFile?.days || {}, has = k => days[k]?.workout?.length || days[k]?.session || days[k]?.cardio?.length;
   const last = Object.keys(days).filter(k => k <= today && has(k)).sort().at(-1);
   if (!last) return null;
   const d = days[last], sets = (d.workout || []).reduce((n, e) => n + (e.sets?.length || 0), 0);
+  const min = (d.cardio || []).reduce((n, c) => n + (c.minutes || 0), 0);
+  if (!d.workout?.length && !d.session) return {name: 'Cardio', sets: 0, min, today: last === today, when: last === today ? 'today' : shortDay(last)};
   return {name: d.session?.name || `${(d.workout || []).length} exercises`, sets, today: last === today, when: last === today ? 'today' : shortDay(last)};
 })();
 function shortDay(k){ const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', {day: 'numeric', month: 'short'}); }
@@ -229,7 +231,7 @@ const proteinTile = (p, w, h) => { const g = FOOD.g.protein;
   return metric(p, w, h, TILE.protein, '💪 Protein', `${fmt(FOOD.t.protein)} g`, !g ? 'eaten' : FOOD.proteinMet ? 'goal met ✓' : `${FOOD.proteinToGo} g to go`,
     {tone: FOOD.proteinMet ? GREEN : MUTED, bar: g && h > 75 ? [FOOD.t.protein / g, '#d2552b'] : null}); };
 const weightTile = (p, w, h) => metric(p, w, h, TILE.plain, '⚖️ Weight', WEIGHT ? `${WEIGHT.kg} kg` : '–', WEIGHT ? WEIGHT.when : 'no weigh-in yet');
-const workoutTile = (p, w, h) => metric(p, w, h, TILE.plain, '🏋️ Workout', !WORKOUT ? '–' : WORKOUT.name, !WORKOUT ? 'none yet' : [WORKOUT.sets ? `${WORKOUT.sets} sets` : '', WORKOUT.when].filter(Boolean).join(' · '), {tone: WORKOUT?.today ? GREEN : MUTED});
+const workoutTile = (p, w, h) => metric(p, w, h, TILE.plain, '🏋️ Workout', !WORKOUT ? '–' : WORKOUT.name, !WORKOUT ? 'none yet' : [WORKOUT.sets ? `${WORKOUT.sets} sets` : WORKOUT.min ? `${WORKOUT.min} min` : '', WORKOUT.when].filter(Boolean).join(' · '), {tone: WORKOUT?.today ? GREEN : MUTED});
 const nextTile = (p, w, h) => { const t = tile(p, w, h, TILE.plain); label(t, 'Up next'); t.addSpacer(); line(t, nextText(), 13, S.next ? TEXT : GREEN, 'semibold', 2); return t; };
 const taskTile = (p, w, h) => { const d = openTasks()[0], t = tile(p, w, h, TILE.plain); line(t, '📌 ' + dueLabel(d), 10, dueColor(d), 'semibold'); t.addSpacer(); line(t, d.name, 13, TEXT, 'semibold', 2); return t; };
 const cutText = () => FOOD?.cut && !FOOD.cut.done ? `day ${FOOD.cut.n}/${FOOD.cut.of}` : '';

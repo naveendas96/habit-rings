@@ -2,8 +2,11 @@
 // Signs in to Trainerize as you (login kept in this iPhone's Keychain only), reads the last few days' completed workouts
 // (exercises, sets as reps × kg, duration, RPE) and body-weight entries, and saves them to the private data repo:
 //   log.json   days[date].workout + days[date].session {source: "trainerize", ...}
+//   log.json   days[date].cardio [{name, minutes, km}]: walks, cycling, … (time-only and strength doubles are left out)
 //   weight.json  entries with source "trainerize"
-// A day's workout is replaced only when it came from Trainerize or is empty (a workout you logged by hand is kept).
+// Days are kept exactly as Trainerize shows them (a workout done late stays on its planned day there, and here too).
+// A day's workout is replaced when it came from Trainerize, is empty, or is an untouched "Repeat" copy of a Trainerize
+// workout from another day. A workout you logged by hand is kept.
 // Run it once in the Scriptable app to enter your login; after that a Shortcuts automation can run it every night.
 const DATA_REPO = 'naveendas96/habit-rings-data';
 const TOKEN_KEY = 'habit-rings-token';                         // GitHub token, already saved by the Habit Rings widget
@@ -37,7 +40,7 @@ async function post(path, body, access){
   const r = new Request(API + path);
   r.method = 'POST';
   r.headers = {'Content-Type': 'application/json', Accept: 'application/json', ...(access ? {Authorization: 'Bearer ' + access} : {})};
-  r.body = JSON.stringify(body);
+  r.body = JSON.stringify(body); r.timeoutInterval = 20;
   let j = null;
   try { j = await r.loadJSON(); } catch (e) { j = null; }
   return {status: r.response.statusCode, data: j};
@@ -80,7 +83,7 @@ const github = {
   headers(){ return {Authorization: `Bearer ${kc(TOKEN_KEY)}`, Accept: 'application/vnd.github+json'}; },
   url: path => `https://api.github.com/repos/${DATA_REPO}/contents/${path}`,
   async read(path){
-    const r = new Request(this.url(path) + '?t=' + Date.now()); r.headers = this.headers();
+    const r = new Request(this.url(path) + '?t=' + Date.now()); r.headers = this.headers(); r.timeoutInterval = 20;
     const j = await r.loadJSON();
     if (r.response.statusCode === 404) return {sha: null, data: null};
     if (r.response.statusCode !== 200) throw new Error(`${path}: GitHub ${r.response.statusCode}`);
@@ -94,7 +97,7 @@ const github = {
       const r = new Request(this.url(path)); r.method = 'PUT'; r.headers = {...this.headers(), 'Content-Type': 'application/json'};
       const body = {message, content: Data.fromString(JSON.stringify(next, null, 2) + '\n').toBase64String()};
       if (sha) body.sha = sha;
-      r.body = JSON.stringify(body);
+      r.body = JSON.stringify(body); r.timeoutInterval = 20;
       await r.loadJSON();
       if (r.response.statusCode === 200 || r.response.statusCode === 201) return true;
       if (r.response.statusCode !== 409 && r.response.statusCode !== 422) throw new Error(`${path}: GitHub ${r.response.statusCode}`);
@@ -128,9 +131,14 @@ try {
 
   const end = new Date(), start = new Date(); start.setDate(end.getDate() - (DAYS_BACK - 1));
   const cal = await call('calendar/getList', user => ({userid: user, startDate: ymd(start), endDate: ymd(end), unitDistance: 'km', unitWeight: 'kg'}));
-  const found = {};                                          // date → {workout, session}
+  const found = {}, cardio = {};                             // date → {workout, session} · date → [{name, minutes, km}]
   for (const day of cal.calendar || []) {
     const items = (day.items || []).filter(i => /^workout/.test(i.type) && i.status === 'tracked');
+    for (const it of (day.items || []).filter(i => i.type === 'cardio' && i.status === 'tracked')) {
+      const min = Math.round((it.detail?.time || 0) / 60), km = r1(it.detail?.distance || 0);
+      if (min < 1 || /strength/i.test(it.title || '')) continue;   // the Watch's own copy of a gym session
+      (cardio[day.date] ??= []).push({name: String(it.title || 'Cardio'), minutes: min, ...(km > 0 ? {km} : {})});
+    }
     for (const it of items) {
       const d = await call('dailyWorkout/get', user => ({ids: [it.id], userID: user, unitDistance: 'km', unitWeight: 'kg'}));
       const dw = (d.dailyWorkouts || [])[0];
@@ -147,13 +155,14 @@ try {
   }
 
   const changed = [];
-  const dates = Object.keys(found).sort();
-  if (dates.length) await github.apply('log.json', d => {
+  const dates = Object.keys(found).sort(), all = [...new Set([...dates, ...Object.keys(cardio)])].sort();
+  if (all.length) await github.apply('log.json', d => {
     d = d || {}; d.days = d.days || {};
     changed.length = 0;
+    const isCopy = (k, day) => !day.session && Object.entries(d.days).some(([o, x]) => o !== k && x.session?.source === 'trainerize' && JSON.stringify(x.workout) === JSON.stringify(day.workout));
     for (const k of dates) {
       const day = d.days[k] = d.days[k] || {};
-      const mine = !(day.workout && day.workout.length) || day.session?.source === 'trainerize';
+      const mine = !(day.workout && day.workout.length) || day.session?.source === 'trainerize' || isCopy(k, day);
       if (!mine) continue;
       const s = found[k].session;
       const session = {name: s.names.join(' + '), source: 'trainerize', ...(day.session?.start ? {start: day.session.start} : {}),
@@ -161,14 +170,20 @@ try {
       if (JSON.stringify(day.workout) === JSON.stringify(found[k].workout) && JSON.stringify(day.session) === JSON.stringify(session)) continue;
       day.workout = found[k].workout; day.session = session; changed.push(k);
     }
+    for (const [k, list] of Object.entries(cardio)) {
+      const day = d.days[k] = d.days[k] || {};
+      if (JSON.stringify(day.cardio) !== JSON.stringify(list)) { day.cardio = list; if (!changed.includes(k)) changed.push(k); }
+    }
     return changed.length ? d : false;
-  }, `Trainerize: workouts ${dates.join(', ')}`);
+  }, `Trainerize: ${all.join(', ')}`);
+  await saveStatus(true, dates.length ? `last completed workout ${dates.at(-1)}` : 'no completed workouts');
 
   // body weight from Trainerize (last 30 days); never overwrites a weigh-in that's already there
   const wStart = new Date(); wStart.setDate(wStart.getDate() - 30);
+  const addedW = [];
+  try {                                                      // the workouts are saved: a weigh-in problem is not a failed sync
   const g = await call('graph/getBodystats', user => ({userid: user, startDate: ymd(wStart), endDate: ymd(end), type: 'bodyWeight', unit: 'kg'}));
   const points = (g.points || []).filter(p => p.date && p.value > 0);
-  const addedW = [];
   if (points.length && g.unit === 'kg') await github.apply('weight.json', w => {
     w = w && Array.isArray(w.entries) ? w : {version: 1, entries: []};
     addedW.length = 0;
@@ -177,8 +192,8 @@ try {
     w.entries.sort((a, b) => a.date.localeCompare(b.date));
     return w;
   }, 'Weight: from Trainerize');
+  } catch (e) {}
 
-  await saveStatus(true, dates.length ? `last completed workout ${dates.at(-1)}` : 'no completed workouts');
   const sets = dates.reduce((n, k) => n + found[k].workout.reduce((m, e) => m + e.sets.length, 0), 0);
   await out(dates.length
     ? `Trainerize: ${dates.map(k => `${k.slice(5)} ${found[k].session.names.join(' + ')}`).join(' · ')} (${sets} sets)` +

@@ -12,7 +12,7 @@
 // ticks habits that have a "health" goal in habits.json (e.g. "health": {"steps": 10000}) once a day's numbers reach it.
 // MyFitnessPal food names (optional): Apple Health only gets each meal's numbers, so with MyFitnessPal turned on (run this
 // script once in Scriptable and sign in there) the food run also reads your MyFitnessPal diary page for today and
-// yesterday → days[date].mfp = {items: [{meal, name, portion, kcal, protein, carbs, fat}], updated}.
+// yesterday (and any other day whose food just changed) → days[date].mfp = {items: [{meal, name, portion, kcal, protein, carbs, fat}], updated}.
 const SITE_URL = typeof SITE === 'string' && SITE ? SITE : 'https://naveendas96.github.io/habit-rings/';
 const DATA_REPO = (() => { const m = SITE_URL.match(/^https:\/\/([^.]+)\.github\.io\/([^/]+)/i); return m ? `${m[1]}/${m[2]}-data` : 'naveendas96/habit-rings-data'; })();
 const TOKEN_KEY = 'habit-rings-token';
@@ -217,7 +217,7 @@ async function mfpSync(dates, wv = new WebView()){
   const items = Object.values(byDate).reduce((s, x) => s + x.length, 0);
   // nothing read although the diary opened: say what the page looked like, so the reader can be fixed
   const why = !items && lastDebug ? ` (page: ${lastDebug.heads} meals, columns ${lastDebug.cols.join('/')}, rows ${lastDebug.rows.join(' ; ') || 'none'})` : '';
-  return {signedIn: true, saved, items, why};
+  return {signedIn: true, saved, items, why, today: (byDate[today] || []).length};
 }
 const ymdOf = x => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
 const daysBack = n => Array.from({length: n}, (_, i) => { const x = new Date(); x.setDate(x.getDate() - (n - 1 - i)); return ymdOf(x); });
@@ -244,16 +244,24 @@ if (setup) {
   Script.complete(); return;
 }
 
+// what this run read, for the app's sync panel: status.json {health|food|scale: {at, ok, ...}}. Never fails the sync.
+const sent = {health: Object.keys(health).length > 0, food: MACROS.some(m => p[m] != null || p[m + '7'] != null), scale: p.weight != null};
+async function saveStatus(ok, extra = {}){
+  const which = Object.keys(sent).filter(k => sent[k]); if (!which.length) return;
+  const at = new Date().toISOString();
+  try { await apply('status.json', d => { d = d || {}; for (const k of which) d[k] = {at, ok, ...(extra[k] || {})}; return d; }, `Status: ${which.join(', ')} ${ok ? 'checked' : 'failed'}`); } catch (e) {}
+}
+
 const same = (a, b, keys) => !!a && keys.every(k => a[k] === b[k]);
 const list = o => Object.keys(o).sort();
 
 try {
   const parts = [];
   // 1. log.json: activity and food per date, only what changed
-  let changed = [];
-  const dayHealth = {};
+  let changed = [], foodChanged = [];
+  const dayHealth = {}, foodInfo = {};
   if (Object.keys(health).length || Object.keys(nutrition).length || unread.length || Object.keys(bodyByDate).length) await apply('log.json', d => {
-    d = d || {}; d.days = d.days || {}; changed = [];
+    d = d || {}; d.days = d.days || {}; changed = []; foodChanged = [];
     for (const [date, h] of Object.entries(health)) {
       const day = d.days[date] = d.days[date] || {};
       if (!same(day.health, h, Object.keys(h))) { day.health = {...(day.health || {}), ...h, updated: stamp}; changed.push(date); }
@@ -262,8 +270,12 @@ try {
     for (const [date, n] of Object.entries(nutrition)) {
       const day = d.days[date] = d.days[date] || {};
       const newMeals = n.meals && JSON.stringify(day.nutrition?.meals) !== JSON.stringify(n.meals);   // older shortcuts send no meals
-      if (!same(day.nutrition, n, MACROS) || newMeals) { day.nutrition = {...n, source: 'apple-health', updated: stamp}; changed.push(date); }
+      if (!same(day.nutrition, n, MACROS) || newMeals) { day.nutrition = {...n, source: 'apple-health', updated: stamp}; changed.push(date); foodChanged.push(date); }
     }
+    // food moved to another day (or deleted) in the food app: Health sent the week without that day, so its old total goes
+    // (only the current shortcut, which sends meals, always sends the whole week)
+    if (Object.keys(nutrition).length && p.mealKcal != null) for (const [date, day] of Object.entries(d.days))
+      if (date >= since(KEEP_DAYS.food) && date <= today && day.nutrition?.source === 'apple-health' && !nutrition[date]) { delete day.nutrition; changed.push(date); foodChanged.push(date); }
     const day = d.days[dayOf] || {};
     if (unread.length) { if (day.scaleUnread !== unread.join(' · ')) { day.scaleUnread = unread.join(' · '); d.days[dayOf] = day; changed.push(dayOf); } }
     else if (Object.keys(bodyByDate).length && day.scaleUnread) { delete day.scaleUnread; changed.push(dayOf); }
@@ -350,15 +362,18 @@ try {
   // MyFitnessPal food names on the food run (never fails the Health sync)
   if (Object.keys(nutrition).length && Keychain.contains(MFP_KEY)) {
     try {
-      const r = await mfpSync(daysBack(2));
+      const r = await mfpSync([...new Set([...foodChanged, ...daysBack(2)])].sort());
+      foodInfo.diary = r.signedIn ? 'read' : 'signed-out'; if (r.signedIn) foodInfo.items = r.today;
       if (!r.signedIn) parts.push('MyFitnessPal signed out: run Habit Rings Health in Scriptable to sign in again');
       else { changed.push(...r.saved); parts.push(`${r.items} MyFitnessPal item${r.items === 1 ? '' : 's'}${r.why}`); }
-    } catch (e) { parts.push('MyFitnessPal items: ' + e.message); }
+    } catch (e) { foodInfo.diary = 'failed'; parts.push('MyFitnessPal items: ' + e.message); }
   }
+  await saveStatus(true, {food: {kcal: nutrition[today]?.kcal || 0, ...foodInfo}});
   const days = [...new Set([...changed, ...newWeigh])].length;
   fm.writeString(lastRunFile, String(Date.now()));   // reached the data repo: start the 30-minute cooldown
   await out(`${days ? `Saved ${days} day${days > 1 ? 's' : ''}` : 'Up to date'}${parts.length ? ': ' + parts.join(' · ') : ''}${ticked ? ` · ticked ${ticked} habit${ticked > 1 ? 's' : ''} ✓` : ''}`);
 } catch (e) {
+  await saveStatus(false);
   await out('Habit Rings Health failed: ' + e.message);
 }
 Script.complete();
