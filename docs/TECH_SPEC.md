@@ -93,7 +93,8 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
 - **`onDay(h, k)`** checks it is active (start/end), not a goal or cycle, then applies the kind's rule. Interval:
   `((daysBetween(anchor, k) mod n) + n) mod n == 0`. Month dates: `-1` means the last day.
 - **Sunday layer:**
-  - `restDay(k)` is true on Sundays.
+  - `restDay(k)` is true on Sundays and on holidays: `settings.holidays` in habits.json, `{"YYYY-MM-DD": true}`
+    (`false` = taken back; merged per day). `useHolidays(settings)` loads them; `daySummary` and `remindersFor` call it.
   - `plannedOn = !bonus && onDay` (used for habit food).
   - `scheduled = plannedOn && !restDay` (rings, %, reminders).
   - `bonusOn = onDay && (bonus || restDay)`.

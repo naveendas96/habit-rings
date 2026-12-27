@@ -168,6 +168,7 @@ export function mergeSettings(base = {}, patch = {}){
     out.routines = {...(base.routines || {})};
     for (const [id, r] of Object.entries(patch.routines || {})) out.routines[id] = {...(base.routines?.[id] || {}), ...r};
   }
+  if (patch.holidays && base.holidays) out.holidays = {...base.holidays, ...patch.holidays};      // one day at a time, too
   for (const [k, v] of Object.entries(out)) if (v == null) delete out[k];
   return out;
 }
@@ -327,13 +328,13 @@ export function restoreBackup(current, backup, mode = 'merge'){
     f.habits ??= []; f.categories ??= [];
     for (const h of d.file.habits || []) { const x = f.habits.find(y => y.id === h.id); if (!x) f.habits.push(h); else if (!same(x, h)) conflicts.push({file: 'habits.json', id: h.id, field: 'habit', theirs: x, mine: h}); }
     for (const c of d.file.categories || []) if (!f.categories.some(y => y.id === c.id)) f.categories.push(c);
-    f.settings = {...(d.file.settings || {}), ...(f.settings || {})};
+    f.settings = mergeSettings(d.file.settings || {}, f.settings || {});
   }
   if (d.local) {
     const l = next.local = clone(current.local) || {};
     for (const k of ['habits', 'categories']) { l[k] ??= []; for (const x of d.local[k] || []) if (!l[k].some(y => y.id === x.id)) l[k].push(x); }
     l.hidden = [...new Set([...(l.hidden || []), ...(d.local.hidden || [])])];
-    l.settings = {...(d.local.settings || {}), ...(l.settings || {})};
+    l.settings = mergeSettings(d.local.settings || {}, l.settings || {});
     l.cdone = {...(d.local.cdone || {}), ...(l.cdone || {})};
   }
   return {state: next, conflicts};

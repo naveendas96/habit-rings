@@ -199,6 +199,8 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .stepper button{border:0;background:none;width:40px;height:32px;font-size:20px;color:var(--accent)}
 .stepper b{min-width:28px;text-align:center;font-variant-numeric:tabular-nums}
 .fhint{color:var(--muted);font-size:12.5px;margin:0;padding:0 14px 12px;line-height:1.4}
+.holiday{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;margin:12px 0 0;padding:8px 14px;border-radius:14px;background:var(--card);cursor:pointer}
+.holiday[hidden]{display:none}.holiday b{font-size:15px;font-weight:600}.holiday small{display:block;color:var(--muted);font-size:12.5px;line-height:1.35}
 .switch{appearance:none;-webkit-appearance:none;width:51px;height:31px;border-radius:16px;background:var(--chip);position:relative;transition:background .2s;flex:0 0 51px;margin:0;cursor:pointer}
 .switch::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2);transition:transform .2s}
 .switch:checked{background:var(--ok)}
@@ -381,6 +383,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
     </section>
     <div id="todayMid"></div>
   </div>
+  <label class="holiday" id="holiday" hidden><span><b>🏖️ Holiday</b><small id="holidayNote"></small></span><input type="checkbox" class="switch" id="holidaySw"></label>
   <div id="groups"></div>
   <p class="hint">Swipe left / right to change day</p>
 </main>
@@ -579,7 +582,7 @@ import {
   VAPID_PUBLIC_KEY, WEEK, PARTS, ANYTIME, CYCLES, keyOf, parseKey, addDays, weekStart, monthStart, monthEnd,
   daysBetween, shortDate, routines, partOf, leadOf, graceOf, cycleAt, nextCycle, cyclesBetween,
   kind, isGoal, isCycle, active, habitOn, withHistory, scheduled, plannedOn, repeatLabel, onInterval, partOn, laterParts, isBonus, bonusOn, bonusPoints,
-  currentStreak, bestStreak as bestStreakOf, restoreRules, restoreLedger, ruleLabel, lastMissed, restDay, RING_THEMES, DEFAULT_RING_THEME, ringColor
+  currentStreak, bestStreak as bestStreakOf, restoreRules, restoreLedger, ruleLabel, lastMissed, restDay, isHoliday, useHolidays, RING_THEMES, DEFAULT_RING_THEME, ringColor
 } from './core.js';
 import * as F from './food.js';
 import * as SY from './sync.js';
@@ -1042,7 +1045,7 @@ function localState(){
   return {file: Store.file, local: Store.local, checks: Ticks.data, restores: Restores.data, snoozes: Snoozes.data,
     log: Log.data, food: Food.data, weight: Weight.data, queues: Object.fromEntries(REMOTE_STORES.map(s => [s.name, s.q.list()]))};
 }
-const APP_VERSION = '1.1.0';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
+const APP_VERSION = '1.2.0';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
 // one row per file: what synced, what failed and why, what waits
 function syncStatusRows(){
   const st = Sync.stores(), o = Sync.overall();
@@ -1266,7 +1269,7 @@ function rangeStats(endKey, n, filter = () => true){
   return {done, total, pct: total ? done/total : null};
 }
 const kept = (k, id) => Store.kept(k, id);
-const streak = (h, k) => currentStreak(h, k, kept, TODAY);   // Sundays skipped, restored days count (core.js)
+const streak = (h, k) => currentStreak(h, k, kept, TODAY);   // Sundays and holidays skipped, restored days count (core.js)
 const bestStreak = h => bestStreakOf(h, TODAY, kept);
 function firstDay(){
   const starts = Store.habits().map(h => h.start).filter(Boolean).sort();
@@ -1354,7 +1357,7 @@ function renderRings(st){
   requestAnimationFrame(() => requestAnimationFrame(() =>
     document.querySelectorAll('#rings .arc').forEach(a => a.style.strokeDashoffset = a.dataset.to)));
   $('#pct').textContent = st.total ? Math.round(st.pct*100) + '%' : '—';
-  $('#pctSub').textContent = st.total ? `${st.done} of ${st.total} done` : restDay(sel) ? 'Sunday · rest day, all nice to have' : 'nothing scheduled';
+  $('#pctSub').textContent = st.total ? `${st.done} of ${st.total} done` : isHoliday(sel) ? 'Holiday · all nice to have' : restDay(sel) ? 'Sunday · rest day, all nice to have' : 'nothing scheduled';
   $('#legend').innerHTML = cats.map(c => {
     const s = st.by[c.id];
     const inner = `<i style="background:${col(c)}"></i>${esc(c.name)} <b>${s.done}/${s.total}</b>`;
@@ -1379,6 +1382,9 @@ function renderToday(center){
     <span><b>${LS.get('ht.fileCache', null)?.settings?.calendarKey ? 'Offline copy, may be out of date' : 'This is a demo list'}</b>
     <small>Your habits are private. Turn on Sync to load them.</small></span><span class="go">Turn on ›</span></a>`;
   renderStrip(center);
+  $('#holiday').hidden = parseKey(sel).getDay() === 0;          // a Sunday already is a rest day
+  $('#holidaySw').checked = isHoliday(sel);
+  $('#holidayNote').textContent = isHoliday(sel) ? 'Streaks skip this day. Tick whatever you manage for ⭐.' : 'Day off? Streaks and % will skip this day.';
   const m = todayModel();
   renderRings(m.stats);
   if (m.points) $('#pctSub').textContent += ` · +${m.points} ⭐`;
@@ -2063,6 +2069,7 @@ const healthOpts = () => LS.get('ht.healthOpts', {scale: false, food: false, cyc
 const isDayView = () => view === 'today' || view === 'log' || view === 'food';
 function renderDay(center){ view === 'log' ? (renderLog(), center && renderStrip(true)) : view === 'food' ? (renderFood(), center && renderStrip(true)) : renderToday(center); }
 function render(center){
+  useHolidays(Store.settings());
   applyRingTheme();
   ({today: renderToday, food: renderFood, log: renderLog, habits: renderHabits, stats: renderStats, settings: renderSettings})[view](center);
 }
@@ -2261,7 +2268,7 @@ function restoreCard(){
       <div class="card stat"><span>Used</span><b>${L.spent.length}</b></div></div>
     <div class="sub" style="line-height:1.5">Earn 1 a day with <b>${rules.map(r => esc(ruleLabel(r))).join('</b> or <b>')}</b>.
       Today: ${today ? `<span class="met">earned ✓ (${esc(today.rule)})</span>` : `${(h.steps || 0).toLocaleString('en-US')} steps${h.cyclingKm ? ` · ${h.cyclingKm} km cycling` : ''}`}.
-      Sundays are rest days: every habit is nice to have there and never breaks a streak. Spend one from a habit's ⋯ menu to keep a missed day (streak only; the daily % stays as it was).</div>
+      Sundays and holidays (the switch on Today) are rest days: every habit is nice to have there and never breaks a streak. Spend one from a habit's ⋯ menu to keep a missed day (streak only; the daily % stays as it was).</div>
     ${hist.length ? `<div class="sub" style="margin-top:8px">${hist.map(x => `${shortDate(x.date)}: ${x.t}`).join('<br>')}</div>` : ''}
     <button class="row blue" id="logRide" style="margin-top:8px">🚴 Log a ride for today${h.cyclingKm ? ` (${h.cyclingKm} km)` : ''}</button>
   </div></div>`;
@@ -2446,6 +2453,14 @@ function goto(target){
   go(v);
   if (anchor) setTimeout(() => { const el = document.getElementById(anchor); el?.scrollIntoView({behavior: 'smooth', block: 'center'}); el?.focus({preventScroll: true}); }, 350);
 }
+$('#holidaySw').addEventListener('change', async e => {
+  const k = sel, on = e.target.checked, saving = Store.saveSettings({holidays: {[k]: on}}, `${on ? 'Holiday' : 'Not a holiday'}: ${k}`);
+  render();                                                     // saved on this device already; the upload follows
+  let where = await saving;
+  if (where === 'failed') return;
+  if (GH.on() && Store.pendingCount()) where = await Store.pushPending().then(() => 'synced', () => 'pending');     // changed again during the upload
+  toast(`${on ? '🏖️ ' + shortDate(k) + ' is a holiday' : shortDate(k) + ' counts again'}${where === 'pending' ? ' · will upload later' : ''}`);
+});
 $('#syncBanner').addEventListener('click', e => { const g = e.target.closest('[data-goto]'); if (g){ e.preventDefault(); goto(g.dataset.goto); } });
 $('#view-habits').addEventListener('click', e => {
   if (e.target.closest('#newHabitBig')) return openHabit(null);

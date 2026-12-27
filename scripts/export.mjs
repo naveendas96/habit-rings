@@ -9,7 +9,7 @@ import ExcelJS from 'exceljs';
 import {
   kind, isGoal, isCycle, scheduled, plannedOn, isBonus, bonusOn, bonusPoints, partOf, repeatLabel, cyclesBetween, leadOf, CYCLES,
   addDays, weekStart, monthStart, DAYS, parseKey,
-  currentStreak, bestStreak, restoreRules, restoreLedger, habitOn,
+  useHolidays, isHoliday, currentStreak, bestStreak, restoreRules, restoreLedger, habitOn,
 } from '../core.js';
 import { dailyTracker, progressReport, weightTrend, fatKg, habitFoodEntries, allFoodEntries, entryTotals, dailyTotals, targetsOf, weightSeries, withMovingAvg, checkFoodEntry, r1, weightOn, cutDay, cutWeeks, dayStatus, normFood } from '../food.js';
 
@@ -24,6 +24,7 @@ const FOOD = readOpt('food.json'), WEIGHT = readOpt('weight.json'), RESTORES = r
 const tz = data.settings?.timezone || 'UTC';
 const TODAY = process.env.TODAY || new Intl.DateTimeFormat('en-CA', {timeZone: tz}).format(new Date());
 
+useHolidays(data.settings);
 const cats = data.categories || [];
 const catName = id => cats.find(c => c.id === id)?.name || 'Other';
 const habits = (data.habits || []).filter(h => h.name);
@@ -51,7 +52,7 @@ const pointsSince = k => bonus.filter(b => b.date >= k).reduce((a, b) => a + b.p
 
 const daily = days.map(k => {
   const r = log.filter(x => x.date === k), done = r.filter(x => x.done).length;
-  return {date: k, weekday: DAYS[parseKey(k).getDay()], done, total: r.length, pct: pct(done, r.length), bonus_points: pointsOn(k)};
+  return {date: k, weekday: DAYS[parseKey(k).getDay()], done, total: r.length, pct: pct(done, r.length), bonus_points: pointsOn(k), holiday: isHoliday(k) ? 'Holiday' : null};
 });
 
 const catDaily = [];
@@ -65,7 +66,7 @@ const settled = rows => rows.filter(x => x.status !== 'pending');
 const habitStats = habits.filter(h => !isBonus(h)).map(h => {
   const r = log.filter(x => x.habit_id === h.id);
   const rate = rr => { rr = settled(rr); return pct(rr.filter(x => x.done).length, rr.length); };
-  const cur = currentStreak(h, TODAY, kept, TODAY), best = bestStreak(h, TODAY, kept);   // Sundays skipped, restores count
+  const cur = currentStreak(h, TODAY, kept, TODAY), best = bestStreak(h, TODAY, kept);   // Sundays and holidays skipped, restores count
   const lastDone = Object.keys(checks).filter(k => ticked(k, h.id)).sort().pop() || null;
   return {habit_id: h.id, habit: h.name, category: catName(h.category), kind: kind(h), repeat: repeatLabel(h),
     routine: isGoal(h) || isCycle(h) ? null : partOf(h), start: h.start || null, end: h.end || null,
@@ -171,7 +172,7 @@ table('categories', cats, [['id', 'TEXT PRIMARY KEY'], ['name', 'TEXT'], ['icon'
 table('habits', habitRows, [['id', 'TEXT PRIMARY KEY'], ['name', 'TEXT'], ['icon', 'TEXT'], ['category', 'TEXT'], ['kind', 'TEXT'],
   ['repeat', 'TEXT'], ['routine', 'TEXT'], ['time', 'TEXT'], ['start', 'TEXT'], ['end', 'TEXT']]);
 table('daily_log', log, [['date', 'TEXT'], ['weekday', 'TEXT'], ['habit_id', 'TEXT'], ['habit', 'TEXT'], ['category', 'TEXT'], ['routine', 'TEXT'], ['done', 'INTEGER'], ['status', 'TEXT']]);
-table('daily_summary', daily, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['done', 'INTEGER'], ['total', 'INTEGER'], ['pct', 'REAL'], ['bonus_points', 'INTEGER']]);
+table('daily_summary', daily, [['date', 'TEXT PRIMARY KEY'], ['weekday', 'TEXT'], ['done', 'INTEGER'], ['total', 'INTEGER'], ['pct', 'REAL'], ['bonus_points', 'INTEGER'], ['holiday', 'TEXT']]);
 const ledger = restoreLedger(L.days, RESTORES, restoreRules(data.settings));
 const habitName = id => habits.find(h => h.id === id)?.name || id;
 const restoreRows = [...ledger.earned.map(e => ({date: e.date, weekday: DAYS[parseKey(e.date).getDay()], change: 1, what: 'earned', detail: e.rule})),
@@ -319,7 +320,7 @@ if (healthRows.length) sheet('Health', healthRows.slice().reverse(), [['date', '
 sheet('Overview', overview, [['k', 'Consistency'], ['v', '%']], {pctCols: ['v'], widths: {k: 30, v: 14}, note: `Habit Rings · updated for ${TODAY} (${tz})`});
 if (habits.some(isBonus)) sheet('Bonus', points.concat(bonus.slice().reverse().map(b => ({k: `${b.date} · ${b.habit}`, v: b.points}))),
   [['k', 'Brownie points (nice-to-have habits)'], ['v', 'Points']], {widths: {k: 40, v: 10}});
-sheet('Daily', recent.concat(daily.slice(0, -30).reverse()), [['date', 'Date'], ['weekday', 'Day'], ['done', 'Done'], ['total', 'Total'], ['pct', '%'], ['bonus_points', '⭐ Bonus']], {pctCols: ['pct'], widths: {date: 12}});
+sheet('Daily', recent.concat(daily.slice(0, -30).reverse()), [['date', 'Date'], ['weekday', 'Day'], ['done', 'Done'], ['total', 'Total'], ['pct', '%'], ['bonus_points', '⭐ Bonus'], ['holiday', 'Holiday']], {pctCols: ['pct'], widths: {date: 12}});
 sheet('Habits', habitStats, [['habit', 'Habit'], ['category', 'Category'], ['repeat', 'Repeat'], ['routine', 'Routine'], ['scheduled', 'Days scheduled'],
   ['done', 'Days done'], ['rate', 'All time'], ['rate_7d', '7 days'], ['rate_30d', '30 days'], ['current_streak', 'Streak'], ['best_streak', 'Best streak'], ['last_done', 'Last done']],
   {pctCols: ['rate', 'rate_7d', 'rate_30d'], widths: {habit: 24, category: 18, repeat: 26}});
@@ -327,7 +328,7 @@ const catList = [...new Set(catDaily.map(c => c.category))];
 const wide = days.slice().reverse().map(k => Object.fromEntries([['date', k], ...catList.map(c => [c, catDaily.find(x => x.date === k && x.category === c)?.pct ?? null])]));
 sheet('Categories', wide, [['date', 'Date'], ...catList.map(c => [c, c])], {pctCols: catList, widths: {date: 12}});
 sheet('Streak restores', restoreRows.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['what', 'Earned / used'], ['detail', 'How / habit kept'], ['change', '±'], ['balance', 'Left after']],
-  {widths: {date: 12, detail: 26}, note: `♻️ ${ledger.left} left · earn 1 a day with ${restoreRules(data.settings).map(r => r.name || JSON.stringify(r)).join(' or ')} · Sundays never break a streak`});
+  {widths: {date: 12, detail: 26}, note: `♻️ ${ledger.left} left · earn 1 a day with ${restoreRules(data.settings).map(r => r.name || JSON.stringify(r)).join(' or ')} · Sundays and holidays never break a streak`});
 sheet('Tasks', tasks.slice().sort((a, b) => b.due.localeCompare(a.due)), [['task', 'Task'], ['every', 'Every'], ['due', 'Due'], ['window_opens', 'Opens'],
   ['window_closes', 'Closes'], ['status', 'Status'], ['category', 'Category']], {widths: {task: 24}});
 sheet('Goals', goals.slice().reverse(), [['period', 'Period'], ['habit', 'Habit'], ['target', 'Target'], ['done', 'Done'], ['met', 'Met (1/0)']], {widths: {period: 18, habit: 22}});

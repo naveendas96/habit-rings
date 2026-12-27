@@ -134,6 +134,26 @@ console.log('core tests passed ✓', `(${real.habits.length} habits in ${process
   console.log('ok Sunday is nice to have');
 }
 
+/* ---------- holidays: any day can be a rest day like Sunday ---------- */
+{
+  const h = {id: 's', name: 'S', category: 'c', days: 'daily', time: '07:00', start: '2026-12-21'}, wed = '2026-12-23', thu = '2026-12-24';
+  const d = on => ({settings: {holidays: {[wed]: on}}, categories: [], habits: [h]}), done = k => ['2026-12-21', '2026-12-22', thu].includes(k);
+  C.useHolidays({});
+  assert.equal(C.currentStreak(h, thu, done), 1, 'without a holiday the missed day breaks it');
+  C.useHolidays(d(true).settings);
+  assert.equal(C.currentStreak(h, thu, done), 3, 'a holiday is skipped'); assert.equal(C.bestStreak(h, thu, done), 3);
+  assert.equal(C.currentStreak(h, thu, k => done(k) || k === wed), 3, 'a tick on a holiday adds nothing');
+  assert.equal(C.lastMissed(h, thu, done), null, 'no restore needed');
+  assert.deepEqual([C.scheduled(h, wed), C.bonusOn(h, wed), C.plannedOn(h, wed), C.scheduled(h, thu)], [false, true, true, true]);
+  C.useHolidays({});                                        // the summary and the reminders read the holidays themselves
+  const s = C.daySummary(d(true), {[wed]: ['s']}, wed);
+  assert.deepEqual([s.total, s.bonus.points], [0, 1]);
+  assert.equal(C.remindersFor(d(true), wed).length, 0); assert.ok(C.remindersFor(d(false), wed).length > 0, 'taken back: counts again');
+  for (const bad of [null, [], 'x', {holidays: ['2026-12-23']}, {holidays: null}]) { C.useHolidays(bad); assert.equal(C.restDay(wed), false); }
+  C.useHolidays({});
+  console.log('ok holidays');
+}
+
 /* ---------- streak restores ---------- */
 {
   const rules = C.restoreRules({});
