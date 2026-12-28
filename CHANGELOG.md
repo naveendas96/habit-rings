@@ -3,10 +3,15 @@
 Versions are MAJOR.MINOR.PATCH: PATCH = fixes only, MINOR = something new, MAJOR = saved data changes shape.
 The version is shown at the bottom of Settings.
 
-## 1.2.0 (2026-12-27)
+## 1.2.0 (2026-12-28)
 ### New
 - Holiday switch on Today: that day works like a Sunday. Streaks, the %, stats and reminders skip it; ticks still earn ⭐.
   Past and coming days can be marked too, and it can be taken back. The widget and the Excel (Daily sheet) show it.
+
+## 1.1.1 (2026-12-28)
+### Fixed
+- Food photo: the Claude, ChatGPT, Gemini and Google buttons now send the photo. Before, they sent only the question.
+- Food photo: the question is copied before the share list opens, and the steps stay on screen.
 
 ## 1.1.0 (2026-12-24)
 ### New
