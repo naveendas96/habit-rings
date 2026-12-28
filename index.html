@@ -1042,7 +1042,7 @@ function localState(){
   return {file: Store.file, local: Store.local, checks: Ticks.data, restores: Restores.data, snoozes: Snoozes.data,
     log: Log.data, food: Food.data, weight: Weight.data, queues: Object.fromEntries(REMOTE_STORES.map(s => [s.name, s.q.list()]))};
 }
-const APP_VERSION = '1.1.0';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
+const APP_VERSION = '1.1.1';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
 // one row per file: what synced, what failed and why, what waits
 function syncStatusRows(){
   const st = Sync.stores(), o = Sync.overall();
@@ -2692,16 +2692,38 @@ function restoreFoodDraft(){
 $('#foodSheet').addEventListener('close', () => { localStorage.removeItem(DRAFT); clearAIPhoto(); });
 const foodQuestion = opts => { const q = $('#foodForm').q.value.trim();
   return F.aiPrompt(q, {kcalLeft: F.dayStatus(dayFood(sel), foodTargets(sel)).kcalLeft, ...opts}); };
-function clearAIPhoto(){ aiRun++; if (aiShot) URL.revokeObjectURL(aiShot.url); aiShot = null; $('#aiPhoto').innerHTML = ''; }
+function clearAIPhoto(){ aiRun++; if (aiShot) URL.revokeObjectURL(aiShot.url); aiShot = null; $('#aiPhoto').innerHTML = ''; $('#aiAway').hidden = true; }
 function paintAIPhoto(html){ $('#aiPhoto').innerHTML = `<div class="aiphoto"><img src="${aiShot.url}" alt="Your food photo"><div>${html}</div></div>`; }
 $('#aiFile').addEventListener('change', e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   clearAIPhoto(); aiPending = null; $('#aiPreview').innerHTML = '';
   aiShot = {file, url: URL.createObjectURL(file)};
   if (localStorage.getItem('ht.claudeKey')) return estimatePhoto();
-  const can = navigator.canShare?.({files: [file]});
-  paintAIPhoto(`${can ? '<button type="button" class="linkbtn" data-act="aishare">Send photo to my AI app ›</button><br>' : ''}<small>To get the numbers here automatically, add a Claude API key in Settings → ✨ Ask Claude (billed per use).</small>`);
+  paintAIPhoto(`<button type="button" class="linkbtn" data-act="aishare">Send photo to my AI app ›</button><br><small>To get the numbers here automatically, add a Claude API key in Settings → ✨ Ask Claude (billed per use).</small>`);
 });
+// Without a key: the photo goes through the share sheet, the only way a web page can hand a file to another app. The question
+// is copied first and only then the sheet opens (an open sheet can stop the copy). Photo alone when the copy worked: many
+// apps take just one of photo and text.
+async function sharePhoto(ai){
+  const shot = aiShot, name = AI_NAME[ai] || 'your AI app', away = $('#aiAway');
+  const text = foodQuestion({ask: false, photo: true}), files = [shot.file], can = navigator.canShare?.({files});
+  LS.set(DRAFT, {k: sel, meal: sheetMeal, q: $('#foodForm').q.value.trim(), at: Date.now()});
+  let copied = false;
+  try { copied = await Promise.race([navigator.clipboard.writeText(text).then(() => true), new Promise(r => setTimeout(r, 1000, false))]); } catch {}
+  if (aiShot !== shot) return;                       // sheet closed or another photo picked meanwhile
+  away.hidden = false;
+  if (!can){
+    away.textContent = `This browser can’t send a photo to another app. ${copied ? 'The question is copied: open' : 'Open'} ${name} and add the photo there.`;
+    return;
+  }
+  away.innerHTML = `<b>1.</b> Choose ${esc(name)} in the list. Not there? Tap More.<br>${copied
+    ? '<b>2.</b> The question is copied: hold the message box there, tap Paste, then send.' : '<b>2.</b> Send the photo with the question.'}<br><b>3.</b> Copy the reply, come back and tap Paste AI reply.`;
+  try { await navigator.share(copied ? {files} : {files, text}); }
+  catch (err) {
+    if (err.name === 'AbortError') return;           // list closed without choosing
+    away.textContent = err.name === 'NotAllowedError' ? 'Your iPhone didn’t open the list. Tap the button once more.' : 'Couldn’t send the photo: ' + err.message;
+  }
+}
 // with an API key: photo in, numbers out, nothing to copy
 async function estimatePhoto(){
   const run = ++aiRun, shot = aiShot;
@@ -2720,14 +2742,7 @@ $('#aiBox').addEventListener('click', async e => {
   const b = e.target.closest('[data-ai]'), f = $('#foodForm');
   if (e.target.closest('[data-act="aiphoto"]')){ $('#aiFile').click(); return; }
   if (e.target.closest('[data-act="airetry"]') && aiShot) return estimatePhoto();
-  if (e.target.closest('[data-act="aishare"]') && aiShot){
-    const text = foodQuestion({ask: false, photo: true});
-    navigator.clipboard?.writeText(text).catch(() => {});          // some apps take only the photo: the question can be pasted
-    LS.set(DRAFT, {k: sel, meal: sheetMeal, q: f.q.value.trim(), at: Date.now()});
-    try { await navigator.share({files: [aiShot.file], text}); toast('If the question isn’t there, paste it: it’s copied'); }
-    catch (err) { if (err.name !== 'AbortError') toast('Couldn’t share the photo: ' + err.message); }
-    return;
-  }
+  if (aiShot && (b || e.target.closest('[data-act="aishare"]'))) return sharePhoto(b?.dataset.ai);     // a link can't carry the photo
   if (b){
     const ai = b.dataset.ai, q = f.q.value.trim();
     if (ai === 'google' && !q){ toast('Type the dish first, then tap Google'); f.q.focus(); return; }
