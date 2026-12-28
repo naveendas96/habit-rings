@@ -145,7 +145,6 @@ test('ticks, theme changes and tab switches during a slow sync: every tick arriv
   for (const [i, id] of ids.entries()){
     await page.evaluate(l => { window.HRLook.preview({layout: l}); window.HRLook.commit(); }, LAYOUTS[i]);
     await page.evaluate(x => { document.querySelectorAll('#groups details').forEach(d => { d.open = true; });
-      const pick = document.querySelector('#groups select[data-lay=part]'); if (pick){ pick.value = 'all'; pick.dispatchEvent(new Event('change', {bubbles: true})); }
       (document.querySelector(`#groups .habit[data-id="${x}"] [role=checkbox]`) || document.querySelector(`[data-tick="${x}"]`)).click(); }, id);
     await tab(page, TABS[i + 1]); await tab(page, 'today');
   }
@@ -174,8 +173,6 @@ for (const l of LAYOUTS) test(`${l}: one tap is one tick, undo gives it back, ke
     expect(await has(id)).toBe(false);
     await expect(page.locator(`[data-tick="${id}"]`)).toBeVisible();
   }
-  const pick = page.locator('#groups select[data-lay=part]');
-  if (await pick.count()) await pick.selectOption('all');
   const id = await page.evaluate(() => [...document.querySelectorAll('#groups .habit:not(.done):not([data-due])')].filter(x => !x.closest('details:not([open])')).at(-1).dataset.id);
   await page.waitForTimeout(500);                                     // a redraw after the undo above is over
   const box = row(page, id).locator('[role=checkbox]');
@@ -195,8 +192,6 @@ for (const l of LAYOUTS) test(`${l}: every habit, goal and task of the day is on
   await seedDevice(page, {...fullDay(), ...look(l)});
   await page.goto('/');
   await expect(row(page, 'rent')).toBeVisible();
-  const pick = page.locator('#groups select[data-lay=part]');
-  if (await pick.count()) await pick.selectOption('all');
   if (l === 'mono') await page.click('[data-lay=show][data-v=all]');
   const ids = await page.evaluate(() => [...document.querySelectorAll('#groups .habit, #groups [data-tick]')].map(x => x.dataset.id || x.dataset.tick).sort());
   expect(ids).toEqual(['call', 'guitar', 'long', 'mag', 'read', 'rent', 'steps', 'swim', 'walk', 'water']);
@@ -244,12 +239,11 @@ for (const l of [...LAYOUTS, 'classic'])
 test('Pulse: a category filters the list and lets go again', async ({page}) => {
   await seedDevice(page, {...fullDay(), ...look('pulse')});
   await page.goto('/');
-  await page.selectOption('#groups select', 'all');
   await page.click('#legend [data-v=mind]');
   await expect(page.locator('#legend [data-v=mind]')).toHaveAttribute('aria-pressed', 'true');
   await expect(row(page, 'read')).toBeVisible(); await expect(row(page, 'walk')).toHaveCount(0);
   await page.click('.chipx');
-  await expect(row(page, 'walk')).toBeVisible();
+  await expect(row(page, 'walk')).toBeAttached();
 });
 test('Zen: the current routine is open, a finished one is folded with its count', async ({page}) => {
   const d = fullDay(); d['ht.checks'][TODAY] = ['water', 'long'];
@@ -269,12 +263,32 @@ test('Journey: snooze and options are the app’s own menu', async ({page}) => {
   await page.locator('#moreList [data-snz]').first().click();
   await expect(page.locator('#toast')).toContainText('Snoozed');
 });
-test('Aura: Night and Anytime are one menu away; pictures go by meaning', async ({page}) => {
+test('Aura: Night and Anytime are one tap away; pictures go by meaning', async ({page}) => {
   await seedDevice(page, {...fullDay(), ...look('aura')});
   await page.goto('/');
-  await page.selectOption('#groups select', 'night');
+  await page.click('details[data-k=night] summary');
   await expect(row(page, 'mag')).toBeVisible(); await expect(row(page, 'mag').locator('img')).toHaveAttribute('src', 'art/bottle.webp');
-  await page.selectOption('#groups select', 'anytime'); await expect(row(page, 'steps')).toBeVisible();
+  await expect(row(page, 'steps')).toBeVisible();
+});
+for (const l of ['bento', 'pulse', 'aura']) test(`${l}: every part of the day is on screen, opens with a tap, folds when finished`, async ({page}) => {
+  await page.clock.setFixedTime(new Date(TODAY + 'T09:00:00+05:30'));
+  await seedDevice(page, {...fullDay(), ...look(l)});                 // water is ticked; 'long' is the last one of the morning
+  await page.goto('/');
+  const part = id => page.locator(`#groups details.part[data-k^="${id}"]`);
+  await expect(page.locator('#groups select')).toHaveCount(0);
+  for (const id of ['morning', 'evening', 'night', 'anytime']) await expect(part(id).locator('summary')).toBeVisible();
+  await expect(part('morning').locator('summary')).toContainText('1/2');
+  await expect(row(page, 'water')).toBeVisible();                     // a ticked one stays with its part
+  await expect(row(page, 'mag')).toBeHidden();
+  await part('night').locator('summary').click(); await expect(row(page, 'mag')).toBeVisible();
+  await part('night').locator('summary').click(); await expect(row(page, 'mag')).toBeHidden();
+  await part('morning').locator('summary').click(); await part('morning').locator('summary').click();     // an earlier tap does not keep it open
+  await row(page, 'long').locator('[role=checkbox]').click();
+  await expect(row(page, 'long')).toBeHidden();
+  await expect(part('morning').locator('summary')).toContainText('2/2'); await expect(part('morning').locator('summary .ok')).toBeVisible();
+  await part('morning').locator('summary').click(); await expect(row(page, 'long')).toBeVisible();
+  await row(page, 'long').locator('[role=checkbox]').click();         // unticked by mistake: open again
+  await expect(part('morning').locator('summary')).toContainText('1/2'); await expect(row(page, 'long')).toBeVisible();
 });
 test('Mono: Remaining, Done and All; rings by category on tap', async ({page}) => {
   await seedDevice(page, {...fullDay(), ...look('mono')});

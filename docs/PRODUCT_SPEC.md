@@ -41,7 +41,8 @@ is in all of them. The descriptions below are of Classic. See [APPEARANCE.md](AP
 - **Rings:** one ring per category (outer to inner). Each fills with ticked ÷ scheduled habits for the day. The
   centre shows the day's %.
 - **Routines:** the day's habits grouped Morning ☀️ · Afternoon 🌤️ · Evening 🌆 · Night 🌙 · Anytime ✨. The routine
-  you're in now is highlighted.
+  you're in now is highlighted. In Bento, Pulse, Aura and Zen each one folds: the current one and leftovers are open, a
+  finished one closes, and a tap opens or closes any of them.
 - **Tick** a habit with one tap. **Snooze** one to a later routine for today only.
 - **Due:** recurring tasks (monthly, quarterly…) whose window is open, with "due in N days" or "overdue".
 - **Nice to have ⭐:** bonus habits. Every Sunday all habits move here (see 3.3). Ticks earn brownie points and never

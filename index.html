@@ -1045,7 +1045,7 @@ function localState(){
   return {file: Store.file, local: Store.local, checks: Ticks.data, restores: Restores.data, snoozes: Snoozes.data,
     log: Log.data, food: Food.data, weight: Weight.data, queues: Object.fromEntries(REMOTE_STORES.map(s => [s.name, s.q.list()]))};
 }
-const APP_VERSION = '1.2.0';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
+const APP_VERSION = '1.3.0';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
 // one row per file: what synced, what failed and why, what waits
 function syncStatusRows(){
   const st = Sync.stores(), o = Sync.overall();

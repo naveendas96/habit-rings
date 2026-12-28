@@ -3,6 +3,12 @@
 Versions are MAJOR.MINOR.PATCH: PATCH = fixes only, MINOR = something new, MAJOR = saved data changes shape.
 The version is shown at the bottom of Settings.
 
+## 1.3.0 (2026-12-28)
+### New
+- Today (Bento, Pulse, Aura): Morning, Afternoon, Evening, Night and Anytime are all on the screen; tap one to open or
+  close it. The current one and whatever is left over open by themselves, a finished one folds with a tick. This replaces
+  the routine dropdown.
+
 ## 1.2.0 (2026-12-28)
 ### New
 - Holiday switch on Today: that day works like a Sunday. Streaks, the %, stats and reminders skip it; ticks still earn ⭐.
