@@ -137,10 +137,10 @@ html[data-ui][data-layout=mono]:not([data-palette=original]){--mark:var(--accent
 .fold[open] .car{transform:rotate(180deg)}
 [data-ui] #groups>.fold{margin-top:14px;border-top:1px solid var(--line)}
 [data-ui] #groups>.fold+.fold{margin-top:0}
-.pick{position:relative;display:inline-flex;align-items:center;background:var(--tint);color:var(--accent);border-radius:999px;min-height:44px}
-.pick select{appearance:none;-webkit-appearance:none;border:0;background:none;color:inherit;font:inherit;font-weight:650;font-size:15px;padding:10px 34px 10px 16px;min-height:44px;border-radius:999px;max-width:180px;text-overflow:ellipsis}
-.pick select option{color:#111;background:#fff}
-.pick .ph{position:absolute;right:12px;width:16px;height:16px;pointer-events:none}
+.pastel>.fold{border-top:1px solid var(--line)}
+.fold.part>.list{margin-bottom:12px}
+.fold.part.now>summary .ft{color:var(--accent)}
+.fold.part.full>summary .ft{color:var(--muted)}
 .alldone{display:flex;gap:14px;align-items:center;padding:16px}
 .alldone small{display:block;color:var(--muted)}
 .alldone .ph{color:var(--ok);width:28px;height:28px}
@@ -222,8 +222,8 @@ html[data-ui][data-layout=mono]:not([data-palette=original]){--mark:var(--accent
 .timeline .fold{border:0}
 .timeline .fold+.fold>summary::before{content:"";position:absolute;left:44px;right:0;height:1px;background:var(--line);transform:translateY(-30px)}
 .timeline .fr{font-family:"DM Sans",sans-serif;font-size:15.5px;color:var(--text)}
-.timeline .ok{width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}
-.timeline .ok svg{width:15px;height:15px}
+.fold .ok{width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}
+.fold .ok svg{width:15px;height:15px}
 [data-layout=zen][data-ui] .timeline .list{margin-left:38px;background:none;border-radius:0}
 [data-layout=zen][data-ui] .habit .hicon{font-size:18px;width:22px}
 :is([data-layout=zen],[data-layout=journey])[data-ui] .htime{order:3}
@@ -275,14 +275,6 @@ html[data-ui][data-layout=mono]:not([data-palette=original]){--mark:var(--accent
 [data-layout=aura][data-ui] #ringSide .of{font-size:14px;margin-top:4px}
 .stepbox{border:0;border-left:1px solid var(--line);background:none;padding:6px 0 6px 14px;text-align:left;display:flex;flex-direction:column;min-width:74px;min-height:80px}
 .stepbox b{font-size:21px;font-weight:800;letter-spacing:-.03em;margin-top:4px}.stepbox small{color:var(--muted);font-size:13.5px}
-.routines{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
-.rseg{display:flex;flex:1 1 auto;background:var(--card);border-radius:999px;padding:3px;min-width:0}
-.rseg:empty{display:none}
-.rseg button{flex:1 1 auto;border:0;background:none;min-height:44px;border-radius:999px;font-weight:650;font-size:14px;padding:0 8px;white-space:nowrap}
-.rseg button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
-.rseg .ph{width:14px;height:14px;vertical-align:-2px;margin-right:3px}
-[data-layout=aura] .pick:not(.on){background:var(--card);color:var(--text)}
-[data-layout=aura] .pick.on{background:var(--accent);color:var(--on-accent)}
 .pastel .list{background:none !important;display:grid;gap:9px;border-radius:0 !important;overflow:visible}
 [data-layout=aura][data-ui] .pastel .habit,[data-layout=aura][data-ui] .due .habit{border:0;border-radius:var(--r);min-height:104px;padding:6px 8px 6px 10px;background:var(--p,#def4dc)}
 [data-layout=aura][data-ui] .due .list{background:none;display:grid;gap:9px;overflow:visible}
@@ -323,7 +315,7 @@ html[data-ui][data-layout=mono]:not([data-palette=original]){--mark:var(--accent
 [data-layout=mono][data-ui] .habit .check svg{color:var(--bg)}
 [data-layout=mono][data-ui] main>:is(.group,.section,section)>.card,[data-layout=mono][data-ui] main>.card,[data-layout=mono][data-ui] .stats-row .card{border-top:1px solid color-mix(in srgb,var(--ink) 45%,transparent);border-bottom:1px solid var(--line)}
 [data-layout=mono][data-ui] :is(.field,.quick button,.daytag button:not(.on),.aibtns button,.pastebtn,.daynote,.danger){background:color-mix(in srgb,var(--ink) 5%,var(--bg))}
-[data-layout=mono][data-ui] :is(.seg,.seg button,.chips button,.quick button,.daytag button,.aibtns button,.pick,.pick select,.stepper,.qty,.lfield input,.set input,.score button,.pbar,.pbar i,.track,.track i,.toast,.tag,.badge){border-radius:0}
+[data-layout=mono][data-ui] :is(.seg,.seg button,.chips button,.quick button,.daytag button,.aibtns button,.stepper,.qty,.lfield input,.set input,.score button,.pbar,.pbar i,.track,.track i,.toast,.tag,.badge){border-radius:0}
 [data-layout=mono][data-ui] dialog{border-radius:0;border-top:3px solid var(--ink)}
 
 /* ---------- Settings → Appearance, in every look ---------- */

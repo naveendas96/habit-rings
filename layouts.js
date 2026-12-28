@@ -39,12 +39,13 @@ export const artFor = h => /\b(grocery|errands?|dry run)\b/i.test(h.name) ? null
 
 export function createLayouts(ctx){
   const {$, esc, L} = ctx;                       // L = window.HRLook
-  const ui = {day: null, part: 'auto', cat: null, show: 'left', open: {}};    // what is unfolded: kept while the app is open
+  const ui = {day: null, cat: null, show: 'left', open: {}};    // what is unfolded: kept while the app is open
   const active = () => L.look.layout !== 'classic';
   const n = x => Math.round(x).toLocaleString();
   const pct = m => m.stats.total ? Math.round(m.stats.pct * 100) + '%' : '—';
   const doneText = m => m.stats.total ? `${m.stats.done} of ${m.stats.total} done` : m.rest ? 'Rest day, all nice to have' : 'Nothing scheduled';
   const isMain = s => s.kind === 'routine';
+  const isDue = s => s.kind === 'due';
   const isExtra = s => s.kind === 'goal' || s.kind === 'bonus';
   const left = s => s.rows.filter(r => !r.done);
 
@@ -75,33 +76,25 @@ export function createLayouts(ctx){
     const alone = !m.sections.some(isMain);
     return m.sections.filter(isExtra).map(s => fold(s.id, alone, `${partIcon(s)} ${esc(s.name)}`, esc(s.right), list(s.rows, m, o))).join('');
   }
-  function completed(m, o, filter = () => true){
-    const rows = m.sections.filter(s => !isExtra(s)).flatMap(s => s.rows.filter(r => r.done && filter(r)));
+  function completed(m, o, only = s => !isExtra(s)){
+    const rows = m.sections.filter(only).flatMap(s => s.rows.filter(r => r.done));
     return rows.length ? fold('done', false, `${icon('check')} Completed`, rows.length, list(rows, m, o), 'drawer') : '';
-  }
-  const partNow = m => ui.part !== 'auto' && (ui.part === 'all' || m.sections.some(s => isMain(s) && s.id === ui.part)) ? ui.part : m.next || 'all';
-  function picker(m, only = () => true, label = 'Routine'){
-    const now = partNow(m), secs = m.sections.filter(s => isMain(s) && only(s));
-    const opts = secs.map(s => `<option value="${esc(s.id)}"${s.id === now ? ' selected' : ''}>${esc(s.name)} ${s.done}/${s.rows.length}</option>`);
-    const lost = now !== 'all' && !secs.some(s => s.id === now);
-    return `<label class="pick${lost ? '' : ' on'}"><span class="vh">${label}</span><select data-lay="part">${lost ? `<option value="" selected disabled>More</option>` : ''}${opts.join('')}<option value="all"${now === 'all' ? ' selected' : ''}>All routines</option></select>${icon('down')}</label>`;
   }
   // open habits that must not wait behind the routine you are in: the ones without a time, and what earlier routines left
   function alsoOpen(m){
     const main = m.sections.filter(isMain), at = main.findIndex(s => s.id === m.next);
     return main.filter((s, i) => s.id !== m.next && left(s).length && (s.id === 'anytime' || i < at));
   }
-  // the chosen routine's open habits (or every routine's)
-  function upNext(m, o, filter = () => true){
-    const now = partNow(m), secs = m.sections.filter(s => isMain(s) && (now === 'all' || s.id === now));
-    if (!secs.length) return '';
-    const also = ui.part === 'auto' && now !== 'all' ? alsoOpen(m) : [];       // a routine picked by hand shows only itself
-    const shown = [...secs, ...also].map(s => ({s, rows: left(s).filter(filter)})).filter(x => x.rows.length);
-    if (!shown.length){
-      const all = m.stats.total && m.stats.done === m.stats.total;
-      return `<div class="card alldone">${icon('check')}<span><b>${all ? 'Everything is done' : `${now === 'all' ? 'Nothing left here' : esc(secs[0].name) + ' is done'}`}</b><small>${all ? 'All rings closed.' : 'Pick another routine to see what is left.'}</small></span></div>`;
-    }
-    return shown.map(({s, rows}) => `${now === 'all' || also.includes(s) ? `<h3 class="subh">${partIcon(s)} ${esc(s.name)} <small>${s.done}/${s.rows.length}</small></h3>` : ''}${list(rows, m, o)}`).join('');
+  // every part of the day in order, each one tap away. Open by itself: the one you are in and whatever is left over
+  // (alsoOpen). A finished one folds; its own key means an earlier tap on it can't keep it open.
+  function parts(m, o, filter = () => true){
+    const also = alsoOpen(m), all = m.stats.total && m.stats.done === m.stats.total;
+    return (all ? `<div class="card alldone">${icon('check')}<span><b>Everything is done</b><small>All rings closed. Tap a part of the day to see it.</small></span></div>` : '')
+      + m.sections.filter(isMain).map(s => ({s, rows: s.rows.filter(filter)})).filter(x => x.rows.length).map(({s, rows}) => {
+        const rest = rows.filter(r => !r.done), full = !rest.length, now = s.id === m.next;
+        return fold(s.id + (full ? '-done' : '') + (ui.cat ? '@' + ui.cat : ''), !full && (now || also.includes(s) || !!ui.cat), `${partIcon(s)} ${esc(s.name)}`,
+          `${rows.length - rest.length}/${rows.length}${full ? `<i class="ok">${TICK}</i>` : ''}`, list([...rest, ...rows.filter(r => r.done)], m, o), 'part' + (now ? ' now' : '') + (full ? ' full' : ''));
+      }).join('');
   }
   const empty = m => m.sections.length ? '' : `<div class="card empty">Nothing scheduled for this day.<br>Tap <b>+</b> or ask your AI to add habits.</div>`;
 
@@ -131,15 +124,13 @@ export function createLayouts(ctx){
   const VIEWS = {
     bento: {
       summary: m => ({side: `<b class="hd">Habits</b><span class="of">${doneText(m)}</span>`, mid: L.look.tiles.map(tile).join('')}),
-      groups: m => dueBlock(m) + (m.sections.some(isMain) ? `<section class="group">${head('Up next', picker(m))}${upNext(m)}</section>` : '') + extras(m) + completed(m) + empty(m),
+      groups: m => dueBlock(m) + parts(m) + extras(m) + completed(m, {}, isDue) + empty(m),
     },
     pulse: {
       summary: m => { const t = measure('steps'); return {side: big(m), center: t.big === '–' ? '' : `${icon('steps')}<b>${t.big}</b><span>${t.small}</span>`}; },
       groups: m => {
-        const f = r => !ui.cat || r.cat.id === ui.cat, now = partNow(m), s = m.sections.find(x => x.id === now);
-        const name = ui.cat && ctx.cat(ui.cat).name;
-        return dueBlock(m) + (m.sections.some(isMain) ? `<section class="group">${head(s ? `${partIcon(s)} ${esc(s.name)}` : 'All routines', picker(m))}
-          ${ui.cat ? `<button type="button" class="chipx" data-lay="cat" data-v="">Only ${esc(name)} <span aria-hidden="true">✕</span><span class="vh">: show every category</span></button>` : ''}${upNext(m, {}, f)}</section>` : '') + extras(m) + completed(m, {}, f) + empty(m);
+        const f = r => !ui.cat || r.cat.id === ui.cat, name = ui.cat && ctx.cat(ui.cat).name;
+        return dueBlock(m) + (ui.cat ? `<button type="button" class="chipx" data-lay="cat" data-v="">Only ${esc(name)} <span aria-hidden="true">✕</span><span class="vh">: show every category</span></button>` : '') + parts(m, {}, f) + extras(m) + completed(m, {}, isDue) + empty(m);
       },
     },
     zen: {
@@ -173,9 +164,8 @@ export function createLayouts(ctx){
     aura: {
       summary: m => { const t = measure('steps'); return {side: big(m), mid: `<button type="button" class="stepbox" data-goto="log">${icon('steps')}<b>${t.big}</b><small>${t.big === '–' ? 'No steps yet' : 'Steps'}</small></button>`}; },
       groups: m => {
-        const now = partNow(m), main = m.sections.filter(isMain), first = main.filter(s => ['morning', 'afternoon', 'evening'].includes(s.id)), o = {art: true};
-        const seg = main.length ? `<div class="routines"><div class="rseg" role="group" aria-label="Routine">${first.map(s => `<button type="button" data-lay="part" data-v="${s.id}" aria-pressed="${s.id === now}">${left(s).length ? '' : icon('check')}${esc(s.name)}</button>`).join('')}</div>${picker(m, s => !first.includes(s), 'More routines')}</div>` : '';
-        return seg + dueBlock(m, o) + (main.length ? `<section class="group pastel">${upNext(m, o)}</section>` : '') + `<div class="pastel">${extras(m, o)}${completed(m, o)}</div>` + empty(m);
+        const o = {art: true};
+        return dueBlock(m, o) + `<div class="pastel">${parts(m, o)}${extras(m, o)}${completed(m, o, isDue)}</div>` + empty(m);
       },
     },
     mono: {
@@ -214,7 +204,7 @@ export function createLayouts(ctx){
     put('#todayTop', v.top || ''); put('#ringSide', v.side || ''); put('#ringCenter', v.center || ''); put('#todayMid', v.mid || '');
   }
   function today(m){
-    if (ui.day !== m.sel) Object.assign(ui, {day: m.sel, part: 'auto', cat: null, show: 'left', open: {}});
+    if (ui.day !== m.sel) Object.assign(ui, {day: m.sel, cat: null, show: 'left', open: {}});
     if (ui.cat && !m.stats.by[ui.cat]) ui.cat = null;
     summary(m);
     keepFocus($('#groups'), () => { $('#groups').innerHTML = VIEWS[L.look.layout].groups(m); });
@@ -233,10 +223,9 @@ export function createLayouts(ctx){
     const b = e.target.closest('button[data-lay]'); if (!b) return false;
     const v = b.dataset.v;
     if (b.dataset.lay === 'rings') openRings();
-    else { if (b.dataset.lay === 'part') ui.part = v; if (b.dataset.lay === 'show') ui.show = v; if (b.dataset.lay === 'cat') ui.cat = v && v !== ui.cat ? v : null; ctx.repaint(); }
+    else { if (b.dataset.lay === 'show') ui.show = v; if (b.dataset.lay === 'cat') ui.cat = v && v !== ui.cat ? v : null; ctx.repaint(); }
     return true;
   }
-  $('#view-today').addEventListener('change', e => { if (e.target.dataset.lay === 'part'){ ui.part = e.target.value; ctx.repaint(); } });
 
   /* ---------- header and tab bar: same buttons, Phosphor icons ---------- */
   const ICON_OF = {'#syncBtn': 'sync', '#chatBtn': 'sparkle', '#addBtn': 'plus', '#lookBtn': 'sliders'};

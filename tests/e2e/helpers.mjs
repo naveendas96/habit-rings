@@ -59,12 +59,10 @@ export const synced = extra => ({'ht.gh': {repo: REPO, token: TOKEN}, 'ht.syncRe
 export const toastText = page => page.locator('#toast').textContent();
 
 /* Today in any layout. Classic lists every row; the others fold finished rows and other routines away, so the shared
-   tests keep everything unfolded: every <details> open, "All routines", Mono's "All". */
+   tests keep everything unfolded: every <details> open, Mono's "All". */
 export const unfold = page => page.addInitScript(() => {
   const open = () => {
     document.querySelectorAll('#groups details:not([open])').forEach(d => { d.open = true; });
-    const pick = document.querySelector('#groups select[data-lay=part]');
-    if (pick && pick.value !== 'all'){ pick.value = 'all'; pick.dispatchEvent(new Event('change', {bubbles: true})); }
     document.querySelector('#groups [data-lay=show][data-v=all][aria-pressed=false]')?.click();
   };
   document.addEventListener('DOMContentLoaded', () => { new MutationObserver(open).observe(document.getElementById('groups'), {childList: true}); open(); });
