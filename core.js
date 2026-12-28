@@ -159,15 +159,20 @@ export const active = (h, k) => { h = habitOn(h, k); return !(h.start && k < h.s
 // nice-to-have habits (bonus: true): never missed, never in the rings; each tick earns points (default 1 ⭐)
 export const isBonus = h => !!h.bonus;
 export const bonusPoints = h => h.points > 0 ? h.points : 1;
-/* ---------- Sunday ----------
-   Sunday is a rest day: every habit is nice to have. It never counts toward the daily rings, %,
+/* ---------- Sundays and holidays ----------
+   Sunday is a rest day, and so is a day marked as a holiday: every habit is nice to have. It never counts toward the daily rings, %,
    stats or reminders, never adds to a streak and never breaks one; a tick earns bonus points. */
-export const restDay = k => parseKey(k).getDay() === 0;
-// is it on the habit's own schedule on day k (Sundays included)? Food from ticked habits uses this.
+// Holidays live in habits.json: settings.holidays {"2026-12-25": true} (false = taken back). Call useHolidays(settings)
+// before asking about days; daySummary and remindersFor do it themselves.
+let holidays = {};
+export const useHolidays = settings => { const x = settings?.holidays; holidays = x && typeof x === 'object' && !Array.isArray(x) ? x : {}; };
+export const isHoliday = k => Object.hasOwn(holidays, k) && holidays[k] === true;
+export const restDay = k => parseKey(k).getDay() === 0 || isHoliday(k);
+// is it on the habit's own schedule on day k (Sundays and holidays included)? Food from ticked habits uses this.
 export const plannedOn = (h, k) => { h = habitOn(h, k); return !isBonus(h) && onDay(h, k); };
 // does it count toward the daily rings on day k?
 export const scheduled = (h, k) => plannedOn(h, k) && !restDay(k);
-// is it on offer as nice to have on day k? (bonus habits, and every habit on a Sunday)
+// is it on offer as nice to have on day k? (bonus habits, and every habit on a rest day)
 export const bonusOn = (h, k) => { h = habitOn(h, k); return onDay(h, k) && (isBonus(h) || restDay(k)); };
 
 /* ---------- streaks ---------- */
@@ -215,7 +220,7 @@ export function restoreLedger(days, used, rules){
     .sort((a, b) => a.date.localeCompare(b.date));
   return {earned, spent, left: earned.length - spent.length};
 }
-// the most recent missed (due, not Sunday, not ticked, not restored) day before k that a restore could fix
+// the most recent missed (due, not a rest day, not ticked, not restored) day before k that a restore could fix
 export function lastMissed(h, k, isDone, today = k){
   for (let d = addDays(k, -1), i = 0; i < 60; i++, d = addDays(d, -1)){
     if (h.start && d < h.start) return null;
@@ -271,6 +276,7 @@ export function repeatLabel(h){
 /* ---------- one-day summary (widgets, native app) ---------- */
 // checks: { "YYYY-MM-DD": [habit ids] }   nowHHMM: "07:45" (to pick the next routine)   snoozes: see partOn
 export function daySummary(data, checks, k, nowHHMM = '00:00', snoozes = {}){
+  useHolidays(data.settings);
   const habits = (data.habits || []).filter(h => h.name).map(h => habitOn(h, k));    // as they were on day k
   const cats = data.categories || [];
   const catOf = id => cats.find(c => c.id === id) || {id:'other', name:'Other', icon:'•', color:'#8e8e93'};
@@ -312,6 +318,7 @@ export function daySummary(data, checks, k, nowHHMM = '00:00', snoozes = {}){
 export const TASK_NUDGES = ['morning', 'afternoon', 'evening'];
 export function remindersFor(data, k, done = (h, due) => (h.done || []).includes(due), snoozes = {}){
   const s = data.settings || {}, out = [], open = [];
+  useHolidays(s);
   const habits = (data.habits || []).filter(h => h.name).map(h => habitOn(h, k));
   const slots = (s.taskNudges || TASK_NUDGES).map(id => routines(s).find(r => r.id === id)?.time).filter(Boolean);
   for (const r of routines(s)){

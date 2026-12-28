@@ -180,7 +180,7 @@ function barImage(frac, color, width, height = 6){
   return ctx.getImage();
 }
 const stars = () => S.bonus?.points ? ` · +${S.bonus.points} ⭐` : '';
-const nextText = () => S.next ? `${S.next.icon} ${S.next.name} · ${S.next.left} left` : S.total ? 'All done 🎉' : core.restDay && core.restDay(today) ? 'Sunday · rest day ⭐' : 'Nothing today';
+const nextText = () => S.next ? `${S.next.icon} ${S.next.name} · ${S.next.left} left` : S.total ? 'All done 🎉' : core.restDay && core.restDay(today) ? core.isHoliday?.(today) ? 'Holiday · rest day 🏖️' : 'Sunday · rest day ⭐' : 'Nothing today';
 const label = (stack, s) => line(stack, s.toUpperCase(), 10, MUTED, 'semibold');
 
 // weight and workout, only when they are tracked at all

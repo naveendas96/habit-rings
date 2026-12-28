@@ -122,16 +122,16 @@ is in all of them. The descriptions below are of Classic. See [APPEARANCE.md](AP
 - Each category ring uses the same formula within the category.
 - Routine times are 06:30, 13:00, 18:30 and 21:30 by default and can be changed.
 
-### 3.3 Sundays are rest days
-On a Sunday every habit is nice to have:
+### 3.3 Sundays and holidays are rest days
+On a Sunday, or a day marked with the **Holiday** switch on Today (past and coming days too), every habit is nice to have:
 - not in the rings, the %, stats or reminders;
 - never adds to a streak and never breaks one;
 - ticks earn brownie points.
 
-Food from habits still follows the habit's own schedule on Sundays.
+Food from habits still follows the habit's own schedule on rest days.
 
 ### 3.4 Streaks and streak restores
-- **Streak** = days in a row the habit was done, counting only days it was scheduled (Sundays skipped). Today being
+- **Streak** = days in a row the habit was done, counting only days it was scheduled (Sundays and holidays skipped). Today being
   unticked doesn't break it, because the day isn't over.
 - **Earn a restore** on any day a rule is met from that day's Apple Health numbers. Defaults: **15,000 steps** or
   **5 km cycling**. Rules can be configured, and every number in a rule must be reached.

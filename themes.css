@@ -234,7 +234,7 @@ html[data-ui][data-layout=mono]:not([data-palette=original]){--mark:var(--accent
 /* ---------- Journey ---------- */
 [data-layout=journey][data-ui] #view-today{display:flex;flex-direction:column;position:relative}
 [data-layout=journey][data-ui] #syncBanner:not(:empty){position:relative}
-[data-layout=journey][data-ui] #todayHero{order:3}[data-layout=journey][data-ui] .hint{order:4}
+[data-layout=journey][data-ui] :is(#todayHero,#holiday){order:3}[data-layout=journey][data-ui] .hint{order:4}
 .scene{height:168px;position:relative;z-index:-1}
 .scene::before,.scene img{content:"";position:absolute;left:50%;transform:translateX(-50%);width:100vw;bottom:-40px;height:540px}
 .scene::before{background:linear-gradient(#59366f,#b05a72 60%,#f0986c)}

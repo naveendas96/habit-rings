@@ -85,6 +85,8 @@ Never copy `habits.json` into the public repo, and never print `settings.calenda
     "taskNudges": ["morning", "afternoon", "evening"],  // open recurring tasks nudge at these routine times
     "taskTime": "09:00",         // time of recurring-task alerts in the calendar feed
     "routines": { "morning": { "time": "06:30", "remind": true } }  // also afternoon, evening, night
+    // HOLIDAYS (optional): days that work like a Sunday (streaks, %, reminders skip them). false = taken back
+    "holidays": { "2026-12-25": true },
     // STREAK RESTORES (optional): earn 1 a day by meeting ANY rule (every number in a rule must be reached,
     // from that day's Apple Health numbers in log.json); default = 15k steps or 5 km cycling. Fields:
     // steps, cyclingKm, distanceKm, activeKcal, exerciseMin. Add more rules when the user asks.
