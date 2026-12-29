@@ -61,8 +61,8 @@ is in all of them. The descriptions below are of Classic. See [APPEARANCE.md](AP
   in the app (a photo of something MyFitnessPal doesn't have). Habit food (ticked shakes, supplements) doesn't count
   that day, since it is logged in MyFitnessPal too.
 - The MyFitnessPal card lists each food by name (meal, portion, kcal, protein, carbs, fat) once MyFitnessPal is
-  turned on: run Habit Rings Health in Scriptable and sign in to MyFitnessPal there. Each food sync then reads the
-  MyFitnessPal diary page for today and yesterday. Without it, the card lists the day meal by meal (time and numbers),
+  turned on: run Habit Rings Health in Scriptable and sign in to MyFitnessPal there. Each sync then reads the
+  MyFitnessPal diary page for today, yesterday and days missed since the last read (at most a week). Without it, the card lists the day meal by meal (time and numbers),
   because MyFitnessPal sends Apple Health numbers only.
 - A **14-day calorie chart**, a **body-weight chart** with a 7-day average, and body fat and lean mass from a smart scale.
 - **Progress:** trend (kg/week), plateau and too-fast-loss alerts, and the week's logging, protein, steps and
@@ -173,7 +173,7 @@ while on target suggests more steps (if calories are already ≤ 1,900) or 150 k
 |---|---|---|
 | Apple Health (steps, energy, exercise, resting heart rate, distance, cycling) | "Habit Rings Sync" iPhone Shortcut → Scriptable script, run when a chosen app is opened (at most every 30 min) | `days[date].health` for the last 3 days |
 | MyFitnessPal (kcal, protein, carbs, fat) | same, through Apple Health | `days[date].nutrition` for the last 7 days |
-| MyFitnessPal food names (optional) | same run reads the MyFitnessPal diary page, after a one-time sign-in in Scriptable | `days[date].mfp.items` for today and yesterday |
+| MyFitnessPal food names (optional) | every sync reads the MyFitnessPal diary page, also when Apple Health has no food, after a one-time sign-in in Scriptable | `days[date].mfp.items` for today, yesterday and missed days (at most a week) |
 | Smart scale (weight, body fat %, lean mass, BMI) | same, through Apple Health | `weight.json` on the weigh-in's own date |
 | Trainerize (workouts, weigh-ins) | Scriptable script, nightly automation | `days[date].workout` + `session`, `weight.json` |
 

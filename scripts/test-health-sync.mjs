@@ -26,7 +26,7 @@ async function run(param, files, local = {}, opt = {}){
     }
   }
   const g = {
-    Request, config: {runsInApp: !!opt.inApp}, WebView: opt.WebView, SITE: 'https://naveendas96.github.io/habit-rings/',
+    Request, config: {runsInApp: !!opt.inApp}, WebView: opt.WebView, Timer: opt.Timer || {schedule: () => ({invalidate(){}})}, SITE: 'https://naveendas96.github.io/habit-rings/',
     FileManager: {local: () => ({documentsDirectory: () => '/docs', joinPath: (a, b) => a + '/' + b,
       fileExists: f => f in local, readString: f => local[f], writeString: (f, v) => { local[f] = v; }})},
     args: {shortcutParameter: param, plainTexts: []},
@@ -182,4 +182,44 @@ assert.equal(r.files['weight.json'].entries.length, 2);
   assert.equal(r.files['status.json'].health.ok, true); assert.equal(r.files['status.json'].food, undefined); assert.deepEqual(r.files['status.json'].trainerize, st.trainerize);
   r = await run({kcal: `${Y}=900`}, {'habits.json': habits, 'log.json': {days: {}}});
   assert.equal(r.files['status.json'].food.kcal, 0, 'nothing logged today'); }
+// 16. the diary is read on the activity run, so it arrives even when Apple Health has no food (the shortcut then stops
+//     before its food step); days missed since the last read are caught up, at most a week
+{ const back = n => { const x = new Date(); x.setDate(x.getDate() - n); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
+  const td = t => ({textContent: t, querySelector: () => null});
+  const row = (cells, className) => ({className, querySelectorAll: () => cells, querySelector: () => cells[0], nextElementSibling: null});
+  const eaten = {[TODAY]: 300, [back(4)]: 500, [back(9)]: 700}; let asked = [], mode = 'ok', broken = [];
+  class WebView { async loadURL(u){ this.date = new URL(u).searchParams.get('date'); asked.push(this.date);
+      if (mode === 'hang' || broken.includes(this.date)) return new Promise(() => {}); }
+    async evaluateJavaScript(js){ const h = row([td('Lunch'), td('Calories'), td('Protein g')], 'meal_header'), end = row([td('Add Food')], 'bottom');
+      const f = eaten[this.date] ? row([td('Test food, 1 bowl'), td(String(eaten[this.date])), td('20')], 'food') : null;
+      h.nextElementSibling = f || end; if (f) f.nextElementSibling = end;
+      return new Function('document', 'location', 'return ' + js)({querySelectorAll: () => mode === 'out' ? [] : [h]}, {href: 'x'}); } }
+  const Timer = {schedule: (ms, again, fn) => { const t = setTimeout(fn, 5); return {invalidate: () => clearTimeout(t)}; }};
+  const opt = () => ({WebView, Timer, keys: ['habit-rings-mfp']}), local = {};
+  const start = () => ({'habits.json': habits, 'log.json': {days: {[back(4)]: {nutrition: {kcal: 1, source: 'other'}}}}});
+  r = await run({steps: 4000}, start(), local, opt());
+  let days = r.files['log.json'].days;
+  assert.equal(days[TODAY].health.steps, 4000); assert.equal(days[TODAY].mfp.items[0].name, 'Test food');
+  assert.equal(days[back(4)].mfp.items[0].kcal, 500, 'a missed day is caught up'); assert.equal(days[back(4)].nutrition.kcal, 1, 'other data stays');
+  assert.equal(asked.length, 7); assert.ok(!asked.includes(back(9)));
+  assert.equal(r.files['status.json'].health.ok, true);
+  assert.deepEqual((({at, ...x}) => x)(r.files['status.json'].food), {ok: true, kcal: 300, diary: 'read', items: 1});
+  asked = []; await run({steps: 4100}, start(), local, opt());
+  assert.deepEqual([...asked].sort(), [back(1), TODAY], 'up to date: only today and yesterday');
+  // one slow page: the days already read are saved, and the missed one is tried again next time
+  { const l2 = {}; broken = [back(6)]; r = await run({steps: 4000}, start(), l2, opt());
+    assert.equal(r.files['log.json'].days[TODAY].mfp.items.length, 1); assert.equal(r.files['log.json'].days[back(4)].mfp.items.length, 1);
+    broken = []; asked = []; await run({steps: 4000}, start(), l2, opt()); assert.ok(asked.includes(back(6))); }
+  // the food run reads two days only, so it must not count as having caught up
+  { const l3 = {}; await run({kcal: `${TODAY}=300`}, start(), l3, opt()); asked = [];
+    await run({steps: 4000}, start(), l3, opt()); assert.equal(asked.length, 7); }
+  // a diary that never opens or is signed out: activity is saved and the app is told why
+  mode = 'hang'; r = await run({steps: 4000}, start(), {}, opt());
+  assert.equal(r.files['log.json'].days[TODAY].health.steps, 4000); assert.equal(r.files['log.json'].days[TODAY].mfp, undefined);
+  assert.equal(r.files['status.json'].health.ok, true); assert.equal(r.files['status.json'].food.ok, false); assert.match(r.files['status.json'].food.note, /did not open/);
+  mode = 'out'; r = await run({steps: 4000}, start(), {}, opt());
+  assert.equal(r.files['status.json'].food.diary, 'signed-out'); assert.match(r.output, /4,000 steps/);
+  // not turned on: never opened
+  mode = 'ok'; asked = []; r = await run({steps: 4000}, start(), {}, {WebView, Timer});
+  assert.equal(asked.length, 0); assert.equal(r.files['status.json'].food, undefined); }
 console.log('health-sync (Scriptable) tests passed');
