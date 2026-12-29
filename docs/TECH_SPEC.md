@@ -195,8 +195,10 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
   - `{check: 1, input: 'force'}` skips the cooldown: the shortcut takes text input ("Receive Text"), which the app's
     ⟳ button sends;
   - MyFitnessPal diary (opt-in, Keychain `habit-rings-mfp`): opened in Scriptable with no input, the script shows a
-    WebView to sign in to myfitnesspal.com (the session stays in the WebView; no password is stored). On each food
-    run it loads `/food/diary?date=` for today and yesterday in a hidden WebView, parses `tr.meal_header` tables
+    WebView to sign in to myfitnesspal.com (the session stays in the WebView; no password is stored). The
+    activity run (so also when Health has no food and the shortcut stops before its food step) loads
+    `/food/diary?date=` in a hidden WebView for today, yesterday and days since the last complete read (at most 7,
+    newest first, 15 s per page, no new page after 30 s); the food run reads today, yesterday and changed days. It parses `tr.meal_header` tables
     (`mfpPage`, `mfpItems`) and writes `days[date].mfp = {items, updated}` when changed. Errors never fail the sync;
     "0 items" reports the columns and rows it saw.
 - **⟳ Sync button (`sync.js`, `syncShortcutsURL`)** on iOS opens

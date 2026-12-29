@@ -3,6 +3,12 @@
 Versions are MAJOR.MINOR.PATCH: PATCH = fixes only, MINOR = something new, MAJOR = saved data changes shape.
 The version is shown at the bottom of Settings.
 
+## 1.2.1 (2026-12-29)
+### Fixed
+- MyFitnessPal: the diary is read on every sync, even when Apple Health has no food. Before, the sync then stopped
+  without reading it. Days missed since the last read are caught up, at most a week.
+- ⟳ says so when the MyFitnessPal diary did not open, instead of "Nothing logged for today there".
+
 ## 1.2.0 (2026-12-28)
 ### New
 - Holiday switch on Today: that day works like a Sunday. Streaks, the %, stats and reminders skip it; ticks still earn ⭐.

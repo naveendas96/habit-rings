@@ -11,8 +11,9 @@
 // Saves to the private data repo: days[date].health and days[date].nutrition in log.json, weigh-ins in weight.json, and
 // ticks habits that have a "health" goal in habits.json (e.g. "health": {"steps": 10000}) once a day's numbers reach it.
 // MyFitnessPal food names (optional): Apple Health only gets each meal's numbers, so with MyFitnessPal turned on (run this
-// script once in Scriptable and sign in there) the food run also reads your MyFitnessPal diary page for today and
-// yesterday (and any other day whose food just changed) → days[date].mfp = {items: [{meal, name, portion, kcal, protein, carbs, fat}], updated}.
+// script once in Scriptable and sign in there) the activity run also reads your MyFitnessPal diary page for today,
+// yesterday and the days missed since the last read (at most a week), even when Apple Health has no food; the food run
+// reads it again for the days whose food just changed → days[date].mfp = {items: [{meal, name, portion, kcal, protein, carbs, fat}], updated}.
 const SITE_URL = typeof SITE === 'string' && SITE ? SITE : 'https://naveendas96.github.io/habit-rings/';
 const DATA_REPO = (() => { const m = SITE_URL.match(/^https:\/\/([^.]+)\.github\.io\/([^/]+)/i); return m ? `${m[1]}/${m[2]}-data` : 'naveendas96/habit-rings-data'; })();
 const TOKEN_KEY = 'habit-rings-token';
@@ -38,6 +39,8 @@ const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 const fm = FileManager.local();
 // when a sync last reached the data repo; a sync that fails never starts the cooldown
 const lastRunFile = fm.joinPath(fm.documentsDirectory(), 'habit-rings-health-last-sync.txt');
+// the day the MyFitnessPal diary was last read completely
+const lastDiaryFile = fm.joinPath(fm.documentsDirectory(), 'habit-rings-mfp-last-read.txt');
 
 // The Shortcut may send a Dictionary, JSON text, or plain text like "steps: 10234, activeKcal: 620"
 let p = args.shortcutParameter;
@@ -194,14 +197,24 @@ function mfpItems(page){
   return out;
 }
 const mfpRead = async (wv, date) => { await wv.loadURL(`${MFP_DIARY}?date=${date}`); return JSON.parse(await wv.evaluateJavaScript(`(${mfpPage})()`)); };
-// read the diary for these dates and save what changed → {saved: [dates], items: count} or {signedIn: false}
+// a page that never finishes loading must not hold up the rest of the shortcut
+function within(ms, work){
+  let timer;
+  const late = new Promise((_, no) => { timer = Timer.schedule(ms, false, () => no(new Error('the diary did not open in time'))); });
+  return Promise.race([work, late]).finally(() => timer.invalidate());
+}
+// read the diary for these dates (newest first) and save what changed
+// → {saved: [dates], items: count, all: every date was read} or {signedIn: false}
 async function mfpSync(dates, wv = new WebView()){
-  const byDate = {}; let lastDebug = null;
-  for (const date of dates) {
-    const page = await mfpRead(wv, date);
+  const byDate = {}, until = Date.now() + 30e3; let lastDebug = null, all = true;
+  for (const date of [...dates].sort().reverse()) {
+    if (Date.now() > until) { all = false; break; }
+    let page;
+    try { page = await within(15e3, mfpRead(wv, date)); }
+    catch (e) { if (!Object.keys(byDate).length) throw e; all = false; break; }   // keep the days already read
     if (!page.signedIn) return {signedIn: false};
     byDate[date] = mfpItems(page);
-    if (date === dates.at(-1)) lastDebug = page.debug;
+    lastDebug ??= page.debug;
   }
   let saved = [];
   await apply('log.json', d => {
@@ -213,11 +226,11 @@ async function mfpSync(dates, wv = new WebView()){
       d.days[date] = {...(day || {}), mfp: {items, updated: stamp}}; saved.push(date);
     }
     return saved.length ? d : false;
-  }, `MyFitnessPal diary: ${Object.keys(byDate).join(', ')}`);
+  }, `MyFitnessPal diary: ${Object.keys(byDate).sort().join(', ')}`);
   const items = Object.values(byDate).reduce((s, x) => s + x.length, 0);
   // nothing read although the diary opened: say what the page looked like, so the reader can be fixed
   const why = !items && lastDebug ? ` (page: ${lastDebug.heads} meals, columns ${lastDebug.cols.join('/')}, rows ${lastDebug.rows.join(' ; ') || 'none'})` : '';
-  return {signedIn: true, saved, items, why, today: (byDate[today] || []).length};
+  return {signedIn: true, saved, items, why, all, today: (byDate[today] || []).length, todayKcal: (byDate[today] || []).reduce((s, x) => s + x.kcal, 0)};
 }
 const ymdOf = x => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
 const daysBack = n => Array.from({length: n}, (_, i) => { const x = new Date(); x.setDate(x.getDate() - (n - 1 - i)); return ymdOf(x); });
@@ -246,8 +259,8 @@ if (setup) {
 
 // what this run read, for the app's sync panel: status.json {health|food|scale: {at, ok, ...}}. Never fails the sync.
 const sent = {health: Object.keys(health).length > 0, food: MACROS.some(m => p[m] != null || p[m + '7'] != null), scale: p.weight != null};
-async function saveStatus(ok, extra = {}){
-  const which = Object.keys(sent).filter(k => sent[k]); if (!which.length) return;
+async function saveStatus(ok, extra = {}, which = Object.keys(sent).filter(k => sent[k])){
+  if (!which.length) return;
   const at = new Date().toISOString();
   try { await apply('status.json', d => { d = d || {}; for (const k of which) d[k] = {at, ok, ...(extra[k] || {})}; return d; }, `Status: ${which.join(', ')} ${ok ? 'checked' : 'failed'}`); } catch (e) {}
 }
@@ -359,18 +372,28 @@ try {
     const won = rules.find(r => nums(r).length && nums(r).every(([f, v]) => ((dayHealth[today] || health[today])[f] ?? -1) >= v));
     if (won) parts.push(`♻️ streak restore earned (${won.name || 'extra effort'})`);
   }
-  // MyFitnessPal food names on the food run (never fails the Health sync)
-  if (Object.keys(nutrition).length && Keychain.contains(MFP_KEY)) {
+  // MyFitnessPal food names (never fails the Health sync)
+  const readDiary = async (dates, catchUp = false) => {
     try {
-      const r = await mfpSync([...new Set([...foodChanged, ...daysBack(2)])].sort());
-      foodInfo.diary = r.signedIn ? 'read' : 'signed-out'; if (r.signedIn) foodInfo.items = r.today;
-      if (!r.signedIn) parts.push('MyFitnessPal signed out: run Habit Rings Health in Scriptable to sign in again');
-      else { changed.push(...r.saved); parts.push(`${r.items} MyFitnessPal item${r.items === 1 ? '' : 's'}${r.why}`); }
-    } catch (e) { foodInfo.diary = 'failed'; parts.push('MyFitnessPal items: ' + e.message); }
-  }
+      const r = await mfpSync(dates);
+      foodInfo.diary = r.signedIn ? 'read' : 'signed-out';
+      if (!r.signedIn) { parts.push('MyFitnessPal signed out: run Habit Rings Health in Scriptable to sign in again'); return; }
+      foodInfo.items = r.today; foodInfo.kcal = nutrition[today]?.kcal || r.todayKcal;
+      if (catchUp && r.all) fm.writeString(lastDiaryFile, today);
+      changed.push(...r.saved); parts.push(`${r.items} MyFitnessPal item${r.items === 1 ? '' : 's'}${r.why}`);
+    } catch (e) { Object.assign(foodInfo, {ok: false, diary: 'failed', note: 'the MyFitnessPal diary did not open'}); parts.push('MyFitnessPal items: ' + e.message); }
+  };
+  const diaryOn = Keychain.contains(MFP_KEY), hasFood = Object.keys(nutrition).length > 0;
+  if (diaryOn && hasFood) await readDiary([...new Set([...foodChanged, ...daysBack(2)])]);
   await saveStatus(true, {food: {kcal: nutrition[today]?.kcal || 0, ...foodInfo}});
-  const days = [...new Set([...changed, ...newWeigh])].length;
   fm.writeString(lastRunFile, String(Date.now()));   // reached the data repo: start the 30-minute cooldown
+  // on the activity run, after its own numbers are safe: when Apple Health has no food the shortcut stops before its food step
+  if (diaryOn && !hasFood && sent.health) {
+    const last = fm.fileExists(lastDiaryFile) ? fm.readString(lastDiaryFile).trim() : '';
+    await readDiary(daysBack(7).filter(d => d >= last || daysBack(2).includes(d)), true);
+    await saveStatus(true, {food: {kcal: 0, ...foodInfo}}, ['food']);
+  }
+  const days = [...new Set([...changed, ...newWeigh])].length;
   await out(`${days ? `Saved ${days} day${days > 1 ? 's' : ''}` : 'Up to date'}${parts.length ? ': ' + parts.join(' · ') : ''}${ticked ? ` · ticked ${ticked} habit${ticked > 1 ? 's' : ''} ✓` : ''}`);
 } catch (e) {
   await saveStatus(false);
