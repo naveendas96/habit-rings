@@ -455,6 +455,10 @@ export function aiPrompt(desc = '', ctx = {}){
     '{"source":"photo or text","confidence":"high|medium|low","note":"what you assumed","items":[{"name":"Dal","grams":150,"portion":"1 katori","kcal":0,"protein":0,"carbs":0,"fat":0}]}'
   ].filter(Boolean).join('\n');
 }
+// first message of a chat kept for food photos: after it, a photo alone is enough
+export function photoChatIntro(){
+  return 'In this chat I will only send photos of my meals. Answer every photo the same way.\n' + aiPrompt('', {ask: false, photo: true});
+}
 // pull the first JSON object/array out of an AI reply (code fences, smart quotes, trailing commas tolerated)
 export function extractJSON(text){
   const s = String(text || '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'");

@@ -110,22 +110,62 @@ const slowShare = () => {
   navigator.clipboard.writeText = t => new Promise(r => setTimeout(() => { window.__copied = t; r(); }, 100));
   navigator.share = async d => { window.__shares.push({files: d.files.map(f => f.name), text: d.text, copied: window.__copied}); };
 };
-test('after a photo every AI button sends the photo, with the question already copied', async ({page}) => {
+// the photo copy, as Safari does it: the promise inside the ClipboardItem is awaited; `ok` false = refused
+const photoCopy = ok => {
+  window.ClipboardItem = class { constructor(o){ this.o = o; } };
+  navigator.clipboard.write = async ([item]) => { if (!ok) throw new DOMException('x', 'NotAllowedError'); const b = await item.o['image/png']; window.__photo = {type: b.type, size: b.size}; };
+};
+test('after a photo Claude and ChatGPT open at once with the photo copied, no share list', async ({page}) => {
   await open(page, {standalone: true});
-  await page.evaluate(slowShare);
+  await page.evaluate(slowShare); await page.evaluate(photoCopy, true);
   await page.setInputFiles('#aiFile', photo);
-  for (const [i, ai] of ['claude', 'chatgpt', 'gemini', 'google'].entries()){
+  for (const [i, ai] of ['claude', 'chatgpt'].entries()){
+    await page.evaluate(() => { window.__photo = null; });
+    await page.click(`[data-ai="${ai}"]`);
+    await expect.poll(() => page.evaluate(() => window.__left.length)).toBe(i + 1);
+    expect(await page.evaluate(() => window.__photo)).toMatchObject({type: 'image/png'});
+    expect(query(await page.evaluate(() => window.__left.at(-1)))).toMatch(/photo attached[\s\S]*"items"/);
+  }
+  expect(await page.evaluate(() => window.__shares)).toEqual([]);
+  await expect(page.locator('#aiAway')).toContainText('tap Paste');
+});
+test('a saved chat is opened for every photo; public and foreign links are not taken', async ({page}) => {
+  await open(page, {standalone: true});
+  await page.evaluate(slowShare); await page.evaluate(photoCopy, true);
+  await page.click('#aiChats summary');
+  await page.click('[data-act="chatintro"]');
+  await expect.poll(() => page.evaluate(() => window.__copied)).toMatch(/every photo[\s\S]*"items"/);
+  for (const bad of ['https://chatgpt.com/share/abc-1', 'https://chatgpt.com.example.com/c/abc-1', 'javascript:alert(1)']){
+    await page.fill('#aiChatLink', bad);
+    expect(await page.evaluate(() => localStorage.getItem('ht.aiChats'))).toBeNull();
+  }
+  await page.fill('#aiChatLink', 'https://chatgpt.com/c/abc-1?x=1');
+  await page.fill('#aiChatLink', 'https://gemini.google.com/app/def2');
+  await expect(page.locator('#aiChatList')).toContainText('ChatGPT'); await expect(page.locator('#aiChatList')).toContainText('Gemini');
+  await page.setInputFiles('#aiFile', photo);
+  await page.click('[data-ai="chatgpt"]');
+  await expect.poll(() => page.evaluate(() => window.__left)).toEqual(['x-safari-https://chatgpt.com/c/abc-1']);
+  await page.click('[data-ai="gemini"]');
+  await expect.poll(() => page.evaluate(() => window.__left.at(-1))).toBe('x-safari-https://gemini.google.com/app/def2');
+  await page.click('[data-forget-chat="chatgpt"]');
+  await page.click('[data-ai="chatgpt"]');
+  await expect.poll(() => page.evaluate(() => window.__left.at(-1))).toMatch(/^x-safari-https:\/\/chatgpt\.com\/\?q=/);
+});
+test('Google and Gemini without a saved chat use the share list, with the question already copied', async ({page}) => {
+  await open(page, {standalone: true});
+  await page.evaluate(slowShare); await page.evaluate(photoCopy, true);
+  await page.setInputFiles('#aiFile', photo);
+  for (const [i, ai] of ['gemini', 'google'].entries()){
     await page.evaluate(() => { window.__copied = undefined; });
     await page.click(`[data-ai="${ai}"]`);
     await expect.poll(() => page.evaluate(() => window.__shares.length)).toBe(i + 1);
     expect(await page.evaluate(() => window.__shares.at(-1))).toEqual({files: ['lunch.png'], copied: expect.stringMatching(/photo attached[\s\S]*"items"/)});
   }
-  expect(await page.evaluate(() => [window.__left, window.__opened])).toEqual([[], []]);       // no text-only link
-  await expect(page.locator('#aiAway')).toContainText('tap Paste');
+  expect(await page.evaluate(() => [window.__left, window.__opened])).toEqual([[], []]);
 });
-test('copy refused: the question goes along with the photo; list refused: says to tap again', async ({page}) => {
+test('photo copy refused: falls back to the share list; list refused: says to tap again', async ({page}) => {
   await open(page, {standalone: true});
-  await page.evaluate(slowShare);
+  await page.evaluate(slowShare); await page.evaluate(photoCopy, false);
   await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('no'); }; });
   await page.setInputFiles('#aiFile', photo);
   await page.click('[data-ai="chatgpt"]');
@@ -133,10 +173,11 @@ test('copy refused: the question goes along with the photo; list refused: says t
   await page.evaluate(() => { navigator.share = async () => { throw new DOMException('x', 'NotAllowedError'); }; });
   await page.click('[data-ai="chatgpt"]');
   await expect(page.locator('#aiAway')).toContainText('once more');
+  expect(await page.evaluate(() => window.__left)).toEqual([]);
 });
 test('a browser that cannot share files says so instead of dropping the photo', async ({page}) => {
   await open(page);
-  await page.evaluate(() => { navigator.canShare = () => false; });
+  await page.evaluate(() => { navigator.canShare = () => false; }); await page.evaluate(photoCopy, false);
   await page.setInputFiles('#aiFile', photo);
   await page.click('[data-ai="chatgpt"]');
   await expect(page.locator('#aiAway')).toContainText('add the photo there');

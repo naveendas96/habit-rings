@@ -54,8 +54,9 @@ is in all of them. The descriptions below are of Classic. See [APPEARANCE.md](AP
 - Totals against the **day's targets**. Targets can differ by weekday (for example a higher Sunday), and protein can
   follow body weight (g per kg).
 - **Add food:** typed, a saved meal or recipe, or **✨ Estimate with AI**. With a Claude API key, **📷 Photo of my food**
-  shows the numbers in the app, ready to add. Without a key, any AI button sends the photo through the share
-  sheet, with the question copied to paste; a typed dish opens Claude, ChatGPT, Gemini or Google's AI Mode with the
+  shows the numbers in the app, ready to add. Without a key, Claude and ChatGPT open directly with the photo copied, to paste
+  there: in the chat saved under "Always open the same chat", or in a new one with the question. Gemini does so once a chat is
+  saved. Google and other apps use the share list, with the question copied; a typed dish opens Claude, ChatGPT, Gemini or Google's AI Mode with the
   question and answer format. You paste the JSON reply back. Either way the app checks it, and nothing is saved until you tap Add.
 - **MyFitnessPal days:** when Apple Health has food for a day, that day's total is MyFitnessPal's plus anything logged
   in the app (a photo of something MyFitnessPal doesn't have). Habit food (ticked shakes, supplements) doesn't count
