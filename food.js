@@ -6,7 +6,8 @@
 //                          proteinPerKg (optional) makes the protein target follow your weight: perKg × 7-day avg
 //               currency: "₹",
 //               cut: { name, start: "YYYY-MM-DD", days: 100, startKg },  // optional: the diet phase you're in
-//               days: { "YYYY-MM-DD": { label: "Gym day", note: "Anniversary dinner" } },
+//               days: { "YYYY-MM-DD": { label: "Gym day", note: "Anniversary dinner",
+//                                        kcal: 2300 } },               // your own total for a holiday (see holidayEntries)
 //               meals: [ { id, name, staple, items: [ … ] } ],          // saved meals / recipes; staple = taken daily
 //               entries: [ { id, date: "YYYY-MM-DD", time: "HH:MM", meal: "breakfast|lunch|snack|dinner",
 //                            source: "photo|text|app", confidence: "high|medium|low", note,
@@ -141,6 +142,7 @@ export function checkFoodFile(d){
   for (const [k, v] of Object.entries(d.days || {})){
     if (!validDate(k)) errors.push(`days.${k}: key must be YYYY-MM-DD`);
     if (!v || typeof v !== 'object' || (v.label != null && typeof v.label !== 'string') || (v.note != null && typeof v.note !== 'string')) errors.push(`days.${k}: { label, note } as text`);
+    else if (v.kcal != null && !(isNum(v.kcal) && v.kcal > 0 && v.kcal <= 15000)) errors.push(`days.${k}.kcal: number 1–15000`);
   }
   (d.meals || []).forEach((m, i) => {
     if (!(m && typeof m.name === 'string' && m.name.trim() && Array.isArray(m.items) && m.items.length)) errors.push(`meals[${i}]: needs a name and items`);
@@ -250,6 +252,26 @@ export function habitFoodEntries(file, checks, dueOn, upTo, versionOn = h => h){
   }
   return out;
 }
+// Holidays (habits.json settings.holidays): the day counts as HOLIDAY_KCAL eaten, or as what was logged when that is more.
+// Your own number (food.json days[date].kcal) always wins. Each entry only adds the difference to what is logged, and its
+// protein is unknown. Today keeps its real total until the day is over, unless you typed a number.
+// Pass the result on as part of `extra`, after habitFoodEntries().
+export const HOLIDAY_KCAL = 2500;
+export function holidayEntries(food, log, extra, holidays, today){
+  const on = Object.entries(holidays && typeof holidays === 'object' && !Array.isArray(holidays) ? holidays : {})
+    .filter(([k, v]) => v === true && validDate(k) && k <= today).map(([k]) => k);
+  if (!on.length) return [];
+  const fd = normFood(food), out = [];
+  const byDay = dailyTotals(allFoodEntries(fd, log, extra).filter(e => e.legacy || !checkFoodEntry(e).errors.length));
+  for (const k of on){
+    const own = fd.days[k]?.kcal, typed = isNum(own) && own > 0, have = byDay[k]?.kcal || 0;
+    if (!typed && (k === today || have >= HOLIDAY_KCAL)) continue;
+    const total = typed ? own : HOLIDAY_KCAL;
+    out.push({id: `holiday-${k}`, date: k, time: null, meal: null, source: 'holiday', legacy: true, estimated: true,
+      items: [{name: typed ? 'Your number for this day' : 'Holiday estimate', portion: `${total} kcal in total`, kcal: Math.round(total - have), protein: 0}]});
+  }
+  return out;
+}
 // kg: current body weight (7-day average). With targets.proteinPerKg the protein target follows it,
 // like a cut sheet's ">128 g" goal that steps down as you lose weight.
 // targets.byDay overrides some macros on a weekday, e.g. {"sun": {"kcal": 2450, "carbs": 270}} for a higher
@@ -273,8 +295,8 @@ export function entryTotals(e){
   return t;
 }
 export function sumTotals(entries){
-  const t = {kcal: 0, protein: 0, carbs: 0, fat: 0, grams: 0, price: 0, partial: false, entries: 0};
-  for (const e of entries){ const x = entryTotals(e); for (const k of [...MACROS, 'grams', 'price']) t[k] += x[k]; t.partial ||= x.partial; t.entries++; }
+  const t = {kcal: 0, protein: 0, carbs: 0, fat: 0, grams: 0, price: 0, partial: false, entries: 0, estimated: false};
+  for (const e of entries){ const x = entryTotals(e); for (const k of [...MACROS, 'grams', 'price']) t[k] += x[k]; t.partial ||= x.partial; t.estimated ||= !!e.estimated; t.entries++; }
   return t;
 }
 // { date: totals } for days that have at least one entry (a day with nothing logged is missing, not zero)
@@ -332,12 +354,13 @@ export function cutWeeks(food, log, weight, today, extra = []){
     const inWeek = series.filter(p => p.date >= from && p.date <= end && p.date !== c.start);   // the start-day weigh-in is week 0
     const kg = inWeek.length ? inWeek.reduce((a, p) => a + p.kg, 0) / inWeek.length : null;   // the week's mean weigh-in
     const days = Object.keys(byDay).filter(k => k >= from && k <= end).sort();
-    const avg = f => days.length ? days.reduce((a, k) => a + byDay[k][f], 0) / days.length : null;
+    const avg = (f, list = days) => list.length ? list.reduce((a, k) => a + byDay[k][f], 0) / list.length : null;
+    const pDays = days.filter(k => !byDay[k].estimated);        // protein is unknown on an estimated holiday
     const prev = [...rows].reverse().find(r => r.kg != null);
     const notes = Object.entries(food.days).filter(([k, v]) => k >= from && k <= end && (v.note || v.label === 'Event')).map(([, v]) => v.note || v.label);
     rows.push({week: w, from, to, partial: end < to, kg: kg == null ? null : r1(kg), loss: kg != null && prev?.kg != null ? r1(prev.kg - kg) : null,
       total: kg != null && startKg != null ? r1(startKg - kg) : null, days: days.length,
-      kcal: days.length ? Math.round(avg('kcal')) : null, protein: days.length ? Math.round(avg('protein')) : null,
+      kcal: days.length ? Math.round(avg('kcal')) : null, protein: pDays.length ? Math.round(avg('protein', pDays)) : null,
       spend: days.length ? Math.round(days.reduce((a, k) => a + byDay[k].price, 0)) : null,
       proteinTarget: targetsOf(food, log, kg ?? weightOn(series, end)).protein ?? null, notes});
   }
@@ -355,21 +378,22 @@ export function dailyTracker({food, log, weight, extra = [], today, from, max = 
   const byDay = dailyTotals(entries), real = new Set(entries.filter(e => !e.fromHabit).map(e => e.date));
   const days = log?.days || {};
   from ??= [fd.cut?.start, ...Object.keys(byDay), ...series.map(w => w.date), ...Object.keys(days)].filter(k => k && validDate(k) && k <= today).sort()[0];
-  const rows = [];
+  const rows = [], protein0 = t => t ? r1(t.protein) : null;
   if (!from) return rows;
   for (let k = today; k >= from && rows.length < max; k = addDaysKey(k, -1)){
     const t = byDay[k], kg7 = weightOn(series, k), g = targetsOf(fd, log, kg7, k), w = series.find(x => x.date === k), d = days[k] || {};
     const h = d.health, burn = h && h.restingKcal ? Math.round((h.activeKcal || 0) + h.restingKcal) : null, cd = cutDay(fd, k), di = fd.days[k] || {};
+    const estimated = !!t?.estimated, short = !g.protein || protein0(t) == null || (estimated && protein0(t) < g.protein);
     const logged = real.has(k), kcal = t ? Math.round(t.kcal) : null, protein = t ? r1(t.protein) : null;
-    rows.push({date: k, weekday: WD[new Date(ms(k)).getUTCDay()], cut_day: cd && !cd.done ? cd.n : null, logged,
+    rows.push({date: k, weekday: WD[new Date(ms(k)).getUTCDay()], cut_day: cd && !cd.done ? cd.n : null, logged, estimated,
       kg: w?.kg ?? null, kg7: w || t ? kg7 : null, body_fat: w?.bodyFat ?? null, lean_kg: w?.leanKg ?? null,
       kcal, kcal_goal: g.kcal ?? null, kcal_left: logged && g.kcal ? g.kcal - kcal : null,
-      protein, protein_goal: g.protein ?? null, protein_ok: protein == null || !g.protein ? null : protein >= g.protein,
-      protein_met: protein == null || !g.protein ? null : protein >= g.protein ? '✅ Met' : `❌ ${Math.round(g.protein - protein)} g short`,
+      protein, protein_goal: g.protein ?? null, protein_ok: short ? null : protein >= g.protein,
+      protein_met: short ? null : protein >= g.protein ? '✅ Met' : `❌ ${Math.round(g.protein - protein)} g short`,
       carbs: t && !t.partial ? r1(t.carbs) : null, fat: t && !t.partial ? r1(t.fat) : null,
-      burn, deficit: burn && logged ? burn - kcal : null, steps: h?.steps ?? null,
+      burn, resting: h?.restingKcal ?? null, deficit: burn && logged ? burn - kcal : null, steps: h?.steps ?? null,
       workout: d.session?.name || (d.workout?.length ? 'Workout' : null), label: di.label || null,
-      note: [di.note, t && !logged ? 'only shakes/supplements logged' : null].filter(Boolean).join(' · ') || null,
+      note: [di.note, estimated ? 'holiday: calories estimated' : null, t && !logged ? 'only shakes/supplements logged' : null].filter(Boolean).join(' · ') || null,
       spend: t?.price ? r1(t.price) : null});
   }
   return rows;
@@ -405,14 +429,14 @@ export function weightTrend(weight, log, today){
 export function progressReport({food, log, weight, extra = [], today}){
   const rows = dailyTracker({food, log, weight, extra, today, from: addDaysKey(today, -6)});
   const done = rows.filter(r => r.date < today || r.logged);          // today counts once food is logged
-  const logged = done.filter(r => r.logged), trend = weightTrend(weight, log, today);
+  const logged = done.filter(r => r.logged), plogged = logged.filter(r => !r.estimated || r.protein_ok), trend = weightTrend(weight, log, today);
   const g = targetsOf(food, log, trend.avg);
   // weekly view: the average of each logged day's own target (a higher Sunday counts on Sundays only)
   const goalKcal = logged.filter(r => r.kcal_goal).length ? Math.round(avgOf(logged.filter(r => r.kcal_goal).map(r => r.kcal_goal)))
     : (rows.some(r => r.kcal_goal) ? Math.round(avgOf(rows.filter(r => r.kcal_goal).map(r => r.kcal_goal))) : g.kcal ?? null);
   const week = {logged: logged.length, of: rows.length, kcal: logged.length ? Math.round(avgOf(logged.map(r => r.kcal))) : null, kcalGoal: goalKcal,
-    proteinDays: logged.filter(r => r.protein_ok).length, proteinGoal: g.protein ?? null,
-    protein: logged.length ? Math.round(avgOf(logged.map(r => r.protein))) : null,
+    proteinDays: plogged.filter(r => r.protein_ok).length, proteinOf: plogged.length, proteinGoal: g.protein ?? null,
+    protein: plogged.length ? Math.round(avgOf(plogged.map(r => r.protein))) : null,
     steps: rows.some(r => r.steps != null) ? Math.round(avgOf(rows.filter(r => r.steps != null).map(r => r.steps))) : null,
     workouts: rows.filter(r => r.workout).length,
     deficit: logged.some(r => r.deficit != null) ? Math.round(avgOf(logged.filter(r => r.deficit != null).map(r => r.deficit))) : null};
@@ -428,11 +452,41 @@ export function progressReport({food, log, weight, extra = [], today}){
   if (!trend.plateau && week.logged < 5) tips.push({level: 'info', text: `Food logged on ${week.logged}/7 days. Calories and protein below are only as good as the logging: aim for every day, even rough.`});
   if (!trend.enough) tips.push({level: 'info', text: `Weigh in daily, same time, after the bathroom (${trend.weighIns14}/14 days so far). The 7-day average needs 2 weeks of weigh-ins to spot a plateau.`});
   if (trend.leanChange28 != null && trend.leanChange28 < -1) tips.push({level: 'warn', text: `Lean mass is down ${-trend.leanChange28} kg in 4 weeks (scale estimate). Keep protein at target and keep lifting heavy.`});
-  if (week.proteinGoal && week.logged && week.proteinDays < Math.min(5, week.logged)) tips.push({level: 'warn', text: `Protein hit on ${week.proteinDays}/${week.logged} logged days (avg ${week.protein} g vs ${week.proteinGoal} g). This protects muscle on a cut: add a shake or 150 g chicken/paneer.`});
+  if (week.proteinGoal && week.proteinOf && week.proteinDays < Math.min(5, week.proteinOf)) tips.push({level: 'warn', text: `Protein hit on ${week.proteinDays}/${week.proteinOf} logged days (avg ${week.protein} g vs ${week.proteinGoal} g). This protects muscle on a cut: add a shake or 150 g chicken/paneer.`});
   if (week.steps != null && week.steps < 8000) tips.push({level: 'info', text: `Steps average ${week.steps.toLocaleString('en-US')}/day. 8–10k is the cheapest extra deficit.`});
   if (week.workouts < 3) tips.push({level: 'info', text: `${week.workouts} workout${week.workouts === 1 ? '' : 's'} in 7 days. 3–4 strength sessions keep the weight you lose coming from fat.`});
   if (!tips.some(t => t.level === 'warn') && week.logged >= 5 && week.proteinDays >= 5) tips.push({level: 'good', text: 'Logging, protein and training are all on point this week.'});
   return {trend, week, tips};
+}
+// One month: calories burned (Apple Watch) against eaten, and what that should mean on the scale. Only finished days with
+// both numbers count; every other day is listed with the reason (`skip`), so the totals can be checked by hand.
+// A day whose resting energy is under 75% of the usual means the watch was off for part of it: its burn is too low to use.
+export const KCAL_PER_KG = 7700;
+export function monthReport({food, log, weight, extra = [], today, month}){
+  const first = `${month}-01`, last = addDaysKey(addDaysKey(first, 31).slice(0, 7) + '-01', -1);
+  const yesterday = addDaysKey(today, -1), end = last < yesterday ? last : yesterday;
+  const rest = Object.entries(log?.days || {}).filter(([k, d]) => k <= yesterday && isNum(d?.health?.restingKcal)).map(([, d]) => d.health.restingKcal).sort((a, b) => a - b);
+  const usual = rest.length >= 5 ? rest[Math.floor(rest.length / 2)] : null;
+  const days = end < first ? [] : dailyTracker({food, log, weight, extra, today: end, from: first, max: 31}).map(r => ({...r, skip:
+    r.burn == null ? 'no watch data' : usual && r.resting < usual * .75 ? 'watch data incomplete' : !r.logged ? 'no food logged'
+      : !r.estimated && r.kcal_goal && r.kcal < r.kcal_goal * .4 ? 'food looks part logged' : null}));
+  const used = days.filter(r => !r.skip), sum = f => used.reduce((a, r) => a + r[f], 0), n = used.length;
+  const out = {month, days, used: n, of: days.length, estimated: used.filter(r => r.estimated).length, partial: end < last,
+    burned: sum('burn'), eaten: sum('kcal'), deficit: sum('deficit'), kgFromCalories: Math.round(sum('deficit') / KCAL_PER_KG * 10) / 10,
+    avgBurned: n ? Math.round(sum('burn') / n) : null, avgEaten: n ? Math.round(sum('kcal') / n) : null, scale: null};
+  // the scale: average of the first week of weigh-ins against the last week, so one heavy morning doesn't decide it
+  const pts = weightSeries(weight, log).filter(p => p.date >= first && p.date <= end), mean = (list, f) => avgOf(list.map(f));
+  if (pts.length){
+    const a = pts.filter(p => p.date < addDaysKey(pts[0].date, 7)), z = pts.filter(p => p.date > addDaysKey(pts.at(-1).date, -7) && !a.includes(p));
+    const span = z.length ? Math.round(mean(z, p => ms(p.date) / DAY) - mean(a, p => ms(p.date) / DAY)) : 0;
+    if (span >= 7){
+      const change = mean(z, p => p.kg) - mean(a, p => p.kg);
+      out.scale = {from: r1(mean(a, p => p.kg)), to: r1(mean(z, p => p.kg)), change: r1(change), span,
+        expected: n ? r1(-(out.deficit / n) * span / KCAL_PER_KG) : null,
+        realBurn: n >= 7 && span >= 14 ? Math.round((out.avgEaten - change * KCAL_PER_KG / span) / 10) * 10 : null};
+    }
+  }
+  return out;
 }
 // what's left today: kcal remaining (negative = over), protein met or not
 export function dayStatus(totals, targets){
@@ -456,8 +510,33 @@ export function aiPrompt(desc = '', ctx = {}){
   ].filter(Boolean).join('\n');
 }
 // first message of a chat kept for food photos: after it, a photo alone is enough
+// (one meal, or all meals of a day in one message: each item names its meal, splitMeals() below sorts them)
 export function photoChatIntro(){
-  return 'In this chat I will only send photos of my meals. Answer every photo the same way.\n' + aiPrompt('', {ask: false, photo: true});
+  return `You are my food log. In this chat I only send photos of what I ate: one meal, or all the meals of one day together.
+
+For every message of mine, follow these rules:
+1. Count only the photos in that message. Never add food from earlier messages.
+2. List each food separately (rice, dal, chicken, chutney, drink).
+3. If two photos show the same plate, count it once. If a photo shows leftovers, subtract them.
+4. Set "meal" to breakfast, lunch, snack or dinner. Use my words if I name the meal, otherwise judge from the food and the photo order.
+5. Assume Indian home or restaurant portions (1 katori = 150 g). Include cooking oil, ghee and sugar in the numbers.
+6. If I write a weight or amount, use it exactly.
+7. Do not ask questions. Pick the most likely answer, explain it in "note", and lower "confidence" if you are unsure.
+8. Numbers are for the amount I ate, not per 100 g. Check that kcal is close to 4 x protein + 4 x carbs + 9 x fat.
+
+Reply with ONLY one JSON code block in exactly this format, with no other text and no totals:
+
+{"source":"photo","confidence":"high|medium|low","note":"what you assumed","items":[{"meal":"lunch","name":"Dal","grams":150,"portion":"1 katori","kcal":150,"protein":8,"carbs":20,"fat":4}]}
+
+If you understand, reply only: Ready`;
+}
+// a pasted reply → one entry per meal, in the order of the day. Items without a meal go to `chosen`. When the whole reply is
+// one meal, `fixed` (the meal was picked by hand) wins over what the AI guessed.
+export function splitMeals(items, chosen, fixed = false){
+  const of = i => i.meal || chosen, names = [...new Set(items.map(of))];
+  if (names.length === 1 && fixed) names[0] = chosen;
+  return MEALS.filter(m => names.includes(m.id)).map(m => ({meal: m.id,
+    items: items.filter(i => names.length === 1 || of(i) === m.id).map(({meal, ...i}) => i)}));
 }
 // pull the first JSON object/array out of an AI reply (code fences, smart quotes, trailing commas tolerated)
 export function extractJSON(text){
@@ -483,18 +562,21 @@ export function parseAIReply(text){
   let v = value;
   if (Array.isArray(v)) v = {items: v};
   if (!v || typeof v !== 'object') return {errors: ['the reply has no items']};
+  if (Array.isArray(v.meals)) v = {...v, items: v.meals.flatMap(m => (Array.isArray(m?.items) ? m.items : []).map(i => ({meal: m.meal || m.name, ...i})))};
   const num = x => typeof x === 'string' ? parseFloat(x) : x;
   const items = (Array.isArray(v.items) ? v.items : []).map(i => {
     const o = {name: String(i?.name || '').trim()};
     for (const k of ['grams', 'kcal', 'protein', 'carbs', 'fat', 'price']){ const n = num(i?.[k]); if (isNum(n)) o[k] = k === 'kcal' || k === 'grams' ? Math.round(n) : r1(n); }
     if (i?.portion) o.portion = String(i.portion);
+    const meal = String(i?.meal || '').trim().toLowerCase().replace(/^snacks$/, 'snack');
+    if (MEALS.some(m => m.id === meal)) o.meal = meal;
     return o;
   });
   const out = {source: v.source === 'photo' ? 'photo' : 'text', confidence: ['high', 'medium', 'low'].includes(v.confidence) ? v.confidence : 'medium',
     ...(v.note ? {note: String(v.note)} : {}), items};
   if (!items.length) return {...out, errors: ['the reply has no items']};
   // the question's own example pasted back instead of the answer
-  if (v.note === 'what you assumed' && items.every(i => !i.kcal)) return {...out, errors: ['this is the question for the AI, not its answer — send it to the AI, then copy its reply']};
+  if (v.note === 'what you assumed' && (String(v.confidence).includes('|') || items.every(i => !i.kcal))) return {...out, errors: ['this is the question for the AI, not its answer — send it to the AI, then copy its reply']};
   const c = checkFoodEntry({id: 'ai-check', date: '2026-01-01', time: '12:00', meal: 'lunch', ...out});
   return {...out, errors: c.errors, warnings: c.warnings};
 }

@@ -285,3 +285,60 @@ console.log('food tests passed');
   assert.equal(F.checkFoodFile({version: 1, entries: [], targets: {byDay: {sunday: {kcal: 1}}}}).errors.length, 1);
   console.log('ok weekday targets');
 }
+
+{ // holidays count as 2,500 kcal, or as the logged food when that is more; your own number wins; today waits
+  const H = {'2026-12-20': true, '2026-12-21': true, '2026-12-22': true, '2026-12-23': true, '2026-12-24': false, '2026-12-25': true, '2026-12-28': true};
+  const e = (date, kcal) => ({id: 'x-' + date, date, time: '13:00', meal: 'lunch', source: 'app', items: [{name: 'Food', kcal, protein: 40}]});
+  const food = {version: 1, targets: {kcal: 2000, protein: 100}, entries: [e('2026-12-21', 1000), e('2026-12-22', 3000), e('2026-12-23', 2300), e('2026-12-25', 900)], days: {'2026-12-23': {kcal: 1800}}};
+  const total = (today, f = food) => F.dailyTotals(F.allFoodEntries(f, {}, F.holidayEntries(f, {}, [], H, today)));
+  const t = total('2026-12-25');
+  assert.deepEqual(['20', '21', '22', '23', '24', '25', '28'].map(d => t['2026-12-' + d]?.kcal ?? null), [2500, 2500, 3000, 1800, null, 900, null]);
+  assert.equal(total('2026-12-25', {...food, days: {'2026-12-25': {kcal: 2200}}})['2026-12-25'].kcal, 2200, 'a typed number counts today too');
+  for (const bad of [null, undefined, [], 'x']) assert.deepEqual(F.holidayEntries(food, {}, [], bad, '2026-12-25'), []);
+  const extra = F.holidayEntries(food, {}, [], H, '2026-12-25'), rows = F.dailyTracker({food, log: {}, weight: null, extra, today: '2026-12-25'});
+  const r = rows.find(x => x.date === '2026-12-20');
+  assert.equal(r.logged, true); assert.equal(r.protein_ok, null, 'unknown protein is not a missed target');
+  const P = F.progressReport({food, log: {}, weight: null, extra, today: '2026-12-25'});
+  assert.equal(P.week.logged, 5); assert.equal(P.week.proteinOf, 2); assert.equal(P.week.protein, 40);
+  assert.deepEqual(F.checkFoodFile(food).errors, []);
+  for (const kcal of [0, -5, 20000, '2000']) assert.equal(F.checkFoodFile({...food, days: {'2026-12-23': {kcal}}}).errors.length, 1);
+  console.log('ok holiday calories');
+}
+
+{ // the month: only finished days with both numbers count, every other day says why not
+  const days = {}, entries = [], w = [];
+  for (let i = 1; i <= 30; i++){
+    const k = `2026-11-${String(i).padStart(2, '0')}`;
+    days[k] = {health: {activeKcal: 700, restingKcal: 2000}};
+    entries.push({id: 'm-' + k, date: k, time: '13:00', meal: 'lunch', source: 'app', items: [{name: 'Food', kcal: 1930, protein: 100}]});
+    w.push({date: k, kg: 90 - i * .1});                       // 0.1 kg a day = 770 kcal a day, exactly what the calories say
+  }
+  const base = {food: {version: 1, targets: {kcal: 2000}, entries}, log: {days}, weight: {version: 1, entries: w}, month: '2026-11'};
+  const R = F.monthReport({...base, today: '2026-12-05'});
+  assert.deepEqual([R.used, R.of, R.burned, R.eaten, R.deficit, R.kgFromCalories, R.partial], [30, 30, 81000, 57900, 23100, 3, false]);
+  assert.equal(R.scale.change, R.scale.expected); assert.equal(R.scale.realBurn, 2700);
+  const mid = F.monthReport({...base, today: '2026-11-11'});
+  assert.deepEqual([mid.used, mid.of, mid.partial], [10, 10, true], 'today is not finished');
+  assert.equal(F.monthReport({...base, today: '2026-11-01'}).of, 0);
+  delete days['2026-11-02'].health; days['2026-11-03'].health.restingKcal = 900; entries.splice(3, 1); entries.find(e => e.date === '2026-11-05').items[0].kcal = 300;
+  const S = F.monthReport({...base, today: '2026-12-05'}), why = Object.fromEntries(S.days.map(d => [d.date.slice(8), d.skip]));
+  assert.deepEqual([why['02'], why['03'], why['04'], why['05'], why['06']], ['no watch data', 'watch data incomplete', 'no food logged', 'food looks part logged', null]);
+  assert.equal(S.used, 26); assert.equal(S.burned, 26 * 2700); assert.equal(S.eaten, 26 * 1930);
+  console.log('ok month report');
+}
+
+{ // a whole day in one AI reply is sorted into its meals
+  const it = (meal, name, kcal = 200) => ({...(meal ? {meal} : {}), name, grams: 150, kcal, protein: 10, carbs: 25, fat: 6});
+  const r = F.parseAIReply('Here you go\n```json\n' + JSON.stringify({source: 'photo', confidence: 'medium', note: 'n', items: [it('Dinner', 'Roti'), it('breakfast', 'Dosa'), it('lunch', 'Rice'), it('snacks', 'Tea'), it('lunch', 'Dal')]}) + '\n```');
+  assert.deepEqual(r.errors, []);
+  assert.deepEqual(F.splitMeals(r.items, 'dinner').map(m => [m.meal, m.items.map(i => i.name)]), [['breakfast', ['Dosa']], ['lunch', ['Rice', 'Dal']], ['snack', ['Tea']], ['dinner', ['Roti']]]);
+  assert.ok(F.splitMeals(r.items, 'dinner').every(m => m.items.every(i => !('meal' in i))), 'the meal is saved once, on the entry');
+  const one = [it('lunch', 'Rice')];
+  assert.equal(F.splitMeals(one, 'dinner')[0].meal, 'lunch'); assert.equal(F.splitMeals(one, 'dinner', true)[0].meal, 'dinner', 'a meal picked by hand wins');
+  assert.equal(F.splitMeals([it('', 'Rice'), it('brunch', 'Eggs')].map(({meal, ...i}) => i), 'snack')[0].items.length, 2);
+  const m = F.parseAIReply(JSON.stringify({source: 'photo', confidence: 'high', note: 'n', meals: [{meal: 'lunch', items: [it('', 'Rice')]}, {meal: 'dinner', items: [it('', 'Roti')]}]}));
+  assert.deepEqual(m.errors, []); assert.equal(F.splitMeals(m.items, 'snack').length, 2);
+  const intro = F.parseAIReply(F.photoChatIntro());
+  assert.match(intro.errors.join(), /not its answer/, 'the prompt pasted back is not food');
+  console.log('ok meals from one reply');
+}

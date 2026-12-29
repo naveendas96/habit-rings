@@ -11,7 +11,7 @@ import {
   addDays, weekStart, monthStart, DAYS, parseKey,
   useHolidays, isHoliday, currentStreak, bestStreak, restoreRules, restoreLedger, habitOn,
 } from '../core.js';
-import { dailyTracker, progressReport, weightTrend, fatKg, habitFoodEntries, allFoodEntries, entryTotals, dailyTotals, targetsOf, weightSeries, withMovingAvg, checkFoodEntry, r1, weightOn, cutDay, cutWeeks, dayStatus, normFood } from '../food.js';
+import { dailyTracker, progressReport, weightTrend, fatKg, habitFoodEntries, holidayEntries, monthReport, allFoodEntries, entryTotals, dailyTotals, targetsOf, weightSeries, withMovingAvg, checkFoodEntry, r1, weightOn, cutDay, cutWeeks, dayStatus, normFood } from '../food.js';
 
 const [habitsPath, checksPath, outDir, logArg] = process.argv.slice(2);
 if (!outDir) { console.error('usage: node scripts/export.mjs habits.json checks.json outdir'); process.exit(2); }
@@ -108,6 +108,7 @@ const sets = [], work = [], healthRows = [];
 // food & weight: food.json / weight.json, with older log.json entries underneath (source 'legacy' / 'log')
 const targets = targetsOf(FOOD, L);
 const habitFood = habitFoodEntries(data, checks, plannedOn, TODAY, habitOn);     // protein shakes & supplements ticked
+habitFood.push(...holidayEntries(FOOD, L, habitFood, data.settings?.holidays, TODAY));      // holidays without (all) their food logged
 const foodEntries = allFoodEntries(FOOD, L, habitFood).filter(e => e.date <= TODAY), foodItems = [], foodRows = [];
 let skipped = 0;
 for (const e of foodEntries) {
@@ -281,7 +282,7 @@ const fsum = `Targets: ${g0.kcal ?? '–'} kcal · ${g0.protein ?? '–'} g prot
     ...(t.leanChange28 != null ? [{k: 'Lean mass, 4 weeks', v: `${sg(t.leanChange28)} kg`}] : []),
     {k: 'Food logged, last 7 days', v: `${w.logged}/7 days`},
     {k: 'Average calories (logged days)', v: w.kcal != null ? `${w.kcal}${w.kcalGoal ? ` / ${w.kcalGoal}` : ''}` : '–'},
-    {k: 'Protein target hit', v: w.proteinGoal ? `${w.proteinDays}/${w.logged} days (avg ${w.protein ?? '–'} g / ${w.proteinGoal} g)` : '–'},
+    {k: 'Protein target hit', v: w.proteinGoal ? `${w.proteinDays}/${w.proteinOf} days (avg ${w.protein ?? '–'} g / ${w.proteinGoal} g)` : '–'},
     {k: 'Average steps', v: w.steps != null ? w.steps.toLocaleString('en-US') : '–'},
     {k: 'Workouts, last 7 days', v: w.workouts},
     {k: '', v: ''},
@@ -306,6 +307,14 @@ if (sessions.length) sheet('Workouts', sessions, [['date', 'Date'], ['weekday', 
   ['n_ex', 'Exercises'], ['sets', 'Sets'], ['volume', 'Volume (kg)'], ['exercises', 'What you did'], ['source', 'Source']],
   {widths: {date: 12, name: 24, exercises: 80}, note: `${sessions.length} workouts · ${sessions.filter(s => s.date > addDays(TODAY, -7)).length} in the last 7 days · volume = reps × kg over all sets. Every set is on the "Workout sets" sheet.`});
 if (cardio.length) sheet('Cardio', cardio.slice().reverse(), [['date', 'Date'], ['weekday', 'Day'], ['name', 'What'], ['minutes', 'Minutes'], ['km', 'Km']], {widths: {date: 12, name: 24}});
+// the same months as Stats → Calories by month in the app
+const months = [...new Set(tracker.filter(r => r.burn != null || r.logged).map(r => r.date.slice(0, 7)))]
+  .map(month => ({month, m: monthReport({food: FOOD, log: L, weight: WEIGHT, extra: habitFood, today: TODAY, month})})).filter(x => x.m.used)
+  .map(({month, m}) => ({month, used: m.used, of: m.of, estimated: m.estimated, burned: m.burned, eaten: m.eaten, deficit: m.deficit, kg: m.kgFromCalories,
+    avg_burned: m.avgBurned, avg_eaten: m.avgEaten, scale: m.scale?.change ?? null, expected: m.scale?.expected ?? null, real_burn: m.scale?.realBurn ?? null}));
+if (months.length) sheet('Calories by month', months, [['month', 'Month'], ['used', 'Days counted'], ['of', 'Finished days'], ['estimated', 'Holiday estimates'], ['burned', 'Burned'], ['eaten', 'Eaten'],
+  ['deficit', 'Burned − eaten'], ['kg', '≈ kg'], ['avg_burned', 'Burned a day'], ['avg_eaten', 'Eaten a day'], ['scale', 'Scale change (kg)'], ['expected', 'Predicted change (kg)'], ['real_burn', 'Burn a day by the scale']],
+  {widths: {month: 12}, note: 'Only finished days with both food and complete Apple Watch calories count. 7,700 kcal is about 1 kg.'});
 if (cutWeekly.length) sheet('Cut weekly', cutWeekly, [['week', 'Week'], ['from', 'From'], ['to', 'To'], ['kg', 'Avg kg'], ['loss', 'Lost this week'], ['total_loss', 'Lost in total'],
   ['avg_kcal', 'Avg kcal'], ['avg_protein', 'Avg protein'], ['protein_goal', 'Protein goal'], ['days_logged', 'Days logged'], ['spend', 'Spend'], ['notes', 'Notes']],
   {widths: {from: 12, to: 12, notes: 40}, note: 'Week weight = mean of that week\'s weigh-ins. Loss is negative when weight went up.'});
