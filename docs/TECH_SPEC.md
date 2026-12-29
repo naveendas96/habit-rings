@@ -148,6 +148,10 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
   - Week 0 is the start weight.
   - Week w takes the mean weigh-in, loss against the previous week that has one, and the total.
   - Average kcal and protein count logged days only; also spend and notes.
+- **`holidayEntries`:** read-only entries (`source: "holiday"`, `estimated: true`) that top a holiday up to `HOLIDAY_KCAL` or to
+  `food.json days[date].kcal`. Callers add them to `extra`, so every total, chart, the widget, reminders and the Excel agree.
+- **`monthReport`:** the month's sums from `dailyTracker` rows; `skip` says why a day is not counted.
+- **`splitMeals`:** a pasted AI reply → one entry per meal (`items[].meal`); a meal picked by hand wins for a single meal.
 - **`dailyTracker`:** one row per day, newest first. "Logged" means food other than `fromHabit`.
   - burn = active + resting kcal;
   - deficit = burn − kcal (only on logged days);

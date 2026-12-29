@@ -86,6 +86,10 @@ is in all of them. The descriptions below are of Classic. See [APPEARANCE.md](AP
 - Habits are never deleted. **Stop** sets an end date so past percentages don't change.
 
 ### 2.5 Stats
+- **Calories by month:** burned (Apple Watch) − eaten = used for weight loss, and that in kg (7,700 kcal ≈ 1 kg). Only finished
+  days with both numbers count. A day is left out, with the reason shown, when there is no watch data, resting energy is under
+  75% of the usual (watch off), no food is logged, or the food is under 40% of the target. The scale is compared over the same
+  time: first week of weigh-ins against the last. From 14 days apart and 7 counted days on, a gap over 200 kcal a day is pointed out.
 - Consistency over 7 and 30 days and all time, a 16-week heatmap, per-category and per-habit rates, weekly and
   monthly goals, recurring-task history, brownie points and the streak-restore ledger.
 
@@ -130,6 +134,10 @@ On a Sunday, or a day marked with the **Holiday** switch on Today (past and comi
 - ticks earn brownie points.
 
 Food from habits still follows the habit's own schedule on rest days.
+
+**Calories on a holiday** (not on Sundays): once the day is over it counts as 2,500 kcal eaten, or as the logged food when
+that is more. A number typed under Food → "Holiday calories" always wins, also today. The estimate has no protein, so
+those days are left out of protein averages and never count as a missed protein target.
 
 ### 3.4 Streaks and streak restores
 - **Streak** = days in a row the habit was done, counting only days it was scheduled (Sundays and holidays skipped). Today being

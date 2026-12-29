@@ -325,6 +325,9 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .daytag::-webkit-scrollbar{display:none}
 .daytag button{flex:none;border:0;background:var(--card);border-radius:999px;padding:6px 11px;font-size:13px;font-weight:600;color:var(--muted)}
 .daytag button.on{background:var(--accent);color:var(--on-accent,#fff)}
+.monthnav{display:flex;align-items:center;justify-content:space-between;margin:0 0 8px}.monthnav button{min-width:44px;min-height:44px;border:0;border-radius:12px;background:var(--card);color:var(--text);font-size:20px}.monthnav button:disabled{opacity:.3}.monthnav small{color:var(--muted);font-weight:500}
+#monthReport .stat small{display:block;color:var(--muted);font-size:12px;font-weight:500}
+.monthdays{margin-top:10px;overflow-x:auto}.monthdays summary{min-height:44px;display:flex;align-items:center;padding:0 14px;color:var(--accent);cursor:pointer}.monthdays .n{color:var(--muted);font-size:12px;white-space:normal}
 .daynote{width:100%;box-sizing:border-box;border:0;background:var(--card);color:var(--text);font:inherit;font-size:14px;padding:9px 12px;border-radius:12px;margin-top:6px}
 .weeks{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
 .weeks th{color:var(--muted);font-size:11px;font-weight:700;text-transform:uppercase;text-align:right;padding:10px 8px 6px}
@@ -1050,7 +1053,7 @@ function localState(){
   return {file: Store.file, local: Store.local, checks: Ticks.data, restores: Restores.data, snoozes: Snoozes.data,
     log: Log.data, food: Food.data, weight: Weight.data, queues: Object.fromEntries(REMOTE_STORES.map(s => [s.name, s.q.list()]))};
 }
-const APP_VERSION = '1.2.2';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
+const APP_VERSION = '1.3.0';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
 // one row per file: what synced, what failed and why, what waits
 function syncStatusRows(){
   const st = Sync.stores(), o = Sync.overall();
@@ -1211,7 +1214,9 @@ async function connectRepo(repo, token){
   return {first, left: LS.get('ht.firstSyncPending', []).length};
 }
 // food from ticked habits (protein shakes, supplements: habit.food / category.food in habits.json)
-const habitFood = () => F.habitFoodEntries({habits: Store.habits(), categories: Store.categories()}, Store.checks, plannedOn, TODAY, habitOn);
+const tickedFood = () => F.habitFoodEntries({habits: Store.habits(), categories: Store.categories()}, Store.checks, plannedOn, TODAY, habitOn);
+// … and what a holiday counts as (food.js holidayEntries)
+const habitFood = () => { const x = tickedFood(); return [...x, ...F.holidayEntries(Food.data, Log.data, x, Store.settings().holidays, TODAY)]; };
 const foodEntries = () => F.allFoodEntries(Food.data, Log.data, habitFood());
 const foodTargets = (k = sel > TODAY ? TODAY : sel) => F.targetsOf(Food.data, Log.data, F.weightOn(weightSeries(), k), k);
 const money = n => (Food.data.currency || '₹') + Math.round(n).toLocaleString();
@@ -1389,7 +1394,7 @@ function renderToday(center){
   renderStrip(center);
   $('#holiday').hidden = parseKey(sel).getDay() === 0;          // a Sunday already is a rest day
   $('#holidaySw').checked = isHoliday(sel);
-  $('#holidayNote').textContent = isHoliday(sel) ? 'Streaks skip this day. Tick whatever you manage for ⭐.' : 'Day off? Streaks and % will skip this day.';
+  $('#holidayNote').textContent = isHoliday(sel) ? 'Streaks skip this day. You can still tick habits for ⭐. Calories: see Food.' : 'Day off? Streaks and % will skip this day.';
   const m = todayModel();
   renderRings(m.stats);
   if (m.points) $('#pctSub').textContent += ` · +${m.points} ⭐`;
@@ -1539,6 +1544,7 @@ function renderStats(){
   });
   $('#view-stats').innerHTML = `
     ${progressSection()}
+    <div class="section" id="monthReport">${monthHTML()}</div>
     <div class="stats-row">
       <div class="card stat"><span>7 days</span><b>${pctText(r7.pct)}</b></div>
       <div class="card stat"><span>30 days</span><b>${pctText(r30.pct)}</b></div>
@@ -1630,11 +1636,11 @@ function renderLog(){
   $('#view-log').innerHTML = html;
 }
 // food sheet
-let foodPick = [], sheetMeal = 'lunch';
+let foodPick = [], sheetMeal = 'lunch', mealFixed = false;     // mealFixed: you picked the meal yourself, an AI reply doesn't change it
 // one-tap foods: saved library (log.json foods) + what you logged most, newest first on ties
 function recentFoods(){
   const uses = new Map(), last = new Map(), seen = new Map();
-  for (const e of foodEntries()) for (const it of e.items){
+  for (const e of foodEntries()) if (!e.estimated) for (const it of e.items){
     const key = it.name.toLowerCase(); uses.set(key, (uses.get(key) || 0) + 1);
     if ((last.get(key) || '') <= e.date){ last.set(key, e.date); if (!e.legacy || !seen.has(key)) seen.set(key, {name: it.name, kcal: it.kcal, protein: it.protein, carbs: it.carbs, fat: it.fat, grams: it.grams, unit: it.portion}); }
   }
@@ -1681,7 +1687,7 @@ function copyDay(from){
 }
 function openFood(){
   const f = $('#foodForm'); f.reset(); f.keep.checked = true; aiPending = null; $('#aiPreview').innerHTML = ''; $('#aiReply').hidden = true; clearAIPhoto(); $('#aiAway').hidden = true; paintAIChats();
-  sheetMeal = F.mealAt(sel === TODAY ? nowHM() : '13:00');
+  sheetMeal = F.mealAt(sel === TODAY ? nowHM() : '13:00'); mealFixed = false;
   paintFoodList(); $('#foodSheet').showModal();
   setTimeout(() => {                    // focus search, but never steal focus from another field already tapped
     const a = document.activeElement;
@@ -1692,14 +1698,14 @@ function openFood(){
 /* ---------- food tab ---------- */
 const MACRO_UI = {kcal: ['🔥 Calories', 'kcal', 'var(--m-kcal,#ff9f0a)', true], protein: ['💪 Protein', 'g', 'var(--m-protein,#30d158)', false],
   carbs: ['🍚 Carbs', 'g', 'var(--m-carbs,#64d2ff)', true], fat: ['🧈 Fat', 'g', 'var(--m-fat,#ffd60a)', true]};
-const SRC = {photo: '📷 photo', text: '✍️ text', app: '📱 app', legacy: 'older log', habit: '✅ from ticked habits', 'apple-health': '🍏 MyFitnessPal'};
+const SRC = {photo: '📷 photo', text: '✍️ text', app: '📱 app', legacy: 'older log', habit: '✅ from ticked habits', holiday: '🏖️ holiday', 'apple-health': '🍏 MyFitnessPal'};
 const fmtDay = k => parseKey(k).toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
 function entryHTML(e){
   const t = F.entryTotals(e);
   return `<div class="entry"><div class="eh"><span>${e.time ? esc(e.time) : ''}</span><span class="tag">${SRC[e.source] || esc(e.source)}</span>
       ${e.confidence ? `<span class="tag${e.confidence === 'low' ? ' low' : ''}">${e.confidence === 'low' ? '⚠︎ ' : ''}${esc(e.confidence)} confidence</span>` : ''}
-      <span class="grow"></span><span>${t.price ? money(t.price) + ' · ' : ''}${Math.round(t.kcal)} kcal</span>${e.legacy ? '' : `<button data-act="fsave" data-id="${esc(e.id)}" aria-label="Save as a meal" title="Save as a meal">☆</button>`}${e.fromHabit || e.fromHealth ? '' : `<button data-act="fdel" data-id="${esc(e.id)}" aria-label="Delete entry">✕</button>`}</div>
-    ${e.items.map(it => `<div class="it"><span class="grow">${esc(it.name)}<small>${[portionText(it), `P ${r1(it.protein || 0)}`, it.carbs != null ? `C ${r1(it.carbs)}` : '', it.fat != null ? `F ${r1(it.fat)}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
+      <span class="grow"></span><span>${t.price ? money(t.price) + ' · ' : ''}${Math.round(t.kcal)} kcal</span>${e.legacy ? '' : `<button data-act="fsave" data-id="${esc(e.id)}" aria-label="Save as a meal" title="Save as a meal">☆</button>`}${e.fromHabit || e.fromHealth || e.estimated ? '' : `<button data-act="fdel" data-id="${esc(e.id)}" aria-label="Delete entry">✕</button>`}</div>
+    ${e.items.map(it => `<div class="it"><span class="grow">${esc(it.name)}<small>${[portionText(it), e.estimated ? 'protein not known' : `P ${r1(it.protein || 0)}`, it.carbs != null ? `C ${r1(it.carbs)}` : '', it.fat != null ? `F ${r1(it.fat)}` : ''].filter(Boolean).map(esc).join(' · ')}</small></span>
       <span class="kc">${Math.round(it.kcal || 0)}</span></div>`).join('')}
     ${e.note ? `<div class="en">${esc(e.note)}</div>` : ''}</div>`;
 }
@@ -1723,11 +1729,11 @@ function kcalChart(end, target){
   const tl = target ? `<line x1="${left}" x2="${W - right}" y1="${y(target)}" y2="${y(target)}" style="stroke:var(--text);stroke-width:1;stroke-dasharray:4 3;opacity:.55"/>
     <text x="${W - right}" y="${y(target) - 4}" text-anchor="end" style="fill:var(--muted);font-size:10px">target ${target.toLocaleString()}</text>` : '';
   const real = new Set(foodEntries().filter(e => !e.fromHabit).map(e => e.date));
-  const logged = days.slice(-7).filter(k => by[k] && real.has(k)), avg = f => logged.reduce((s, k) => s + by[k][f], 0) / (logged.length || 1);
+  const logged = days.slice(-7).filter(k => by[k] && real.has(k)), avg = (f, list = logged) => list.reduce((s, k) => s + by[k][f], 0) / (list.length || 1);
   const table = days.slice().reverse().map(k => `<tr><td>${fmtDay(k)}</td><td>${by[k] ? Math.round(by[k].kcal).toLocaleString() + ' kcal' : '–'}</td><td>${by[k] ? Math.round(by[k].protein) + ' g P' : ''}</td></tr>`).join('');
   return `<div class="card chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Calories per day, last 14 days"><line x1="${left}" x2="${W - right}" y1="${base}" y2="${base}" style="stroke:var(--line)"/>${tl}${g}</svg>
     <div class="cap" data-cap>Tap a day for details</div>
-    <div class="sum">${logged.length ? `Last 7 days: ${Math.round(avg('kcal')).toLocaleString()} kcal${target ? ` (${Math.round(avg('kcal') / target * 100)}% of target)` : ''} and ${Math.round(avg('protein'))} g protein a day, averaged over the ${plural(logged.length, 'day')} you logged.` : 'Nothing logged in the last 7 days.'} A dashed gap means nothing was logged that day, not zero.</div>
+    <div class="sum">${logged.length ? `Last 7 days: ${Math.round(avg('kcal')).toLocaleString()} kcal${target ? ` (${Math.round(avg('kcal') / target * 100)}% of target)` : ''} and ${Math.round(avg('protein', logged.filter(k => !by[k].estimated)))} g protein a day, averaged over the ${plural(logged.length, 'day')} you logged.` : 'Nothing logged in the last 7 days.'} A dashed gap means nothing was logged that day, not zero.</div>
     <details><summary>Show numbers</summary><table>${table}</table></details></div>`;
 }
 /* ---------- progress: the same engine as the Excel "Progress" and "Food" sheets (food.js) ---------- */
@@ -1764,7 +1770,7 @@ function progressSection(){
     </div>
     <div class="stats-row">
       <div class="card stat"><span>Logged</span><b>${w.logged}<small>/7</small></b></div>
-      <div class="card stat"><span>Protein hit</span><b>${w.proteinDays}<small>/${w.logged || 0}</small></b></div>
+      <div class="card stat"><span>Protein hit</span><b>${w.proteinDays}<small>/${w.proteinOf || 0}</small></b></div>
       <div class="card stat"><span>Steps/day</span><b style="font-size:17px">${w.steps != null ? (w.steps / 1000).toFixed(1) + 'k' : '–'}</b></div>
       <div class="card stat"><span>Workouts</span><b>${w.workouts}</b></div>
     </div>
@@ -1778,6 +1784,29 @@ function progressSection(){
         <td>${r.steps != null ? r.steps.toLocaleString('en-US') : ''}</td><td class="n">${esc(r.workout || '')}</td></tr>`).join('')}
     </table></div></div>`;
 }
+// the month: burned against eaten, day by day, and what the scale says about it (food.js monthReport)
+let repMonth = null;
+function monthHTML(){
+  const now = TODAY.slice(0, 7), step = (m, n) => { const d = new Date(m + '-15T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
+  const oldest = [...Object.keys(Log.data?.days || {}), ...Food.data.entries.map(e => e.date), ...Weight.data.entries.map(e => e.date), TODAY].sort()[0].slice(0, 7);
+  const m = repMonth && repMonth <= now ? repMonth : now, n = x => Math.round(x).toLocaleString(), sg = v => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}`;
+  const R = F.monthReport({food: Food.data, log: Log.data, weight: Weight.data, extra: habitFood(), today: TODAY, month: m}), s = R.scale;
+  const name = parseKey(m + '-01').toLocaleDateString(undefined, {month: 'long', year: 'numeric'}), lost = R.deficit >= 0;
+  const gap = s?.realBurn && Math.abs(s.realBurn - R.avgBurned) > 200;
+  return `<h3>🗓️ Calories by month</h3>
+    <div class="monthnav"><button data-month="${step(m, -1)}" aria-label="Month before"${m <= oldest ? ' disabled' : ''}>‹</button><b>${esc(name)}${R.partial ? ' <small>so far</small>' : ''}</b><button data-month="${step(m, 1)}" aria-label="Month after"${m >= now ? ' disabled' : ''}>›</button></div>
+    ${!R.used ? `<div class="card empty" style="padding:18px">No finished day this month has both food and Apple Watch calories yet.</div>` : `<div class="stats-row">
+      <div class="card stat"><span>🔥 Burned</span><b style="font-size:17px">${n(R.burned)}</b><small>${n(R.avgBurned)} a day</small></div>
+      <div class="card stat"><span>🍽️ Eaten</span><b style="font-size:17px">${n(R.eaten)}</b><small>${n(R.avgEaten)} a day</small></div>
+      <div class="card stat"><span>${lost ? '📉 Weight loss' : '📈 Eaten extra'}</span><b style="font-size:17px">${n(Math.abs(R.deficit))}</b><small>≈ ${Math.abs(R.kgFromCalories)} kg</small></div>
+    </div>
+    <div class="card tips"><div class="tip">Counts ${R.used} of ${R.of} finished days${R.estimated ? `, ${R.estimated} of them with holiday calories` : ''}. ${n(F.KCAL_PER_KG)} kcal is about 1 kg.</div>
+      ${s ? `<div class="tip">⚖️ Scale: ${s.from} → ${s.to} kg (${sg(s.change)} kg in ${s.span} days).${s.expected != null ? ` The calories predict ${sg(s.expected)} kg for that time.` : ''}</div>` : '<div class="tip">⚖️ The scale needs weigh-ins at least a week apart to compare.</div>'}
+      ${gap ? `<div class="tip warn">⚠️ They don’t match. Going by the scale you burn about ${n(s.realBurn)} kcal a day, not ${n(R.avgBurned)}. The watch reads ${s.realBurn < R.avgBurned ? 'too high, or some food is missing' : 'too low, or some food is counted twice'}. Water can also move the scale by 1 kg.</div>` : ''}</div>`}
+    ${R.days.length ? `<details class="card monthdays"><summary>Check every day</summary><table class="weeks"><tr><th>Day</th><th>Burned</th><th>Eaten</th><th>Difference</th></tr>
+      ${R.days.map(r => `<tr${r.skip ? ' class="soft"' : ''}><td>${esc(fmtDay(r.date))}${r.estimated ? ' 🏖️' : ''}${r.skip ? `<div class="n">Not counted: ${esc(r.skip)}</div>` : ''}</td><td>${r.burn == null ? '–' : n(r.burn)}</td><td>${r.logged ? n(r.kcal) : '–'}</td><td class="${r.skip ? '' : r.deficit >= 0 ? 'ok' : 'gain'}">${r.deficit == null ? '–' : (r.deficit > 0 ? '+' : r.deficit < 0 ? '−' : '') + n(Math.abs(r.deficit))}</td></tr>`).join('')}</table></details>` : ''}`;
+}
+$('#view-stats').addEventListener('click', e => { const b = e.target.closest('[data-month]'); if (b){ repMonth = b.dataset.month; $('#monthReport').innerHTML = monthHTML(); } });
 // body weight: each weigh-in as a dot, the 7-day average as a line
 function weightChart(){
   const all = F.withMovingAvg(weightSeries()), pts = all.filter(p => p.date > addDays(TODAY, -90) && p.date <= TODAY);
@@ -1827,21 +1856,24 @@ function renderFood(){
   }
   if (!future) html += `<div class="daytag">${F.DAY_LABELS.map(l => `<button data-act="dlabel" data-v="${esc(l)}" class="${dayInfo.label === l ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
     <input class="daynote" data-act="dnote" value="${esc(dayInfo.note || '')}" placeholder="Note for the day (event, travel, how it went…)" maxlength="140">`;
+  if (!future && isHoliday(sel)) html += `<div class="card" id="holidayKcal" style="margin-top:8px"><label class="lfield"><span class="k">🏖️ Holiday calories
+      <small style="color:var(--muted);display:block">${dayInfo.kcal ? 'Your own number. Empty the box to go back to the estimate.' : sel === TODAY ? `From tomorrow this day counts as ${F.HOLIDAY_KCAL.toLocaleString()}, or as what you log if that is more.` : `Counts as ${F.HOLIDAY_KCAL.toLocaleString()}, or as what you log if that is more. Type a number to change it.`}</small></span>
+      <input type="number" inputmode="numeric" min="1" max="15000" data-act="daykcal" aria-label="Holiday calories" value="${dayInfo.kcal ?? ''}" placeholder="${F.HOLIDAY_KCAL}"></label></div>`;
   html += `<section class="card" style="margin-top:10px">${F.MACROS.map(m => { const [lab, unit, color, cap] = MACRO_UI[m];
     return meter(lab, t[m], g[m] ?? null, unit, color, cap, (m === 'carbs' || m === 'fat') && t.partial && t.entries ? ' · some items have no ' + m
       : m === 'protein' && Food.data.targets.proteinPerKg && g.protein ? ` · ${Food.data.targets.proteinPerKg} g/kg of your weight` : ''); }).join('')}
     ${t.price ? `<div class="meter" style="padding-top:10px;padding-bottom:12px"><div class="mtop"><span>💸 Spent</span><span><b>${money(t.price)}</b></span></div></div>` : ''}</section>`;
   const mfp = list.find(e => e.fromHealth);
   if (!future && (saved.length || quick.length)) html += `<div class="quick" style="margin-top:12px">${saved.map(m => `<button data-act="saved" data-id="${esc(m.id)}">＋ ${m.staple ? '💊' : '🍱'} ${esc(m.name)}</button>`).join('')}${quick.map((f, i) => `<button data-act="quick" data-i="${i}">＋ ${esc(f.name)}</button>`).join('')}</div>`;
-  const prevDay = !future && !list.length ? Object.keys(F.dailyTotals(foodEntries().filter(e => !e.legacy && e.date < sel))).sort().at(-1) : null;
+  const prevDay = !future && list.every(e => e.estimated) ? Object.keys(F.dailyTotals(foodEntries().filter(e => !e.legacy && e.date < sel))).sort().at(-1) : null;
   if (prevDay) html += `<button class="card addrow" style="margin-top:8px;border-radius:14px" data-act="copyday" data-k="${prevDay}">↻ Copy ${esc(fmtDay(prevDay))}’s food (${Math.round(dayFood(prevDay).kcal).toLocaleString()} kcal)</button>`;
-  const groups = [...(mfp ? [{id: 'health', name: 'MyFitnessPal', icon: '🍏', list: [mfp]}] : []), ...F.MEALS.map(m => ({...m, list: list.filter(e => e.meal === m.id)})), {id: 'habits', name: 'From ticked habits', icon: '✅', list: list.filter(e => e.fromHabit)}, {id: 'legacy', name: 'Logged earlier', icon: '🗂️', list: list.filter(e => !e.meal && !e.fromHabit && !e.fromHealth)}];
+  const groups = [...(mfp ? [{id: 'health', name: 'MyFitnessPal', icon: '🍏', list: [mfp]}] : []), ...F.MEALS.map(m => ({...m, list: list.filter(e => e.meal === m.id)})), {id: 'habits', name: 'From ticked habits', icon: '✅', list: list.filter(e => e.fromHabit)}, {id: 'holiday', name: 'Holiday', icon: '🏖️', list: list.filter(e => e.estimated)}, {id: 'legacy', name: 'Logged earlier', icon: '🗂️', list: list.filter(e => !e.meal && !e.estimated && !e.fromHabit && !e.fromHealth)}];
   if (mfp) html += `<p class="tip">🍏 This day’s food comes from MyFitnessPal (Apple Health, synced ${esc(Log.data?.days?.[sel]?.mfp?.updated || Log.data?.days?.[sel]?.nutrition?.updated || 'at night')}). Anything MyFitnessPal doesn’t have, add here (photo or search) and it counts on top. Ticked shakes and supplements don’t count this day: log them in MyFitnessPal.</p>`;
   for (const m of groups){
-    if (!m.list.length && (m.id === 'legacy' || m.id === 'habits' || m.id === 'health' || future)) continue;
+    if (!m.list.length && (m.id === 'legacy' || m.id === 'habits' || m.id === 'health' || m.id === 'holiday' || future)) continue;
     const mt = F.sumTotals(m.list);
-    html += `<section class="group"><div class="ghead"><h2>${m.icon} ${m.name}</h2><small>${m.list.length ? `${Math.round(mt.kcal).toLocaleString()} kcal · ${Math.round(mt.protein)} g P` : ''}</small></div>
-      <div class="card">${m.list.map(entryHTML).join('')}${m.id === 'legacy' || m.id === 'habits' || m.id === 'health' ? '' : `<button class="addrow" data-act="addfood" data-meal="${m.id}">＋ Add to ${m.name.toLowerCase()}</button>`}</div></section>`;
+    html += `<section class="group"><div class="ghead"><h2>${m.icon} ${m.name}</h2><small>${m.list.length ? `${Math.round(mt.kcal).toLocaleString()} kcal${m.id === 'holiday' ? '' : ` · ${Math.round(mt.protein)} g P`}` : ''}</small></div>
+      <div class="card">${m.list.map(entryHTML).join('')}${m.id === 'legacy' || m.id === 'habits' || m.id === 'health' || m.id === 'holiday' ? '' : `<button class="addrow" data-act="addfood" data-meal="${m.id}">＋ Add to ${m.name.toLowerCase()}</button>`}</div></section>`;
   }
   html += `<p class="tip">📷 Not sure of the numbers? In “Add food”, take a 📷 photo, or type the dish and tap an AI or Google, then paste its reply back.</p>`;
   html += `<section class="group"><div class="ghead"><h2>📈 Last 14 days</h2></div>${kcalChart(sel > TODAY ? TODAY : sel, g.kcal)}</section>`;
@@ -2635,7 +2667,7 @@ $('#view-food').addEventListener('click', e => {
   if (tip){ const cap = tip.closest('.chart').querySelector('[data-cap]'); cap.textContent = tip.dataset.tip;
     if (tip.dataset.k && tip.dataset.k !== sel && e.detail > 1){ sel = tip.dataset.k; renderDay(true); } return; }
   const b = e.target.closest('[data-act]'); if (!b) return;
-  if (b.dataset.act === 'addfood'){ openFood(); sheetMeal = b.dataset.meal; paintFoodList(); return; }
+  if (b.dataset.act === 'addfood'){ openFood(); sheetMeal = b.dataset.meal; mealFixed = true; paintFoodList(); return; }
   if (b.dataset.act === 'quick') return addFood(recentFoods()[+b.dataset.i], F.mealAt(sel === TODAY ? nowHM() : '13:00'));
   if (b.dataset.act === 'saved'){ const m = Food.data.meals.find(x => x.id === b.dataset.id); if (m) addSavedMeal(m); return; }
   if (b.dataset.act === 'copyday') return copyDay(b.dataset.k);
@@ -2660,6 +2692,12 @@ $('#view-food').addEventListener('click', e => {
 $('#view-food').addEventListener('mouseover', e => { const tip = e.target.closest('[data-tip]'); if (tip) tip.closest('.chart').querySelector('[data-cap]').textContent = tip.dataset.tip; });
 $('#view-food').addEventListener('change', e => {
   const t = e.target;
+  if (t.dataset.act === 'daykcal'){
+    const v = num(t.value);
+    if (v != null && !(v >= 1 && v <= 15000)){ toast('Not saved: 1 to 15,000 kcal'); return renderFood(); }
+    Food.change({day: {date: sel, kcal: v == null ? null : Math.round(v)}});
+    toast(v == null ? 'Back to the holiday estimate' : `This day counts as ${Math.round(v).toLocaleString()} kcal`); return renderFood();
+  }
   if (t.dataset.act === 'dnote'){ Food.change({day: {date: sel, note: t.value.trim() || null}}); toast('Note saved'); return; }
   if (t.dataset.act !== 'weight') return;
   const kg = num(t.value);
@@ -2673,7 +2711,7 @@ $('#view-food').addEventListener('change', e => {
   catch (err) { toast('Not saved: weight must be 20–400 kg'); }
   renderFood();
 });
-$('#mealSeg').addEventListener('click', e => { const b = e.target.closest('[data-meal]'); if (b){ sheetMeal = b.dataset.meal; paintFoodList(); } });
+$('#mealSeg').addEventListener('click', e => { const b = e.target.closest('[data-meal]'); if (b){ sheetMeal = b.dataset.meal; mealFixed = true; paintFoodList(); if (aiPending) paintAI(aiPending); } });
 $('#foodForm').q.addEventListener('input', paintFoodList);
 $('#foodList').addEventListener('click', e => { const r = e.target.closest('[data-pick]'); if (r){ $('#foodSheet').close(); addFood(foodPick[+r.dataset.pick]); } });
 $('#foodForm').addEventListener('submit', e => {
@@ -2706,7 +2744,7 @@ function restoreFoodDraft(){
   if (!(Date.now() - d.at < DRAFT_MS) || !/^\d{4}-\d{2}-\d{2}$/.test(d.k)){ localStorage.removeItem(DRAFT); return; }
   if (document.querySelector('dialog[open]')) return;
   sel = d.k; go('food'); openFood();
-  $('#foodForm').q.value = d.q || ''; if (F.MEALS.some(m => m.id === d.meal)) sheetMeal = d.meal;
+  $('#foodForm').q.value = d.q || ''; if (F.MEALS.some(m => m.id === d.meal)) sheetMeal = d.meal; mealFixed = !!d.fixed;
   paintFoodList();
 }
 $('#foodSheet').addEventListener('close', () => { localStorage.removeItem(DRAFT); clearAIPhoto(); });
@@ -2740,7 +2778,7 @@ async function photoPNG(url){
 }
 async function photoToChat(ai){
   const shot = aiShot, name = AI_NAME[ai], away = $('#aiAway'), saved = aiChats()[ai];
-  LS.set(DRAFT, {k: sel, meal: sheetMeal, q: $('#foodForm').q.value.trim(), at: Date.now()});
+  LS.set(DRAFT, {k: sel, meal: sheetMeal, fixed: mealFixed, q: $('#foodForm').q.value.trim(), at: Date.now()});
   let copied = false;
   // the promise goes in unawaited: Safari allows the copy only if it is asked for right in the tap
   try { copied = await Promise.race([navigator.clipboard.write([new ClipboardItem({'image/png': shot.png})]).then(() => true), new Promise(r => setTimeout(r, 4000, false))]); } catch {}
@@ -2757,7 +2795,7 @@ async function photoToChat(ai){
 async function sharePhoto(ai){
   const shot = aiShot, name = AI_NAME[ai] || 'your AI app', away = $('#aiAway');
   const text = foodQuestion({ask: false, photo: true}), files = [shot.file], can = navigator.canShare?.({files});
-  LS.set(DRAFT, {k: sel, meal: sheetMeal, q: $('#foodForm').q.value.trim(), at: Date.now()});
+  LS.set(DRAFT, {k: sel, meal: sheetMeal, fixed: mealFixed, q: $('#foodForm').q.value.trim(), at: Date.now()});
   let copied = false;
   try { copied = await Promise.race([navigator.clipboard.writeText(text).then(() => true), new Promise(r => setTimeout(r, 1000, false))]); } catch {}
   if (aiShot !== shot) return;                       // sheet closed or another photo picked meanwhile
@@ -2807,7 +2845,7 @@ $('#aiBox').addEventListener('click', async e => {
     const ai = b.dataset.ai, q = f.q.value.trim();
     if (ai === 'google' && !q){ toast('Type the dish first, then tap Google'); f.q.focus(); return; }
     const prompt = foodQuestion({ask: ai !== 'google'});
-    LS.set(DRAFT, {k: sel, meal: sheetMeal, q, at: Date.now()});
+    LS.set(DRAFT, {k: sel, meal: sheetMeal, fixed: mealFixed, q, at: Date.now()});
     let copied = true; try { await navigator.clipboard.writeText(prompt); } catch { copied = false; }
     const url = AI_URL[ai](prompt), away = $('#aiAway');
     away.innerHTML = `${ai === 'gemini' && copied ? 'Paste the question in Gemini (it’s copied). ' : ''}Didn’t open? <a href="${esc(url)}" target="_blank" rel="noopener">Open ${AI_NAME[ai]}</a>`; away.hidden = false;
@@ -2821,8 +2859,11 @@ $('#aiBox').addEventListener('click', async e => {
     $('#aiReply').value = t; showAI(t);
   }
   if (e.target.closest('[data-act="aiadd"]') && aiPending){
-    const time = sel === TODAY ? nowHM() : MEAL_TIME[sheetMeal], {errors, warnings, ...x} = aiPending;
-    try { Food.change({add: {id: F.newFoodId(sel, time), date: sel, time, meal: sheetMeal, ...x}}); }
+    const {errors, warnings, ...x} = aiPending, meals = F.splitMeals(x.items, sheetMeal, mealFixed);
+    try { for (const m of meals){
+      const time = sel === TODAY && meals.length === 1 && m.meal === F.mealAt(nowHM()) ? nowHM() : MEAL_TIME[m.meal];
+      Food.change({add: {id: F.newFoodId(sel, time), date: sel, time, ...x, ...m}});
+    } }
     catch (err) { toast('Not added: ' + err.message); return; }
     if ($('#foodForm').keep.checked) for (const i of x.items) if (!Log.foods().some(fd => fd.name.toLowerCase() === i.name.toLowerCase()))
       Log.change({food: clean({id: slug(i.name), name: i.name, kcal: i.kcal, protein: i.protein, carbs: i.carbs, fat: i.fat, grams: i.grams, unit: i.portion || null, est: true})});
@@ -2839,11 +2880,16 @@ $('#aiReply').addEventListener('input', e => e.target.value.trim() ? showAI(e.ta
 function showAI(t){
   const r = F.parseAIReply(t); aiPending = r.errors.length ? null : r;
   if (r.errors.length){ $('#aiReply').hidden = false; $('#aiPreview').innerHTML = `<div class="err">✗ ${r.errors.map(esc).join('<br>✗ ')}</div>`; return; }
-  const tot = F.entryTotals(r);
-  $('#aiPreview').innerHTML = `<div class="card picklist" style="margin-top:8px">${r.items.map(i => `<div class="lrow"><span class="grow"><b>${esc(i.name)}</b>
-    <small>${i.kcal} kcal · ${r1(i.protein)} g protein${i.grams ? ` · ${i.grams} g` : ''}${i.portion ? ' · ' + esc(i.portion) : ''}</small></span></div>`).join('')}
+  paintAI(r);
+}
+function paintAI(r){
+  const tot = F.entryTotals(r), meals = F.splitMeals(r.items, sheetMeal, mealFixed), nameOf = m => F.MEALS.find(x => x.id === m.meal).name;
+  const have = foodEntries().filter(e => e.date === sel && meals.some(m => m.meal === e.meal));
+  $('#aiPreview').innerHTML = `<div class="card picklist" style="margin-top:8px">${meals.map(m => (meals.length > 1 ? `<div class="lrow"><b>${nameOf(m)} · ${Math.round(F.entryTotals(m).kcal)} kcal</b></div>` : '') + m.items.map(i => `<div class="lrow"><span class="grow"><b>${esc(i.name)}</b>
+    <small>${i.kcal} kcal · ${r1(i.protein)} g protein${i.grams ? ` · ${i.grams} g` : ''}${i.portion ? ' · ' + esc(i.portion) : ''}</small></span></div>`).join('')).join('')}
     <div class="lrow"><span class="grow"><b>Total ${Math.round(tot.kcal)} kcal · ${Math.round(tot.protein)} g protein</b><small>${r.confidence} confidence${r.note ? ' · ' + esc(r.note) : ''}${r.warnings.length ? ' · ⚠ ' + r.warnings.map(esc).join('; ') : ''}</small></span></div>
-    <button type="button" class="addrow" data-act="aiadd">＋ Add to ${esc(F.MEALS.find(m => m.id === sheetMeal)?.name.toLowerCase() || 'meal')}</button></div>`;
+    ${have.length ? `<div class="lrow"><small>⚠️ ${esc(sel === TODAY ? 'Today' : fmtDay(sel))} already has ${Math.round(F.sumTotals(have).kcal)} kcal in ${[...new Set(have.map(e => nameOf(e).toLowerCase()))].join(' and ')}. This is added on top.</small></div>` : ''}
+    <button type="button" class="addrow" data-act="aiadd">＋ Add to ${esc(meals.map(m => nameOf(m).toLowerCase()).join(', '))}</button></div>`;
 }
 // workout screenshot relay: same pattern as food, writes days[sel].workout + session
 let woPending = null;

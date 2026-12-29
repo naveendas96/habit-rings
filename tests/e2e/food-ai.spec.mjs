@@ -134,7 +134,7 @@ test('a saved chat is opened for every photo; public and foreign links are not t
   await page.evaluate(slowShare); await page.evaluate(photoCopy, true);
   await page.click('#aiChats summary');
   await page.click('[data-act="chatintro"]');
-  await expect.poll(() => page.evaluate(() => window.__copied)).toMatch(/every photo[\s\S]*"items"/);
+  await expect.poll(() => page.evaluate(() => window.__copied)).toMatch(/all the meals of one day[\s\S]*"items"/);
   for (const bad of ['https://chatgpt.com/share/abc-1', 'https://chatgpt.com.example.com/c/abc-1', 'javascript:alert(1)']){
     await page.fill('#aiChatLink', bad);
     expect(await page.evaluate(() => localStorage.getItem('ht.aiChats'))).toBeNull();
@@ -182,4 +182,24 @@ test('a browser that cannot share files says so instead of dropping the photo', 
   await page.click('[data-ai="chatgpt"]');
   await expect(page.locator('#aiAway')).toContainText('add the photo there');
   expect(await page.evaluate(() => window.__opened)).toEqual([]);
+});
+
+const DAY = '{"source":"photo","confidence":"medium","note":"home portions","items":[' + [['breakfast', 'Test dosa', 300], ['lunch', 'Test rice', 260], ['lunch', 'Test dal', 180], ['dinner', 'Test roti', 220]]
+  .map(([meal, name, kcal]) => JSON.stringify({meal, name, grams: 200, kcal, protein: 9, carbs: 40, fat: 5})).join(',') + ']}';
+test('a whole day in one reply goes to its meals; a second paste warns', async ({page}) => {
+  const repo = await open(page, {standalone: true});
+  const paste = async t => { await page.evaluate(x => { window.__clip = x; }, t); await page.click('[data-act="aipaste"]'); };
+  await paste(DAY);
+  await expect(page.locator('[data-act="aiadd"]')).toContainText('breakfast, lunch, dinner');
+  await expect(page.locator('#aiPreview')).not.toContainText('already has');
+  await page.click('[data-act="aiadd"]');
+  await expect.poll(() => repo.files['food.json'].entries.map(e => [e.meal, e.items.length, e.date])).toEqual([['breakfast', 1, TODAY], ['lunch', 2, TODAY], ['dinner', 1, TODAY]]);
+  await page.click('#addBtn');
+  await paste(REPLY.replace('"name":"Test dal"', '"meal":"lunch","name":"Test dal"'));
+  await expect(page.locator('#aiPreview')).toContainText('already has 440 kcal in lunch');
+  await page.click('#mealSeg [data-meal="snack"]');                     // your own choice wins, the preview follows
+  await expect(page.locator('[data-act="aiadd"]')).toContainText('Add to snacks');
+  await expect(page.locator('#aiPreview')).not.toContainText('already has');
+  await page.click('[data-act="aiadd"]');
+  await expect.poll(() => repo.files['food.json'].entries.filter(e => e.meal === 'snack').length).toBe(1);
 });

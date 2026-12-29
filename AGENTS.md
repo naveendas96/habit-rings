@@ -116,7 +116,7 @@ are still shown and exported but are **read-only history: never add new food or 
   // targets.byDay (optional): different targets on a weekday, same weekly total, e.g.
   //   "byDay": { "sun": { "kcal": 2450, "carbs": 270, "fat": 75 } }   → Sunday uses these, other days the base numbers
   "cut": { "name": "100-day cut", "start": "2026-11-09", "days": 100, "startKg": 88.4 },   // optional diet phase: day counter + weekly table
-  "days": { "2026-12-15": { "label": "Gym day", "note": "Leg day" } },   // optional per-day tag and note (Gym/Cardio/Rest/Work/Travel day, Event)
+  "days": { "2026-12-15": { "label": "Gym day", "note": "Leg day" } },   // optional per-day tag and note (Gym/Cardio/Rest/Work/Travel day, Event); "kcal": 2300 = the user's own total for a holiday (else it counts as 2,500)
   "meals": [ { "id": "m1", "name": "Daily staples", "staple": true, "items": [ … ] } ],   // saved meals / recipes, one tap to add
   "entries": [
     {
