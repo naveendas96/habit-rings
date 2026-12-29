@@ -160,6 +160,9 @@ Details, guarantees and failure handling: [SYNC_ARCHITECTURE.md](SYNC_ARCHITECTU
 - **AI relay (no key):** `aiPrompt` / `parseAIReply` and `workoutPrompt` / `parseWorkoutReply`. `extractJSON`
   accepts code fences, smart quotes and trailing commas, then the result goes through the same validation. Photo
   estimates with a key use `estimateFood` (chat.js) and the same parser.
+- **Photo without a key:** a web page can't choose the receiving app or chat, so `photoToChat` copies the photo as PNG
+  (`ClipboardItem`) and opens `ht.aiChats[ai]` (this device only, chat addresses checked by `CHAT_LINK`) or a new chat.
+  If the copy is refused, `sharePhoto` opens the share list.
 - **Leaving the app (`leaveTo`):** in the iPhone Home Screen app, links to AI sites open in Safari (`x-safari-https:`),
   not with `window.open`, which leaves an empty in-app browser over the app. `ht.foodDraft` reopens the Add food sheet
   if iOS closed the app within 30 minutes.

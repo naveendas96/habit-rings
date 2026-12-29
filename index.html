@@ -307,7 +307,7 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 .aibtns{display:flex;gap:6px;flex-wrap:wrap;padding:0 2px}
 .aibtns button{flex:1 1 0;min-width:70px;padding:9px 6px;border-radius:12px;border:0;background:var(--card);color:var(--text);font:600 14px/1.2 inherit;cursor:pointer}
 .photobtn{margin-bottom:8px}
-.aiphoto{display:flex;gap:10px;align-items:center;margin:0 2px 8px;font-size:14px;color:var(--muted)}.aiphoto img{width:64px;height:64px;object-fit:cover;border-radius:10px;flex:none}.aiphoto button{margin-top:4px}
+.aiphoto{display:flex;gap:10px;align-items:center;margin:0 2px 8px;font-size:14px;color:var(--muted)}.aiphoto img{width:64px;height:64px;object-fit:cover;border-radius:10px;flex:none}.aiphoto button{margin-top:4px}#aiChats summary{min-height:44px;line-height:44px;cursor:pointer;font-weight:600}#aiChats summary::marker{color:var(--accent)}#aiChatList .lrow{padding-left:0;padding-right:0}
 .pastebtn{width:100%;border-radius:14px;background:var(--card)}
 #aiReply,#woReply{width:100%;box-sizing:border-box;margin-top:8px;border-radius:12px;border:.5px solid var(--line);background:var(--card);color:var(--text);padding:10px;font:13px/1.35 ui-monospace,monospace}
 #aiPreview .err,#woPreview .err{color:#ff453a;font-size:13px;padding:8px 4px}
@@ -509,6 +509,11 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
         <button type="button" data-ai="gemini">Gemini</button><button type="button" data-ai="google">🔎 Google</button>
       </div>
       <p class="tip" id="aiAway" style="margin:6px 4px" hidden></p>
+      <details class="tip" id="aiChats" style="margin:6px 4px"><summary>Always open the same chat</summary>
+        <div id="aiChatList"></div>
+        <p style="margin:6px 0"><b>1.</b> In Safari, open claude.ai, chatgpt.com or gemini.google.com and start a chat. <b>2.</b> Send it the first message:
+          <button type="button" class="linkbtn" data-act="chatintro">Copy first message</button> <b>3.</b> Copy the address of that chat from the address bar and paste it here. Don’t use Share: that makes a public link.</p>
+        <div class="field"><label><input id="aiChatLink" type="url" inputmode="url" placeholder="https://chatgpt.com/c/…" autocomplete="off" aria-label="Chat address"></label></div></details>
       <p class="tip" style="margin:6px 4px">Or type the dish above and tap an AI or Google: the question and the answer format go with it. Copy the whole reply, come back here and paste:</p>
       <button type="button" class="addrow pastebtn" data-act="aipaste">📋 Paste AI reply</button>
       <textarea name="aireply" id="aiReply" rows="4" placeholder="…or paste the AI's reply here" hidden></textarea>
@@ -1045,7 +1050,7 @@ function localState(){
   return {file: Store.file, local: Store.local, checks: Ticks.data, restores: Restores.data, snoozes: Snoozes.data,
     log: Log.data, food: Food.data, weight: Weight.data, queues: Object.fromEntries(REMOTE_STORES.map(s => [s.name, s.q.list()]))};
 }
-const APP_VERSION = '1.2.1';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
+const APP_VERSION = '1.2.2';     // same as package.json and the top of CHANGELOG.md (scripts/test-deploy.mjs checks)
 // one row per file: what synced, what failed and why, what waits
 function syncStatusRows(){
   const st = Sync.stores(), o = Sync.overall();
@@ -1675,7 +1680,7 @@ function copyDay(from){
   toast(`Copied ${list.length} meal${list.length === 1 ? '' : 's'} from ${fmtDay(from)}`); renderFood();
 }
 function openFood(){
-  const f = $('#foodForm'); f.reset(); f.keep.checked = true; aiPending = null; $('#aiPreview').innerHTML = ''; $('#aiReply').hidden = true; clearAIPhoto(); $('#aiAway').hidden = true;
+  const f = $('#foodForm'); f.reset(); f.keep.checked = true; aiPending = null; $('#aiPreview').innerHTML = ''; $('#aiReply').hidden = true; clearAIPhoto(); $('#aiAway').hidden = true; paintAIChats();
   sheetMeal = F.mealAt(sel === TODAY ? nowHM() : '13:00');
   paintFoodList(); $('#foodSheet').showModal();
   setTimeout(() => {                    // focus search, but never steal focus from another field already tapped
@@ -2713,12 +2718,42 @@ $('#aiFile').addEventListener('change', e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   clearAIPhoto(); aiPending = null; $('#aiPreview').innerHTML = '';
   aiShot = {file, url: URL.createObjectURL(file)};
+  aiShot.png = photoPNG(aiShot.url); aiShot.png.catch(() => {});       // ready before the tap; a failure shows up there
   if (localStorage.getItem('ht.claudeKey')) return estimatePhoto();
-  paintAIPhoto(`<button type="button" class="linkbtn" data-act="aishare">Send photo to my AI app ›</button><br><small>To get the numbers here automatically, add a Claude API key in Settings → ✨ Ask Claude (billed per use).</small>`);
+  paintAIPhoto(`Tap your AI below: it opens and you paste the photo.<br><button type="button" class="linkbtn" data-act="aishare">Send to another app ›</button><br><small>To get the numbers here automatically, add a Claude API key in Settings → ✨ Ask Claude (billed per use).</small>`);
 });
-// Without a key: the photo goes through the share sheet, the only way a web page can hand a file to another app. The question
-// is copied first and only then the sheet opens (an open sheet can stop the copy). Photo alone when the copy worked: many
-// apps take just one of photo and text.
+// Without a key: a web page can't put a photo into another app, so the photo is copied and the AI opens in one tap, in the
+// chat saved for it (ht.aiChats) or in a new one with the question filled in. There you paste the photo and send.
+const CHAT_LINK = {claude: /^https:\/\/claude\.ai\/chat\/[\w-]+/, chatgpt: /^https:\/\/chatgpt\.com\/(g\/[\w-]+\/)?c\/[\w-]+/, gemini: /^https:\/\/gemini\.google\.com\/(u\/\d+\/)?(app|gem\/[\w-]+)\/[\w-]+/};
+const aiChats = () => { const o = LS.get('ht.aiChats', null) || {}; return Object.fromEntries(Object.keys(CHAT_LINK).filter(k => CHAT_LINK[k].test(o[k] || '')).map(k => [k, o[k]])); };
+function paintAIChats(){
+  const c = aiChats(), names = Object.keys(c);
+  $('#aiChatList').innerHTML = names.map(k => `<div class="lrow"><span class="grow"><b>${AI_NAME[k]}</b><small>Opens your saved chat</small></span><button type="button" class="linkbtn" data-forget-chat="${k}">Remove</button></div>`).join('');
+}
+// JPEG or HEIC from the camera → PNG, the only picture type every browser can copy; at most 1600 px, enough to see a plate
+async function photoPNG(url){
+  const img = new Image(); img.src = url; await img.decode();
+  const s = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.naturalWidth * s)); c.height = Math.max(1, Math.round(img.naturalHeight * s));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('no picture')), 'image/png'));
+}
+async function photoToChat(ai){
+  const shot = aiShot, name = AI_NAME[ai], away = $('#aiAway'), saved = aiChats()[ai];
+  LS.set(DRAFT, {k: sel, meal: sheetMeal, q: $('#foodForm').q.value.trim(), at: Date.now()});
+  let copied = false;
+  // the promise goes in unawaited: Safari allows the copy only if it is asked for right in the tap
+  try { copied = await Promise.race([navigator.clipboard.write([new ClipboardItem({'image/png': shot.png})]).then(() => true), new Promise(r => setTimeout(r, 4000, false))]); } catch {}
+  if (aiShot !== shot) return;                       // sheet closed or another photo picked meanwhile
+  if (!copied){ shot.noCopy = true; return sharePhoto(ai); }
+  const url = saved || AI_URL[ai](foodQuestion({ask: false, photo: true}));
+  away.innerHTML = `<b>1.</b> Your photo is copied. In ${name}, hold the message box, tap Paste, then send.<br><b>2.</b> Copy the reply, come back and tap Paste AI reply.<br>Didn’t open? <a href="${esc(url)}" target="_blank" rel="noopener">Open ${name}</a>`;
+  away.hidden = false;
+  leaveTo(url);
+}
+// The share list: for Google and other apps, for Gemini without a saved chat (its link can't carry the question), and when
+// the photo can't be copied. The question is copied first and only then the list opens (an open list can stop the copy).
+// Photo alone when that worked: many apps take just one of photo and text.
 async function sharePhoto(ai){
   const shot = aiShot, name = AI_NAME[ai] || 'your AI app', away = $('#aiAway');
   const text = foodQuestion({ask: false, photo: true}), files = [shot.file], can = navigator.canShare?.({files});
@@ -2757,7 +2792,17 @@ $('#aiBox').addEventListener('click', async e => {
   const b = e.target.closest('[data-ai]'), f = $('#foodForm');
   if (e.target.closest('[data-act="aiphoto"]')){ $('#aiFile').click(); return; }
   if (e.target.closest('[data-act="airetry"]') && aiShot) return estimatePhoto();
-  if (aiShot && (b || e.target.closest('[data-act="aishare"]'))) return sharePhoto(b?.dataset.ai);     // a link can't carry the photo
+  const forget = e.target.closest('[data-forget-chat]')?.dataset.forgetChat;
+  if (forget){ const c = aiChats(); delete c[forget]; LS.set('ht.aiChats', c); paintAIChats(); return; }
+  if (e.target.closest('[data-act="chatintro"]')){
+    const t = F.photoChatIntro();
+    try { await navigator.clipboard.writeText(t); toast('Copied. Paste it as the first message of the chat'); } catch { prompt('Copy this message:', t); }
+    return;
+  }
+  if (aiShot && (b || e.target.closest('[data-act="aishare"]'))) {
+    const ai = b?.dataset.ai;
+    return !aiShot.noCopy && (ai === 'claude' || ai === 'chatgpt' || aiChats()[ai]) ? photoToChat(ai) : sharePhoto(ai);
+  }
   if (b){
     const ai = b.dataset.ai, q = f.q.value.trim();
     if (ai === 'google' && !q){ toast('Type the dish first, then tap Google'); f.q.focus(); return; }
@@ -2785,6 +2830,11 @@ $('#aiBox').addEventListener('click', async e => {
     aiPending = null; $('#aiReply').value = ''; $('#aiPreview').innerHTML = ''; $('#foodSheet').close(); renderFood();
   }
 });
+$('#aiChatLink').addEventListener('input', e => {
+  const v = e.target.value.trim(), ai = Object.keys(CHAT_LINK).find(k => CHAT_LINK[k].test(v)); if (!ai) return;
+  LS.set('ht.aiChats', {...aiChats(), [ai]: v.match(CHAT_LINK[ai])[0]}); e.target.value = ''; paintAIChats(); toast(`Saved: photos now open your ${AI_NAME[ai]} chat`);
+});
+$('#aiChatLink').addEventListener('change', e => { if (e.target.value.trim()) toast('Not a chat address. It looks like https://chatgpt.com/c/… or https://claude.ai/chat/…'); });
 $('#aiReply').addEventListener('input', e => e.target.value.trim() ? showAI(e.target.value) : ($('#aiPreview').innerHTML = ''));
 function showAI(t){
   const r = F.parseAIReply(t); aiPending = r.errors.length ? null : r;

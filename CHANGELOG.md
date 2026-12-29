@@ -3,6 +3,11 @@
 Versions are MAJOR.MINOR.PATCH: PATCH = fixes only, MINOR = something new, MAJOR = saved data changes shape.
 The version is shown at the bottom of Settings.
 
+## 1.2.2 (2026-12-29)
+### Fixed
+- Food photo: Claude and ChatGPT open directly, without the share list. The photo is copied, ready to paste.
+- Food photo: a chat can be saved for Claude, ChatGPT and Gemini, so every photo opens that same chat.
+
 ## 1.2.1 (2026-12-29)
 ### Fixed
 - MyFitnessPal: the diary is read on every sync, even when Apple Health has no food. Before, the sync then stopped
